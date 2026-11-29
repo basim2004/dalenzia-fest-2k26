@@ -19,6 +19,7 @@ import {
   naturalSortStudentsByRegistrationNo
 } from '../../../services/idCardPdfExportService';
 import { renderStudentCardToCanvas } from '../../../services/idCardCanvasRenderer';
+import OfficialCandidatePass from '../../../components/OfficialCandidatePass';
 
 export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }) {
   // Roster state
@@ -45,6 +46,7 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
 
   // Modals & Views
   const [previewStudent, setPreviewStudent] = useState(null);
+  const [studioPreviewType, setStudioPreviewType] = useState('pass');
   const [showPrintSheetPreview, setShowPrintSheetPreview] = useState(false);
   const [activeSheetPage, setActiveSheetPage] = useState(1);
   const [showWarningsModal, setShowWarningsModal] = useState(false);
@@ -801,15 +803,15 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
 
       {/* SINGLE CARD PREVIEW MODAL */}
       {previewStudent && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-stone-900 border border-white/20 rounded-3xl max-w-4xl w-full p-6 text-white space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-stone-900 border border-white/20 rounded-3xl max-w-3xl w-full p-6 text-white space-y-4 my-auto">
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <div>
                 <h3 className="text-base font-bold text-amber-400">
                   {previewStudent.fullName || previewStudent.name} (Chest: {previewStudent.chestNo})
                 </h3>
                 <p className="text-xs text-stone-400">
-                  {previewStudent.team || previewStudent.teamName} • {previewStudent.category || previewStudent.classCategory} • Official Event Pass
+                  {previewStudent.team || previewStudent.teamName} • {previewStudent.category || previewStudent.classCategory} • Official Event Credential
                 </p>
               </div>
               <button
@@ -820,13 +822,47 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
               </button>
             </div>
 
-            {/* Large Canvas View */}
-            <div className="flex items-center justify-center p-4 bg-black/40 rounded-2xl">
-              <LargeCardPreview student={previewStudent} />
+            {/* Toggle Tabs: Official ID Pass vs Participant ID Card */}
+            <div className="flex rounded-2xl bg-white/10 p-1 border border-white/15 text-xs font-bold w-full max-w-md mx-auto">
+              <button
+                type="button"
+                onClick={() => setStudioPreviewType('pass')}
+                className={`flex-1 py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-1.5 ${
+                  studioPreviewType === 'pass'
+                    ? 'bg-amber-400 text-stone-900 shadow-md font-black'
+                    : 'text-stone-300 hover:text-white'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>🎟️ Official ID Pass (Stage Entry)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setStudioPreviewType('card')}
+                className={`flex-1 py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-1.5 ${
+                  studioPreviewType === 'card'
+                    ? 'bg-[#A91F35] text-white shadow-md font-black'
+                    : 'text-stone-300 hover:text-white'
+                }`}
+              >
+                <QrCode className="w-3.5 h-3.5" />
+                <span>🪪 Participant ID Card (Master)</span>
+              </button>
             </div>
 
+            {/* View Presentation */}
+            {studioPreviewType === 'pass' ? (
+              <div className="py-2 flex justify-center">
+                <OfficialCandidatePass student={previewStudent} />
+              </div>
+            ) : (
+              <div className="flex items-center justify-center p-4 bg-black/40 rounded-2xl">
+                <LargeCardPreview student={previewStudent} />
+              </div>
+            )}
+
             {/* Actions */}
-            <div className="flex flex-wrap justify-between items-center gap-2 pt-2">
+            <div className="flex flex-wrap justify-between items-center gap-2 pt-2 border-t border-white/10">
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => {
@@ -850,13 +886,15 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
               </div>
 
               <div className="flex gap-2">
-                <button
-                  onClick={() => handleDownloadSinglePdf(previewStudent)}
-                  className="px-4 py-2 rounded-2xl bg-amber-500 hover:bg-amber-600 text-stone-900 text-xs font-bold transition-all flex items-center gap-1.5"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Download PDF
-                </button>
+                {studioPreviewType === 'card' && (
+                  <button
+                    onClick={() => handleDownloadSinglePdf(previewStudent)}
+                    className="px-4 py-2 rounded-2xl bg-amber-500 hover:bg-amber-600 text-stone-900 text-xs font-bold transition-all flex items-center gap-1.5"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Download ID Card PDF
+                  </button>
+                )}
 
                 <button
                   onClick={() => setPreviewStudent(null)}

@@ -12,6 +12,7 @@ import StudentIdCardStudio from './idcard/StudentIdCardStudio';
 import { renderStudentCardToCanvas } from '../../services/idCardCanvasRenderer';
 import { ID_CARD_CONFIG } from '../../config/idCardConfig';
 import { jsPDF } from 'jspdf';
+import OfficialCandidatePass from '../../components/OfficialCandidatePass';
 
 export default function StudentsModule({ activeSection }) {
   // Navigation tabs: 'overview' | 'directory' | 'idcards' | 'reports'
@@ -1561,6 +1562,7 @@ export default function StudentsModule({ activeSection }) {
 }
 
 function OfficialIdCardModalPreview({ student, onClose }) {
+  const [credentialType, setCredentialType] = useState('pass'); // 'pass' (Stage Entry Pass) | 'card' (ID Card)
   const canvasRef = React.useRef(null);
   const [isRendering, setIsRendering] = useState(true);
 
@@ -1578,12 +1580,12 @@ function OfficialIdCardModalPreview({ student, onClose }) {
   }, [student]);
 
   useEffect(() => {
-    if (canvasRef.current && enrichedStudent) {
+    if (credentialType === 'card' && canvasRef.current && enrichedStudent) {
       setIsRendering(true);
       renderStudentCardToCanvas(canvasRef.current, enrichedStudent, { scale: 1 })
         .finally(() => setIsRendering(false));
     }
-  }, [enrichedStudent]);
+  }, [enrichedStudent, credentialType]);
 
   const handleDownloadPng = async () => {
     if (!enrichedStudent) return;
@@ -1654,20 +1656,20 @@ function OfficialIdCardModalPreview({ student, onClose }) {
   if (!enrichedStudent) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in">
-      <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-stone-100 space-y-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in overflow-y-auto">
+      <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-stone-100 space-y-4 my-auto">
         <div className="flex items-center justify-between pb-3 border-b border-stone-100">
           <div>
             <div className="flex items-center gap-2">
               <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-[#A91F35] text-white">
-                Official Delegate
+                Official Credential
               </span>
               <span className="text-[11px] font-mono text-stone-500">
                 DALENZIA 2K26 • NUEVA ERA
               </span>
             </div>
             <h3 className="text-base font-bold text-stone-900 mt-1">
-              Official Participant ID Card
+              {credentialType === 'pass' ? 'Official Stage Entry Pass' : 'Official Participant ID Card'}
             </h3>
           </div>
           <button
@@ -1678,52 +1680,89 @@ function OfficialIdCardModalPreview({ student, onClose }) {
           </button>
         </div>
 
-        {/* Master Template Preview */}
-        <div className="relative overflow-hidden rounded-2xl shadow-xl aspect-[1024/585] bg-stone-900 border border-stone-200">
-          <canvas
-            ref={canvasRef}
-            style={{ width: '100%', height: 'auto', display: 'block' }}
-          />
-          {isRendering && (
-            <div className="absolute inset-0 bg-stone-900/70 flex items-center justify-center text-amber-300 text-xs font-bold gap-2">
-              <RefreshCw className="w-4 h-4 animate-spin" />
-              Rendering ID Card...
+        {/* Credential Type Toggle Tabs */}
+        <div className="flex rounded-2xl bg-stone-100 p-1 border border-stone-200 text-xs font-bold w-full">
+          <button
+            type="button"
+            onClick={() => setCredentialType('pass')}
+            className={`flex-1 py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-1.5 ${
+              credentialType === 'pass'
+                ? 'bg-stone-900 text-amber-300 shadow-md font-black'
+                : 'text-stone-600 hover:text-stone-900'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+            <span>🎟️ Official ID Pass (Stage Entry)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setCredentialType('card')}
+            className={`flex-1 py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-1.5 ${
+              credentialType === 'card'
+                ? 'bg-[#A91F35] text-white shadow-md font-black'
+                : 'text-stone-600 hover:text-stone-900'
+            }`}
+          >
+            <QrCode className="w-3.5 h-3.5" />
+            <span>🪪 Participant ID Card (Master)</span>
+          </button>
+        </div>
+
+        {/* View 1: Official Stage Entry Pass */}
+        {credentialType === 'pass' ? (
+          <div className="py-2">
+            <OfficialCandidatePass student={enrichedStudent} />
+          </div>
+        ) : (
+          /* View 2: Official Participant ID Card (Master Template) */
+          <div className="space-y-4">
+            <div className="relative overflow-hidden rounded-2xl shadow-xl aspect-[1024/585] bg-stone-900 border border-stone-200">
+              <canvas
+                ref={canvasRef}
+                style={{ width: '100%', height: 'auto', display: 'block' }}
+              />
+              {isRendering && (
+                <div className="absolute inset-0 bg-stone-900/70 flex items-center justify-center text-amber-300 text-xs font-bold gap-2">
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  Rendering ID Card...
+                </div>
+              )}
             </div>
-          )}
-        </div>
 
-        {/* Action Controls */}
-        <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-stone-100">
-          <div className="text-xs text-stone-500">
-            Chest No: <strong className="text-stone-900 font-mono">{enrichedStudent.chestNo}</strong> | 
-            Squad: <strong className="text-stone-900">{enrichedStudent.team}</strong> | 
-            Category: <strong className="text-stone-900">{enrichedStudent.category}</strong>
-          </div>
+            {/* Action Controls for ID Card */}
+            <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-stone-100">
+              <div className="text-xs text-stone-500">
+                Chest No: <strong className="text-stone-900 font-mono">{enrichedStudent.chestNo}</strong> | 
+                Squad: <strong className="text-stone-900">{enrichedStudent.team}</strong> | 
+                Category: <strong className="text-stone-900">{enrichedStudent.category}</strong>
+              </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handleDownloadPng}
-              className="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold flex items-center gap-1.5 transition-all"
-            >
-              <Download className="w-3.5 h-3.5" />
-              PNG
-            </button>
-            <button
-              onClick={handleDownloadPdf}
-              className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-stone-900 text-xs font-bold flex items-center gap-1.5 transition-all shadow-xs"
-            >
-              <Download className="w-3.5 h-3.5" />
-              PDF
-            </button>
-            <button
-              onClick={handlePrint}
-              className="px-4 py-2 rounded-xl bg-[#A91F35] hover:bg-[#851627] text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-md"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              Print Card
-            </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={handleDownloadPng}
+                  className="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold flex items-center gap-1.5 transition-all"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  PNG
+                </button>
+                <button
+                  onClick={handleDownloadPdf}
+                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-stone-900 text-xs font-bold flex items-center gap-1.5 transition-all shadow-xs"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  PDF
+                </button>
+                <button
+                  onClick={handlePrint}
+                  className="px-4 py-2 rounded-xl bg-[#A91F35] hover:bg-[#851627] text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-md"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Print Card
+                </button>
+              </div>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );
