@@ -5,22 +5,27 @@ const zlib = require('zlib');
 const originalAiBuf = fs.readFileSync('asset/Dalenzia2K26_IDCard_Front.ai');
 const aiContent = originalAiBuf.toString('latin1');
 
-// 2. Read clean master stream
-let stream = fs.readFileSync('temp_ai_stream.txt', 'latin1');
+// Extract clean stream directly from original AI file
+const sIdx = originalAiBuf.indexOf('stream', originalAiBuf.indexOf('37 0 obj'));
+let start = sIdx + 6;
+if (originalAiBuf[start] === 13) start++;
+if (originalAiBuf[start] === 10) start++;
+const end = originalAiBuf.indexOf('endstream', start);
+let stream = zlib.inflateSync(originalAiBuf.slice(start, end)).toString('latin1');
 
-// Remove Name from BT0:
+// 1. Remove Name from BT0 (keep date & venue text intact)
 const bt0Target = /1 1 1  scn\s*\/T1_2 1 Tf\s*12\.3455 0 0 12\.3455 38\.2417 80\.3003 Tm\s*\([^)]*\)Tj\s*ET/;
 stream = stream.replace(bt0Target, 'ET');
 
-// Remove Team and Category from BT1:
-const bt1Target = /\/T1_3 1 Tf\s*4\.4456 0 0 4\.4456 40\.1621 72\.4346 Tm\s*\[[^\]]*\]TJ\s*1 1 1  scn\s*3\.9058 0 0 3\.9058 84\.5142 72\.4346 Tm\s*\[[^\]]*\]TJ/;
+// 2. Remove entire BT1 block (TEAM, Category, SCAN FOR VERIFICATION - these will be rendered as explicit vectors)
+const bt1Target = /BT\s*0\.349 0\.016 0\.039  scn\s*\/T1_3 1 Tf[\s\S]*?\[\(SC\)15 \(AN F\)8 \(OR V\)15 \(ERIFIC\)15 \(A\)35 \(TION\)\]TJ\s*ET/;
 stream = stream.replace(bt1Target, '');
 
-// Remove Chest number from BT2:
-const bt2Target = /1 0\.984 0\.843  scn\s*-0\.001 Tc 0\.001 Tw 9\.9441 0 0 9\.9441 83\.917 58\.1826 Tm\s*\[[^\]]*\]TJ\s*ET/;
-stream = stream.replace(bt2Target, 'ET');
+// 3. Remove entire BT2 block (CHEST NO. and 226 - these will be rendered as explicit vectors)
+const bt2Target = /BT\s*0\.349 0\.016 0\.039  scn\s*\/T1_2 1 Tf[\s\S]*?\[\(2\)-1 \(26\)\]TJ\s*ET/;
+stream = stream.replace(bt2Target, '');
 
-// Remove /Im0 Do:
+// 4. Remove /Im0 Do (sample QR image)
 const im0Target = /q\s*52\.9835319 0 0 52\.6662652 164\.978653 65\.5684378 cm\s*\/Im0 Do\s*Q/;
 stream = stream.replace(im0Target, '');
 

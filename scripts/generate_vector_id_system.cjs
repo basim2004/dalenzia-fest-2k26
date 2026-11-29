@@ -11,6 +11,9 @@ const fontExtraBold = opentype.parse(fontExtraBoldBuf.buffer.slice(fontExtraBold
 const fontSemiBoldBuf = fs.readFileSync('asset/fonts/Montserrat-SemiBold.ttf');
 const fontSemiBold = opentype.parse(fontSemiBoldBuf.buffer.slice(fontSemiBoldBuf.byteOffset, fontSemiBoldBuf.byteOffset + fontSemiBoldBuf.byteLength));
 
+const fontBoldBuf = fs.readFileSync('asset/fonts/Montserrat-Bold.ttf');
+const fontBold = opentype.parse(fontBoldBuf.buffer.slice(fontBoldBuf.byteOffset, fontBoldBuf.byteOffset + fontBoldBuf.byteLength));
+
 // 2. Official Student Roster (46 Registered Students sorted by Registration Number)
 const festivalStoreCode = fs.readFileSync('src/admin/data/festivalStore.js', 'utf8');
 const studentJsonMatch = festivalStoreCode.match(/export const INITIAL_REGISTERED_STUDENTS = (\[[\s\S]*?\]);/);
@@ -50,6 +53,7 @@ const ROW_Y = [
   65.763779527559196
 ];
 
+// Helper: Convert OpenType commands to pure Cubic SVG Path (avoiding pdf-lib Q parser bug)
 function commandsToCubicSvgPath(cmds) {
   let currX = 0, currY = 0;
   let d = [];
@@ -85,9 +89,24 @@ function commandsToCubicSvgPath(cmds) {
   return d.join(' ');
 }
 
-// Draw Vector Card on a PDF Page at (X, Y)
+// Helper: Generate exact Rounded Rectangle SVG Path with cubic beziers
+function getRoundedRectSvgPath(x, y, w, h, r) {
+  const k = r * 0.55228475;
+  return `M ${(x + r).toFixed(3)} ${y.toFixed(3)} ` +
+    `L ${(x + w - r).toFixed(3)} ${y.toFixed(3)} ` +
+    `C ${(x + w - r + k).toFixed(3)} ${y.toFixed(3)} ${(x + w).toFixed(3)} ${(y + r - k).toFixed(3)} ${(x + w).toFixed(3)} ${(y + r).toFixed(3)} ` +
+    `L ${(x + w).toFixed(3)} ${(y + h - r).toFixed(3)} ` +
+    `C ${(x + w).toFixed(3)} ${(y + h - r + k).toFixed(3)} ${(x + w - r + k).toFixed(3)} ${(y + h).toFixed(3)} ${(x + w - r).toFixed(3)} ${(y + h).toFixed(3)} ` +
+    `L ${(x + r).toFixed(3)} ${(y + h).toFixed(3)} ` +
+    `C ${(x + r - k).toFixed(3)} ${(y + h).toFixed(3)} ${x.toFixed(3)} ${(y + h - r + k).toFixed(3)} ${x.toFixed(3)} ${(y + h - r).toFixed(3)} ` +
+    `L ${x.toFixed(3)} ${(y + r).toFixed(3)} ` +
+    `C ${x.toFixed(3)} ${(y + r - k).toFixed(3)} ${(x + r - k).toFixed(3)} ${y.toFixed(3)} ${(x + r).toFixed(3)} ${y.toFixed(3)} ` +
+    `Z`;
+}
+
+// Draw Complete 100% Vector Card on a PDF Page at (X, Y)
 function drawVectorCard(page, embeddedMasterCard, student, originX, originY) {
-  // 1. Draw Master Vector Artwork (Form XObject)
+  // 1. Draw Master Vector Artwork (Form XObject: logos, emblems, ribbons, curves, gradients, date/venue text)
   page.drawPage(embeddedMasterCard, {
     x: originX,
     y: originY,
@@ -148,9 +167,40 @@ function drawVectorCard(page, embeddedMasterCard, student, originX, originY) {
     color: rgb(1, 1, 1)
   });
 
-  // 5. Chest Number (Montserrat ExtraBold - Cream Gold inside Dark Box)
+  // =========================================================================
+  // 5. RESTORED: CHEST NUMBER LABEL & WHITE SHAPE
+  // =========================================================================
+  // 5a. White rounded pill shape on the left of dark box:
+  // Origin: X = 50.057, Y = 57.934, Width = 34.957, Height = 7.592, Radius = 2.698
+  const whitePillPath = getRoundedRectSvgPath(0, 0, 34.957, 7.592, 2.698);
+  page.drawSvgPath(whitePillPath, {
+    x: originX + 50.057,
+    y: originY + 57.934,
+    color: rgb(1, 1, 1)
+  });
+
+  // 5b. Exact "CHEST NO." text in Deep Maroon (#59040A)
+  // Font: Montserrat ExtraBold, Size: 4.5657 pt, Baseline: Y = 59.747, Left: X = 51.748
+  const chestLabelCmds = fontExtraBold.getPath('CHEST NO.', 0, 0, 4.5657).commands;
+  const chestLabelPath = commandsToCubicSvgPath(chestLabelCmds);
+  page.drawSvgPath(chestLabelPath, {
+    x: originX + 51.748,
+    y: originY + 59.747,
+    color: rgb(0.349, 0.016, 0.039)
+  });
+
+  // 5c. Dark maroon box for chest digits (drawn on top):
+  // Origin: X = 79.349, Y = 56.004, Width = 27.481, Height = 11.189, Radius = 2.698
+  const darkBoxPath = getRoundedRectSvgPath(0, 0, 27.481, 11.189, 2.698);
+  page.drawSvgPath(darkBoxPath, {
+    x: originX + 79.349,
+    y: originY + 56.004,
+    color: rgb(0.349, 0.016, 0.039)
+  });
+
+  // 5d. Chest Number Digits (Montserrat ExtraBold - Cream Gold inside Dark Box)
   const chestDigits = String(student.chestNo || '').replace(/^C-/, '') || '101';
-  const chestSize = 9.94;
+  const chestSize = 9.9441;
   const chestWidth = fontExtraBold.getAdvanceWidth(chestDigits, chestSize);
   const chestCmds = fontExtraBold.getPath(chestDigits, 0, 0, chestSize).commands;
   const chestPath = commandsToCubicSvgPath(chestCmds);
@@ -161,7 +211,9 @@ function drawVectorCard(page, embeddedMasterCard, student, originX, originY) {
     color: rgb(1, 0.984, 0.843)
   });
 
-  // 6. Individual Vector QR Code (Sharp Black Squares inside White Panel)
+  // =========================================================================
+  // 6. INDIVIDUAL VECTOR QR CODE (White panel center: X = 191.470, Y = 91.901)
+  // =========================================================================
   const cleanChest = String(student.chestNo || '').replace(/^C-/, '');
   const cleanId = student.id || student.studentId || 'STU-1001';
   const verifyUrl = `https://dalenziafest.in/#/verify?chest=${cleanChest}&id=${cleanId}`;
@@ -187,6 +239,23 @@ function drawVectorCard(page, embeddedMasterCard, student, originX, originY) {
       }
     }
   }
+
+  // =========================================================================
+  // 7. RESTORED: "SCAN FOR VERIFICATION" TEXT BELOW QR CODE
+  // =========================================================================
+  // Centered directly below the QR code panel in Pure White (#FFFFFF)
+  // Font: Montserrat Bold, Size: 3.80 pt, Baseline: Y = 53.843 pt
+  const qrCaptionText = 'SCAN FOR VERIFICATION';
+  const qrCaptionSize = 3.80;
+  const qrCaptionWidth = fontBold.getAdvanceWidth(qrCaptionText, qrCaptionSize);
+  const qrCaptionCmds = fontBold.getPath(qrCaptionText, 0, 0, qrCaptionSize).commands;
+  const qrCaptionPath = commandsToCubicSvgPath(qrCaptionCmds);
+  const qrCaptionX = 191.470 - qrCaptionWidth / 2;
+  page.drawSvgPath(qrCaptionPath, {
+    x: originX + qrCaptionX,
+    y: originY + 53.843,
+    color: rgb(1, 1, 1)
+  });
 }
 
 // Draw Precision Crop Marks for a Card at (X, Y)
@@ -341,12 +410,11 @@ async function buildAllDeliverables() {
   // DELIVERABLE 5: Master Illustrator-Compatible Copy
   // =========================================================================
   {
-    // Copy the original clean master as editable template
     fs.copyFileSync('asset/Dalenzia2K26_IDCard_CleanMaster.pdf', 'output/Dalenzia2K26_IDCard_Master_Template.ai');
     console.log('Saved Deliverable 5: output/Dalenzia2K26_IDCard_Master_Template.ai');
   }
 }
 
 buildAllDeliverables().then(() => {
-  console.log('ALL DELIVERABLES COMPLETED SUCCESSFULLY!');
+  console.log('ALL DELIVERABLES RE-GENERATED SUCCESSFULLY WITH RESTORED CHEST NO & SCAN FOR VERIFICATION!');
 }).catch(console.error);

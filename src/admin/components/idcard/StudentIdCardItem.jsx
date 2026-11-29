@@ -127,15 +127,27 @@ export default function StudentIdCardItem({
       {/* Card Info Bottom Strip */}
       <div className="p-3 bg-white border-t border-stone-100 flex items-center justify-between text-xs">
         <div className="min-w-0 pr-2">
-          <div className="font-bold text-stone-900 truncate">{student.fullName || student.name}</div>
+          <div className="font-bold text-stone-900 truncate">
+            {typeof (student.fullName || student.name) === 'object' && (student.fullName || student.name) !== null
+              ? ((student.fullName || student.name).displayName || (student.fullName || student.name).name || 'Participant Name')
+              : (student.fullName || student.name || 'Participant Name')}
+          </div>
           <div className="text-[11px] text-stone-500 flex items-center gap-2 mt-0.5">
-            <span className="font-bold text-amber-700">{student.team || student.teamName}</span>
+            <span className="font-bold text-amber-700">
+              {typeof (student.team || student.teamName) === 'object' && (student.team || student.teamName) !== null
+                ? ((student.team || student.teamName).displayName || (student.team || student.teamName).name || 'Dynamos')
+                : (student.team || student.teamName || 'Dynamos')}
+            </span>
             <span>•</span>
-            <span>{student.category || student.classCategory}</span>
+            <span>
+              {typeof (student.category || student.classCategory) === 'object' && (student.category || student.classCategory) !== null
+                ? ((student.category || student.classCategory).displayName || (student.category || student.classCategory).name || 'Senior')
+                : (student.category || student.classCategory || 'Senior')}
+            </span>
           </div>
         </div>
         <span className="shrink-0 px-2 py-0.5 rounded text-[10px] font-mono bg-stone-100 text-stone-600 font-semibold">
-          {student.id}
+          {typeof student.id === 'object' && student.id !== null ? (student.id.id || '') : String(student.id || '')}
         </span>
       </div>
     </div>
