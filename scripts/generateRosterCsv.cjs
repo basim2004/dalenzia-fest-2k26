@@ -8,7 +8,14 @@ if (!m) {
   process.exit(1);
 }
 
-const students = eval('[' + m[1] + ']');
+const rawStudents = eval('[' + m[1] + ']');
+
+// Natural numerical sort by Registration Number (STU-1001 to STU-1046)
+const students = [...rawStudents].sort((a, b) => {
+  const regA = String(a.registrationNo || a.regNo || a.id || '').trim();
+  const regB = String(b.registrationNo || b.regNo || b.id || '').trim();
+  return regA.localeCompare(regB, undefined, { numeric: true, sensitivity: 'base' });
+});
 
 // Headers required: Student ID, Chest No, Full Name, Category, Team, DOB, Institution, Phone, Email, Events Count, Points, Status
 const rows = [

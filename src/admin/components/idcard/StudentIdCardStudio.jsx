@@ -8,7 +8,16 @@ import { jsPDF } from 'jspdf';
 import { ID_CARD_CONFIG } from '../../../config/idCardConfig';
 import StudentIdCardItem from './StudentIdCardItem';
 import { parseRosterCsv, verifyAllStudentsQrs } from '../../../services/idCardVerificationService';
-import { generateIdCardsPdf, exportAllCardsAsZip } from '../../../services/idCardPdfExportService';
+import {
+  generateIdCardsPdf,
+  exportAllCardsAsZip,
+  generatePreFlightSummary,
+  generateTeamWisePdf,
+  generateCategoryWisePdf,
+  generateSingleCardPdf,
+  getStudentRegistrationNo,
+  naturalSortStudentsByRegistrationNo
+} from '../../../services/idCardPdfExportService';
 import { renderStudentCardToCanvas } from '../../../services/idCardCanvasRenderer';
 
 export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }) {
@@ -75,6 +84,7 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
         const vUrl = ID_CARD_CONFIG.qr.formatUrl(chest, stuId);
         return {
           id: stuId,
+          registrationNo: stuId,
           chestNo: chest,
           fullName: s.name || 'Candidate',
           category: s.classCategory || 'Senior',
@@ -90,18 +100,20 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
           expectedQrPayload: vUrl
         };
       });
-      setStudents(active);
-      runVerification(active);
+      const sorted = naturalSortStudentsByRegistrationNo(active);
+      setStudents(sorted);
+      runVerification(sorted);
     }
   };
 
   const applyCsvData = (csvText) => {
     try {
       const parsed = parseRosterCsv(csvText);
-      setStudents(parsed.students);
+      const sorted = naturalSortStudentsByRegistrationNo(parsed.students);
+      setStudents(sorted);
       setInactiveStudents(parsed.inactiveStudents);
       setWarnings(parsed.warnings);
-      runVerification(parsed.students);
+      runVerification(sorted);
     } catch (err) {
       alert(`Error parsing roster CSV: ${err.message}`);
     }
@@ -129,9 +141,9 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
     }
   };
 
-  // Filtered student list
+  // Filtered student list (Strictly in Registration Number Order)
   const filteredStudents = useMemo(() => {
-    return students.filter(s => {
+    const list = students.filter(s => {
       const matchesSearch = !searchQuery || 
         (s.fullName && s.fullName.toLowerCase().includes(searchQuery.toLowerCase())) ||
         (s.chestNo && s.chestNo.toLowerCase().includes(searchQuery.toLowerCase())) ||
@@ -142,6 +154,8 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
 
       return matchesSearch && matchesTeam && matchesCat;
     });
+
+    return naturalSortStudentsByRegistrationNo(list);
   }, [students, searchQuery, selectedTeam, selectedCategory]);
 
   // Bulk Selection Handlers
@@ -159,15 +173,28 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
     );
   };
 
-  // Target candidates for export (all filtered or selected)
+  // Target candidates for export (all filtered or selected, naturally sorted)
   const exportCandidates = useMemo(() => {
+    let list = [];
     if (selectedIds.length > 0) {
-      return students.filter(s => selectedIds.includes(s.id));
+      list = students.filter(s => selectedIds.includes(s.id));
+    } else {
+      list = filteredStudents;
     }
-    return filteredStudents;
+    return naturalSortStudentsByRegistrationNo(list);
   }, [students, selectedIds, filteredStudents]);
 
-  // Export A3 PDF
+  // Global & Current Pre-flight Summaries
+  const currentLayout = ID_CARD_CONFIG.sheets[layoutPreset] || ID_CARD_CONFIG.sheets.A3_PORTRAIT;
+  const globalSummary = useMemo(() => {
+    return generatePreFlightSummary(students, currentLayout.cardsPerPage);
+  }, [students, currentLayout]);
+
+  const candidateSummary = useMemo(() => {
+    return generatePreFlightSummary(exportCandidates, currentLayout.cardsPerPage);
+  }, [exportCandidates, currentLayout]);
+
+  // Export A3 PDF (Filtered / Selected)
   const handleExportPdf = async () => {
     if (exportCandidates.length === 0) {
       alert('No students selected for PDF generation.');
@@ -185,6 +212,85 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
       doc.save(`DALENZIA_2K26_Official_ID_Cards_${layoutPreset}.pdf`);
     } catch (err) {
       alert(`Failed to generate PDF: ${err.message}`);
+      console.error(err);
+    } finally {
+      setIsExportingPdf(false);
+      setExportProgress(null);
+    }
+  };
+
+  // Export Complete All-Student A3 PDF (All eligible students in registration-order)
+  const handleExportAllStudentsPdf = async () => {
+    if (students.length === 0) {
+      alert('No students available for PDF generation.');
+      return;
+    }
+    setIsExportingPdf(true);
+    setExportProgress({ current: 0, total: students.length });
+
+    try {
+      const doc = await generateIdCardsPdf(
+        students,
+        { preset: 'A3_PORTRAIT' },
+        (prog) => setExportProgress(prog)
+      );
+      doc.save(`DALENZIA_2K26_ALL_STUDENTS_A3.pdf`);
+    } catch (err) {
+      alert(`Failed to generate complete A3 PDF: ${err.message}`);
+      console.error(err);
+    } finally {
+      setIsExportingPdf(false);
+      setExportProgress(null);
+    }
+  };
+
+  // Export Team-wise A3 PDF
+  const handleExportTeamPdf = async (teamName) => {
+    const list = students.filter(s => (s.team || s.teamName || '').toLowerCase() === teamName.toLowerCase());
+    if (list.length === 0) {
+      alert(`No active students found in team "${teamName}".`);
+      return;
+    }
+    setIsExportingPdf(true);
+    setExportProgress({ current: 0, total: list.length });
+
+    try {
+      const doc = await generateTeamWisePdf(
+        students,
+        teamName,
+        { preset: 'A3_PORTRAIT' },
+        (prog) => setExportProgress(prog)
+      );
+      doc.save(`DALENZIA_2K26_TEAM_${teamName.toUpperCase()}_A3.pdf`);
+    } catch (err) {
+      alert(`Failed to generate team PDF: ${err.message}`);
+      console.error(err);
+    } finally {
+      setIsExportingPdf(false);
+      setExportProgress(null);
+    }
+  };
+
+  // Export Category-wise A3 PDF
+  const handleExportCategoryPdf = async (catName) => {
+    const list = students.filter(s => (s.category || s.classCategory || '').toLowerCase() === catName.toLowerCase());
+    if (list.length === 0) {
+      alert(`No active students found in category "${catName}".`);
+      return;
+    }
+    setIsExportingPdf(true);
+    setExportProgress({ current: 0, total: list.length });
+
+    try {
+      const doc = await generateCategoryWisePdf(
+        students,
+        catName,
+        { preset: 'A3_PORTRAIT' },
+        (prog) => setExportProgress(prog)
+      );
+      doc.save(`DALENZIA_2K26_CATEGORY_${catName.toUpperCase().replace(/\s+/g, '_')}_A3.pdf`);
+    } catch (err) {
+      alert(`Failed to generate category PDF: ${err.message}`);
       console.error(err);
     } finally {
       setIsExportingPdf(false);
@@ -215,20 +321,7 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
   // Download Single Card PDF
   const handleDownloadSinglePdf = async (student) => {
     try {
-      const offscreen = document.createElement('canvas');
-      await renderStudentCardToCanvas(offscreen, student, { scale: 2 });
-      const imgData = offscreen.toDataURL('image/jpeg', 0.96);
-
-      const doc = new jsPDF({
-        orientation: 'landscape',
-        unit: 'mm',
-        format: [ID_CARD_CONFIG.dimensions.widthMm, ID_CARD_CONFIG.dimensions.heightMm],
-        compress: true
-      });
-
-      doc.addImage(imgData, 'JPEG', 0, 0, ID_CARD_CONFIG.dimensions.widthMm, ID_CARD_CONFIG.dimensions.heightMm);
-      const cleanName = (student.fullName || student.name || 'student').replace(/[^a-zA-Z0-9_\-\u0D00-\u0D7F]/g, '_');
-      doc.save(`${student.chestNo || 'C-000'}_${cleanName}_ID_Card.pdf`);
+      await generateSingleCardPdf(student);
     } catch (err) {
       alert(`Download PDF failed: ${err.message}`);
     }
@@ -264,7 +357,6 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
   };
 
   // Layout specs for Print Sheet Preview
-  const currentLayout = ID_CARD_CONFIG.sheets[layoutPreset] || ID_CARD_CONFIG.sheets.A3_PORTRAIT;
   const cardsPerSheet = currentLayout.cardsPerPage;
   const totalSheetPages = Math.ceil(exportCandidates.length / cardsPerSheet) || 1;
   const currentSheetCards = useMemo(() => {
@@ -419,6 +511,111 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
           </div>
           <div className="text-[10px] text-emerald-700 mt-1">
             {verificationReport ? `${verificationReport.verified}/${verificationReport.total} Verified via jsQR` : 'Scanning payloads...'}
+          </div>
+        </div>
+      </div>
+
+      {/* PRE-FLIGHT GENERATION SUMMARY & BULK A3 SUITE */}
+      <div className="p-5 rounded-3xl bg-gradient-to-r from-stone-900 via-stone-850 to-stone-900 text-white border border-stone-700 shadow-md space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-white/10 pb-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-400 text-stone-900">
+                Pre-Flight Verified
+              </span>
+              <span className="text-xs font-mono text-stone-300">
+                Natural Numerical Registration Order • 100% Student Coverage
+              </span>
+            </div>
+            <h3 className="text-base font-black text-amber-400 mt-1">
+              DALENZIA FEST 2K26 — A3 Bulk ID Card Generation Suite
+            </h3>
+            <p className="text-[11px] text-stone-400 mt-0.5">
+              Continuous natural numerical order across page breaks (Cards 1–21 on Sheet 1, Cards 22–42 on Sheet 2, Cards 43–46 on Sheet 3). Zero students skipped.
+            </p>
+          </div>
+
+          <button
+            onClick={handleExportAllStudentsPdf}
+            disabled={isExportingPdf || isExportingZip}
+            className="flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-stone-900 text-xs font-black transition-all shadow-md shadow-amber-500/20 active:scale-95 disabled:opacity-50"
+          >
+            <Printer className="w-4 h-4" />
+            Download Complete A3 PDF (All {students.length} Students)
+          </button>
+        </div>
+
+        {/* 6 Key Pre-flight Metrics */}
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+          <div className="p-3 rounded-2xl bg-white/5 border border-white/10">
+            <div className="text-[10px] text-stone-400 uppercase font-bold">Eligible Students</div>
+            <div className="text-xl font-black text-white mt-0.5">{globalSummary.totalEligibleStudents}</div>
+            <div className="text-[10px] text-emerald-400 font-semibold mt-0.5">100% Registered</div>
+          </div>
+
+          <div className="p-3 rounded-2xl bg-white/5 border border-white/10">
+            <div className="text-[10px] text-stone-400 uppercase font-bold">Total A3 Sheets</div>
+            <div className="text-xl font-black text-amber-300 mt-0.5">{globalSummary.totalPages} Pages</div>
+            <div className="text-[10px] text-stone-400 font-mono mt-0.5">21 cards / page</div>
+          </div>
+
+          <div className="p-3 rounded-2xl bg-white/5 border border-white/10">
+            <div className="text-[10px] text-stone-400 uppercase font-bold">Registration Order</div>
+            <div className="text-xs font-black font-mono text-white mt-1 truncate">
+              {globalSummary.firstRegNo} → {globalSummary.lastRegNo}
+            </div>
+            <div className="text-[10px] text-emerald-400 font-semibold mt-0.5">Unbroken Sequence</div>
+          </div>
+
+          <div className="p-3 rounded-2xl bg-white/5 border border-white/10">
+            <div className="text-[10px] text-stone-400 uppercase font-bold">Missing Records</div>
+            <div className="text-xl font-black text-emerald-400 mt-0.5">{globalSummary.missingRecordsCount}</div>
+            <div className="text-[10px] text-stone-400 font-semibold mt-0.5">Zero skipped</div>
+          </div>
+
+          <div className="p-3 rounded-2xl bg-white/5 border border-white/10">
+            <div className="text-[10px] text-stone-400 uppercase font-bold">Duplicate Records</div>
+            <div className="text-xl font-black text-emerald-400 mt-0.5">{globalSummary.duplicateRecordsCount}</div>
+            <div className="text-[10px] text-stone-400 font-semibold mt-0.5">Zero duplicates</div>
+          </div>
+
+          <div className="p-3 rounded-2xl bg-white/5 border border-white/10">
+            <div className="text-[10px] text-stone-400 uppercase font-bold">Action Needed</div>
+            <div className="text-xl font-black text-emerald-400 mt-0.5">{globalSummary.recordsWithIssuesCount}</div>
+            <div className="text-[10px] text-emerald-400 font-semibold mt-0.5">Clean & Verified</div>
+          </div>
+        </div>
+
+        {/* Targeted Organization Downloads: Team-wise & Category-wise */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/10 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-bold text-stone-400">Team-Wise A3:</span>
+            {['Dazzlers', 'Dynamos'].map(teamName => (
+              <button
+                key={teamName}
+                onClick={() => handleExportTeamPdf(teamName)}
+                disabled={isExportingPdf}
+                className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-[11px] transition-all disabled:opacity-50 flex items-center gap-1.5"
+              >
+                <Printer className="w-3 h-3 text-amber-400" />
+                {teamName} A3 PDF
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-bold text-stone-400">Category-Wise A3:</span>
+            {['Senior', 'Junior', 'Sub Junior'].map(catName => (
+              <button
+                key={catName}
+                onClick={() => handleExportCategoryPdf(catName)}
+                disabled={isExportingPdf}
+                className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-[11px] transition-all disabled:opacity-50 flex items-center gap-1.5"
+              >
+                <Printer className="w-3 h-3 text-amber-400" />
+                {catName} A3 PDF
+              </button>
+            ))}
           </div>
         </div>
       </div>

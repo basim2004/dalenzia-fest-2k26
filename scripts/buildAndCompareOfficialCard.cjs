@@ -83,9 +83,9 @@ async function buildAndCompare() {
     <style>
       @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800;900&amp;family=Open+Sans:wght@600;700&amp;display=swap');
       .name-text { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 40px; fill: #FFFFFF; }
-      .team-text { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 16.5px; fill: #1C1917; text-anchor: middle; letter-spacing: 0.3px; }
-      .cat-text { font-family: 'Montserrat', sans-serif; font-weight: 700; font-size: 16px; fill: #FFFFFF; text-anchor: middle; }
-      .chest-num { font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 38px; fill: #FFFFFF; text-anchor: middle; }
+      .team-text { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 16.5px; fill: #1C1917; text-anchor: middle; dominant-baseline: central; letter-spacing: 0.3px; }
+      .cat-text { font-family: 'Montserrat', sans-serif; font-weight: 700; font-size: 14px; fill: #FFFFFF; text-anchor: middle; dominant-baseline: central; }
+      .chest-num { font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 38px; fill: #FFFFFF; text-anchor: middle; dominant-baseline: central; }
     </style>
   </defs>
 
@@ -93,13 +93,13 @@ async function buildAndCompare() {
   <text x="159" y="255" class="name-text">Hafiz Hassan</text>
 
   <!-- 2. Team Name (Centered in gold pill x: 158..331) -->
-  <text x="245" y="289.5" class="team-text">TEAM: DYNAMOS</text>
+  <text x="245" y="285" class="team-text">TEAM: DYNAMOS</text>
 
   <!-- 3. Category (Centered in outlined pill x: 337..500) -->
-  <text x="418" y="289.5" class="cat-text">Category: Senior</text>
+  <text x="418.5" y="285" class="cat-text">Category: Senior</text>
 
-  <!-- 4. Chest Number (Centered in dark pill x: 323..433, y: 312..356) -->
-  <text x="378" y="346" class="chest-num">226</text>
+  <!-- 4. Chest Number (Centered in dark pill x: 323..433, y: 312..357) -->
+  <text x="378" y="334.5" class="chest-num">226</text>
 </svg>
 `;
 

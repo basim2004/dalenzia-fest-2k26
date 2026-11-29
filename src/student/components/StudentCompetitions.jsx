@@ -99,9 +99,13 @@ export default function StudentCompetitions({ studentSession }) {
       {filteredCompetitions.length === 0 ? (
         <div className="p-12 text-center bg-white rounded-3xl border border-dashed border-stone-200 shadow-2xs">
           <Trophy className="w-12 h-12 text-stone-300 mx-auto mb-3" />
-          <h3 className="text-base font-serif font-black text-stone-800">No competitions found</h3>
+          <h3 className="text-base font-serif font-black text-stone-800">
+            {competitions.length === 0 ? 'No Competitions Enrolled Yet' : 'No competitions match your search'}
+          </h3>
           <p className="text-xs text-stone-500 mt-1 max-w-sm mx-auto">
-            You are currently registered for {competitions.length} competitions. Synchronize with your Team Leader for any pending entries.
+            {competitions.length === 0
+              ? 'You have not been enrolled in any competitions yet. Synchronize with your Team Leader or Convener for confirmed stage entries.'
+              : `You are enrolled in ${competitions.length} competitions. Try clearing your filter or search query.`}
           </p>
         </div>
       ) : (

@@ -84,21 +84,24 @@ async function runFullAudit() {
 
     const cleanChest = String(s.chestNo || '').replace(/^C-/, '');
 
+    const isSub = (s.category || '').toLowerCase().includes('sub');
+    const catFontSize = isSub ? 13 : 14;
+
     // Dynamic SVG overlay with adjusted sizes
     const svgOverlay = `
 <svg width="1024" height="585" viewBox="0 0 1024 585" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <style>
-      .name-text { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 40px; fill: #FFFFFF; }
-      .team-text { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 16.5px; fill: #1C1917; text-anchor: middle; letter-spacing: 0.3px; }
-      .cat-text { font-family: 'Montserrat', sans-serif; font-weight: 700; font-size: 16px; fill: #FFFFFF; text-anchor: middle; }
-      .chest-num { font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 38px; fill: #FFFFFF; text-anchor: middle; }
+      .name-text { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 40px; fill: #FFFFFF; dominant-baseline: alphabetic; }
+      .team-text { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 16.5px; fill: #1C1917; text-anchor: middle; dominant-baseline: central; letter-spacing: 0.3px; }
+      .cat-text { font-family: 'Montserrat', sans-serif; font-weight: 700; font-size: ${catFontSize}px; fill: #FFFFFF; text-anchor: middle; dominant-baseline: central; }
+      .chest-num { font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 38px; fill: #FFFFFF; text-anchor: middle; dominant-baseline: central; }
     </style>
   </defs>
   <text x="159" y="255" class="name-text">${s.fullName}</text>
-  <text x="245" y="289.5" class="team-text">TEAM: ${(s.team || 'DYNAMOS').toUpperCase()}</text>
-  <text x="418" y="289.5" class="cat-text">Category: ${s.category || 'Senior'}</text>
-  <text x="378" y="346" class="chest-num">${cleanChest}</text>
+  <text x="245" y="285" class="team-text">TEAM: ${(s.team || 'DYNAMOS').toUpperCase()}</text>
+  <text x="418.5" y="285" class="cat-text">Category: ${s.category || 'Senior'}</text>
+  <text x="378" y="334.5" class="chest-num">${cleanChest}</text>
 </svg>
 `;
 
@@ -153,16 +156,16 @@ async function runFullAudit() {
 <svg width="1024" height="585" viewBox="0 0 1024 585" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <style>
-      .name-text { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 40px; fill: #FFFFFF; }
-      .team-text { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 16.5px; fill: #1C1917; text-anchor: middle; letter-spacing: 0.3px; }
-      .cat-text { font-family: 'Montserrat', sans-serif; font-weight: 700; font-size: 16px; fill: #FFFFFF; text-anchor: middle; }
-      .chest-num { font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 38px; fill: #FFFFFF; text-anchor: middle; }
+      .name-text { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 40px; fill: #FFFFFF; dominant-baseline: alphabetic; }
+      .team-text { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 16.5px; fill: #1C1917; text-anchor: middle; dominant-baseline: central; letter-spacing: 0.3px; }
+      .cat-text { font-family: 'Montserrat', sans-serif; font-weight: 700; font-size: 14px; fill: #FFFFFF; text-anchor: middle; dominant-baseline: central; }
+      .chest-num { font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 38px; fill: #FFFFFF; text-anchor: middle; dominant-baseline: central; }
     </style>
   </defs>
   <text x="159" y="255" class="name-text">Hafiz Hassan</text>
-  <text x="245" y="289.5" class="team-text">TEAM: DYNAMOS</text>
-  <text x="418" y="289.5" class="cat-text">Category: Senior</text>
-  <text x="378" y="346" class="chest-num">226</text>
+  <text x="245" y="285" class="team-text">TEAM: DYNAMOS</text>
+  <text x="418.5" y="285" class="cat-text">Category: Senior</text>
+  <text x="378" y="334.5" class="chest-num">226</text>
 </svg>
 `;
 

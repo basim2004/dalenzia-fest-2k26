@@ -11,12 +11,11 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
   const [participant, setParticipant] = useState(null);
   const [scheduleData, setScheduleData] = useState({
     today: [],
-    upcoming: [],
-    completed: [],
     allCompetitions: []
   });
   const [results, setResults] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [errorTitle, setErrorTitle] = useState('');
   const [error, setError] = useState(null);
 
   useEffect(() => {
@@ -26,6 +25,7 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
   const loadParticipant = () => {
     setIsLoading(true);
     setError(null);
+    setErrorTitle('');
 
     try {
       // 1. Parse params from window.location (hash or search)
@@ -51,74 +51,113 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
         }
       }
 
+      // If neither chest nor id was provided in the URL, strictly reject: "Candidate Record Not Found"
+      if (!chestParam && !idParam) {
+        setErrorTitle('Candidate Record Not Found');
+        setError('No Candidate ID or Chest Number was provided for verification.');
+        setIsLoading(false);
+        return;
+      }
+
       // 2. Fetch all registered students from festivalStore
       const allStudents = festivalStore.getStudents() || [];
 
-      let foundStudent = null;
+      let studentByChest = null;
+      let studentById = null;
+
       if (chestParam) {
         const cleanChest = chestParam.replace(/^C-/, '').trim().toLowerCase();
-        foundStudent = allStudents.find(s => {
+        studentByChest = allStudents.find(s => {
           const sChest = String(s.chestNo || '').replace(/^C-/, '').trim().toLowerCase();
           return sChest === cleanChest;
         });
       }
 
-      if (!foundStudent && idParam) {
-        foundStudent = allStudents.find(s => s.id === idParam);
+      if (idParam) {
+        const cleanId = idParam.trim().toLowerCase();
+        studentById = allStudents.find(s => String(s.id || '').trim().toLowerCase() === cleanId);
       }
 
-      // If still not found, fallback to first student for demo verification
-      if (!foundStudent && allStudents.length > 0) {
-        foundStudent = allStudents[0];
+      let foundStudent = null;
+
+      // Validate query integrity: If both chest and id were supplied, verify that both match the same authentic record
+      if (chestParam && idParam) {
+        if (!studentByChest && !studentById) {
+          setErrorTitle('Candidate Record Not Found');
+          setError(`No candidate record found matching ID: ${idParam} or Chest No: ${chestParam}.`);
+          setIsLoading(false);
+          return;
+        }
+        if (!studentByChest || !studentById || studentByChest.id !== studentById.id) {
+          setErrorTitle('Verification Failed');
+          setError('Candidate ID and Chest Number do not match an authentic registered record.');
+          setIsLoading(false);
+          return;
+        }
+        foundStudent = studentByChest;
+      } else if (chestParam) {
+        if (!studentByChest) {
+          setErrorTitle('Candidate Record Not Found');
+          setError(`No candidate record found matching Chest Number: ${chestParam}.`);
+          setIsLoading(false);
+          return;
+        }
+        foundStudent = studentByChest;
+      } else if (idParam) {
+        if (!studentById) {
+          setErrorTitle('Candidate Record Not Found');
+          setError(`No candidate record found matching Candidate ID: ${idParam}.`);
+          setIsLoading(false);
+          return;
+        }
+        foundStudent = studentById;
       }
 
-      if (!foundStudent) {
-        setError('Participant credential record not found.');
+      // 3. Strict Candidate Status & Eligibility Validation
+      const status = String(foundStudent.status || 'Active').toLowerCase();
+      if (status === 'inactive' || status === 'revoked' || status === 'suspended') {
+        setErrorTitle('Verification Failed');
+        setError('This candidate credential has been deactivated or revoked. Arena access prohibited.');
+        setIsLoading(false);
+        return;
+      }
+
+      if (!foundStudent.id || !foundStudent.chestNo || !foundStudent.name) {
+        setErrorTitle('Verification Failed');
+        setError('Candidate profile has incomplete or corrupted credentials.');
         setIsLoading(false);
         return;
       }
 
       setParticipant(foundStudent);
 
-      // 3. Load programmes & competitions
-      let studentProgrammes = [];
+      // 4. Load genuine competition enrollments & published results from festivalStore
       let studentCompetitions = [];
       let studentResults = [];
 
       try {
-        studentProgrammes = festivalStore.getStudentProgrammes(foundStudent.id) || [];
         studentCompetitions = festivalStore.getStudentCompetitions(foundStudent.id) || [];
         studentResults = festivalStore.getStudentPublishedResults(foundStudent.id) || [];
       } catch (err) {
-        console.warn('Could not load detailed schedules:', err);
+        console.warn('Could not load candidate competitions:', err);
       }
 
-      // Categorize programmes
-      const today = [];
-      const upcoming = [];
-      const completed = [];
-
-      studentProgrammes.forEach(prog => {
-        const status = (prog.status || '').toLowerCase();
-        if (status === 'completed' || status === 'evaluated' || status === 'finished') {
-          completed.push(prog);
-        } else if (status === 'live' || status === 'ongoing' || status === 'in_progress' || prog.day === 'Day 1') {
-          today.push(prog);
-        } else {
-          upcoming.push(prog);
-        }
+      // Filter genuine competitions scheduled for today (or live/in-progress)
+      const today = studentCompetitions.filter(comp => {
+        const d = String(comp.date || '').toLowerCase();
+        const s = String(comp.status || '').toLowerCase();
+        return d.includes('21') || d.includes('day 1') || d.includes('today') || s === 'live' || s === 'in progress' || s === 'ongoing';
       });
 
       setScheduleData({
         today,
-        upcoming,
-        completed,
         allCompetitions: studentCompetitions
       });
       setResults(studentResults);
 
     } catch (err) {
       console.error('Participant verification error:', err);
+      setErrorTitle('Verification Failed');
       setError(err.message || 'Verification could not be processed.');
     } finally {
       setIsLoading(false);
@@ -159,18 +198,29 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
             <p className="text-xs text-stone-500">Checking official festival records & stage schedule.</p>
           </div>
         ) : error ? (
-          <div className="p-8 rounded-3xl bg-white border border-red-200 shadow-sm text-center space-y-4">
-            <div className="w-14 h-14 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center mx-auto">
-              <AlertTriangle className="w-7 h-7" />
+          <div className="p-8 sm:p-12 rounded-3xl bg-white border border-red-200 shadow-sm text-center space-y-4 max-w-lg mx-auto">
+            <div className="w-16 h-16 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center mx-auto">
+              <AlertTriangle className="w-8 h-8" />
             </div>
-            <h2 className="text-lg font-black text-stone-900">Verification Alert</h2>
-            <p className="text-xs text-stone-600 max-w-md mx-auto">{error}</p>
-            <button
-              onClick={loadParticipant}
-              className="px-5 py-2.5 rounded-2xl bg-[#A91F35] text-white text-xs font-bold hover:bg-[#851627]"
-            >
-              Retry Verification
-            </button>
+            <h2 className="text-xl font-black text-stone-900 tracking-tight">{errorTitle || 'Verification Alert'}</h2>
+            <p className="text-xs text-stone-600 leading-relaxed max-w-md mx-auto">{error}</p>
+            <div className="pt-2 flex items-center justify-center gap-3">
+              <button
+                onClick={loadParticipant}
+                className="px-5 py-2.5 rounded-2xl bg-[#A91F35] text-white text-xs font-bold hover:bg-[#851627] transition-all"
+              >
+                Retry Verification
+              </button>
+              <button
+                onClick={() => {
+                  if (onNavigateHome) onNavigateHome();
+                  else window.location.hash = '#home';
+                }}
+                className="px-5 py-2.5 rounded-2xl bg-stone-100 text-stone-800 text-xs font-bold hover:bg-stone-200 transition-all"
+              >
+                Festival Home
+              </button>
+            </div>
           </div>
         ) : participant && (
           <div className="space-y-6">
@@ -226,7 +276,7 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
               </div>
             </div>
 
-            {/* SECTION 1: Today's Scheduled Programmes */}
+            {/* SECTION 1: Today's Scheduled Events */}
             <div className="bg-white rounded-3xl p-6 border border-stone-200/90 shadow-sm space-y-4">
               <div className="flex items-center justify-between pb-3 border-b border-stone-100">
                 <div className="flex items-center gap-2">
@@ -243,14 +293,14 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
                   {scheduleData.today.map((item, idx) => (
                     <div key={idx} className="p-4 rounded-2xl bg-stone-50 border border-stone-200 flex items-center justify-between gap-4">
                       <div className="min-w-0">
-                        <div className="font-bold text-stone-900 text-sm truncate">{item.programmeName || item.title}</div>
+                        <div className="font-bold text-stone-900 text-sm truncate">{item.title || item.competitionTitle || item.name}</div>
                         <div className="text-xs text-stone-500 flex items-center gap-3 mt-1">
                           <span className="flex items-center gap-1">
                             <MapPin className="w-3 h-3 text-[#A91F35]" />
-                            {item.stageName || item.stage || 'Main Arena'}
+                            {item.venue || item.stage || 'Main Arena'}
                           </span>
                           <span>•</span>
-                          <span>{item.scheduledTime || item.time || 'Schedule Confirmed'}</span>
+                          <span>{item.time || item.startTime || 'Schedule Confirmed'}</span>
                         </div>
                       </div>
                       <span className="shrink-0 px-2.5 py-1 rounded-xl text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800">
@@ -261,12 +311,12 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
                 </div>
               ) : (
                 <div className="py-6 text-center text-xs text-stone-500">
-                  No stage calls currently ongoing for this candidate today. Check upcoming competitions below.
+                  No stage calls currently ongoing for this candidate today. Check enrolled competitions below.
                 </div>
               )}
             </div>
 
-            {/* SECTION 2: Upcoming & All Registered Programmes */}
+            {/* SECTION 2: Enrolled Competitions & Schedule */}
             <div className="bg-white rounded-3xl p-6 border border-stone-200/90 shadow-sm space-y-4">
               <div className="flex items-center justify-between pb-3 border-b border-stone-100">
                 <div className="flex items-center gap-2">
@@ -274,28 +324,37 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
                   <h2 className="text-base font-black text-stone-900">Enrolled Competitions & Schedule</h2>
                 </div>
                 <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-stone-100 text-stone-600">
-                  {scheduleData.allCompetitions.length || scheduleData.upcoming.length || 2} Enrolled
+                  {scheduleData.allCompetitions.length} Enrolled
                 </span>
               </div>
 
-              <div className="space-y-3">
-                {(scheduleData.allCompetitions.length > 0 ? scheduleData.allCompetitions : [
-                  { name: 'Elocution English (Senior)', type: 'Stage', stage: 'Stage A - Al Liwah', time: 'Day 1 • 02:30 PM', status: 'Ready' },
-                  { name: 'Islamic Quiz (Senior)', type: 'Non-Stage', stage: 'Hall 2', time: 'Day 2 • 10:00 AM', status: 'Confirmed' }
-                ]).map((comp, idx) => (
-                  <div key={idx} className="p-4 rounded-2xl bg-stone-50/70 border border-stone-200 flex items-center justify-between gap-3 text-xs">
-                    <div>
-                      <div className="font-bold text-stone-900">{comp.programmeName || comp.name}</div>
-                      <div className="text-[11px] text-stone-500 mt-0.5">
-                        {comp.stage || 'Stage Confirmed'} • {comp.time || 'Festival Session'}
+              {scheduleData.allCompetitions.length > 0 ? (
+                <div className="space-y-3">
+                  {scheduleData.allCompetitions.map((comp, idx) => (
+                    <div key={idx} className="p-4 rounded-2xl bg-stone-50/70 border border-stone-200 flex items-center justify-between gap-3 text-xs">
+                      <div>
+                        <div className="font-bold text-stone-900">{comp.title || comp.name || comp.competitionTitle}</div>
+                        <div className="text-[11px] text-stone-500 mt-0.5">
+                          Stage: <strong>{comp.venue || comp.stage || 'To Be Announced'}</strong> • {comp.date || '21, 22, 23 DEC 2026'} ({comp.time || 'Scheduled'})
+                        </div>
                       </div>
+                      <span className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-stone-200 text-stone-700">
+                        {comp.type || 'Confirmed'}
+                      </span>
                     </div>
-                    <span className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-stone-200 text-stone-700">
-                      {comp.type || 'Confirmed'}
-                    </span>
+                  ))}
+                </div>
+              ) : (
+                <div className="py-8 text-center bg-stone-50 rounded-2xl border border-dashed border-stone-200 space-y-1">
+                  <Trophy className="w-8 h-8 text-stone-300 mx-auto mb-2" />
+                  <div className="text-xs font-black text-stone-800 uppercase tracking-wide">
+                    No Competitions Enrolled Yet
                   </div>
-                ))}
-              </div>
+                  <p className="text-[11px] text-stone-500">
+                    This candidate has no confirmed competition registrations in the database.
+                  </p>
+                </div>
+              )}
             </div>
 
             {/* SECTION 3: Officially Published Results */}

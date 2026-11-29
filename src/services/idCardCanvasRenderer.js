@@ -146,10 +146,14 @@ export async function renderStudentCardToCanvas(canvas, student, options = {}) {
   // 5. Draw Category (Dynamic Field 3 - English only, centered in outlined pill)
   const rawCat = student.category || student.classCategory || 'Senior';
   const catText = `Category: ${rawCat}`;
+  const isSubJunior = rawCat.toLowerCase().includes('sub') || catText.length > 18;
+  const catFontSize = isSubJunior 
+    ? (ID_CARD_CONFIG.dynamicCoords.category.subJuniorFontSize || 13) 
+    : ID_CARD_CONFIG.dynamicCoords.category.fontSize;
 
   ctx.save();
   ctx.fillStyle = ID_CARD_CONFIG.dynamicCoords.category.color; // #FFFFFF
-  ctx.font = `${ID_CARD_CONFIG.dynamicCoords.category.fontWeight || '700'} ${ID_CARD_CONFIG.dynamicCoords.category.fontSize}px ${ID_CARD_CONFIG.fonts.primary}`;
+  ctx.font = `${ID_CARD_CONFIG.dynamicCoords.category.fontWeight || '700'} ${catFontSize}px ${ID_CARD_CONFIG.fonts.primary}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(catText, ID_CARD_CONFIG.dynamicCoords.category.centerX, ID_CARD_CONFIG.dynamicCoords.category.y);

@@ -46,12 +46,13 @@ export function parseRosterCsv(csvText) {
   const inactiveStudents = [];
   const warnings = [];
   const seenChestNos = new Map();
+  const seenRegNos = new Map();
 
   for (let i = 1; i < lines.length; i++) {
     const cells = parseCsvLine(lines[i]);
     if (cells.length === 0 || cells.every(c => !c.trim())) continue;
 
-    const studentId = getVal(cells, ['Student ID', 'StudentID', 'id'], `STU-${1000 + i}`);
+    const studentId = getVal(cells, ['Student ID', 'StudentID', 'id', 'Registration No', 'Reg No'], `STU-${1000 + i}`);
     const chestNo = getVal(cells, ['Chest No', 'ChestNo', 'chest_no'], '');
     const fullName = getVal(cells, ['Full Name', 'FullName', 'Name', 'Student Name'], 'Candidate');
     const category = getVal(cells, ['Category', 'Class Category', 'ClassCategory'], 'Senior');
@@ -68,6 +69,7 @@ export function parseRosterCsv(csvText) {
 
     const record = {
       id: studentId,
+      registrationNo: studentId,
       chestNo,
       fullName,
       category,
@@ -83,6 +85,28 @@ export function parseRosterCsv(csvText) {
       verificationUrl,
       expectedQrPayload: verificationUrl
     };
+
+    // Check Registration Number
+    if (!studentId) {
+      warnings.push({
+        type: 'MISSING_REG_NO',
+        studentId: '',
+        name: fullName,
+        message: `Row ${i + 1}: Missing Registration Number for candidate "${fullName}".`
+      });
+    } else {
+      const normReg = studentId.toUpperCase().trim();
+      if (seenRegNos.has(normReg)) {
+        warnings.push({
+          type: 'DUPLICATE_REG_NO',
+          studentId,
+          name: fullName,
+          message: `Row ${i + 1}: Duplicate Registration Number "${studentId}" found (first seen on row ${seenRegNos.get(normReg)}).`
+        });
+      } else {
+        seenRegNos.set(normReg, i + 1);
+      }
+    }
 
     if (!chestNo) {
       warnings.push({
@@ -120,6 +144,13 @@ export function parseRosterCsv(csvText) {
       inactiveStudents.push(record);
     }
   }
+
+  // Strictly sort active students by Registration Number using natural sorting
+  students.sort((a, b) => {
+    const regA = String(a.registrationNo || a.regNo || a.id || '').trim();
+    const regB = String(b.registrationNo || b.regNo || b.id || '').trim();
+    return regA.localeCompare(regB, undefined, { numeric: true, sensitivity: 'base' });
+  });
 
   return {
     students,

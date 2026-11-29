@@ -82,23 +82,24 @@ export const ID_CARD_CONFIG = {
     },
     team: {
       centerX: 245,
-      y: 289.5,
+      y: 285,
       fontSize: 16.5,
       color: '#1C1917',
       font: '"Montserrat", sans-serif',
       fontWeight: '800'
     },
     category: {
-      centerX: 418,
-      y: 289.5,
-      fontSize: 16,
+      centerX: 418.5,
+      y: 285,
+      fontSize: 14,
+      subJuniorFontSize: 13,
       color: '#FFFFFF',
       font: '"Montserrat", sans-serif',
       fontWeight: '700'
     },
     chestNo: {
       centerX: 378,
-      y: 346,
+      y: 334.5,
       fontSize: 38,
       color: '#FFFFFF',
       font: '"Montserrat", sans-serif',

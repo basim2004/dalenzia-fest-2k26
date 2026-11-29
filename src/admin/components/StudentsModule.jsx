@@ -9,6 +9,9 @@ import {
 } from 'lucide-react';
 import { festivalStore } from '../data/festivalStore';
 import StudentIdCardStudio from './idcard/StudentIdCardStudio';
+import { renderStudentCardToCanvas } from '../../services/idCardCanvasRenderer';
+import { ID_CARD_CONFIG } from '../../config/idCardConfig';
+import { jsPDF } from 'jspdf';
 
 export default function StudentsModule({ activeSection }) {
   // Navigation tabs: 'overview' | 'directory' | 'idcards' | 'reports'
@@ -1434,98 +1437,13 @@ export default function StudentsModule({ activeSection }) {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL 4: FULL ID CARD MODAL */}
+      {/* MODAL 4: FULL OFFICIAL ID CARD MODAL */}
       {/* ========================================================================= */}
       {isIdCardModalOpen && activeStudentProfile && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-stone-100 space-y-5">
-            <div className="flex items-center justify-between pb-3 border-b border-stone-100">
-              <h3 className="text-base font-bold text-stone-900">Official Candidate Pass</h3>
-              <button
-                onClick={() => setIsIdCardModalOpen(false)}
-                className="p-1.5 rounded-xl text-stone-400 hover:text-stone-700 hover:bg-stone-100"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Official ID Pass Badge */}
-            <div className="p-6 rounded-3xl bg-gradient-to-br from-stone-900 via-stone-950 to-black text-white relative shadow-2xl border-2 border-amber-500/30 overflow-hidden">
-              <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-[#A91F35] via-[#E6A916] to-[#A91F35]" />
-              
-              <div className="text-center space-y-1">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/10 text-[9px] font-black uppercase tracking-wider text-amber-300">
-                  <Sparkles className="w-3 h-3" />
-                  DALENZIA FEST 2K26 • NUEVA ERA
-                </div>
-                <h4 className="text-xs font-mono tracking-widest text-stone-400 uppercase">OFFICIAL STAGE ENTRY PASS</h4>
-              </div>
-
-              <div className="mt-5 flex flex-col items-center text-center">
-                <div className="w-20 h-20 rounded-2xl bg-gradient-to-tr from-[#A91F35] to-[#E6A916] p-1 shadow-xl">
-                  <div className="w-full h-full rounded-[14px] bg-stone-900 flex items-center justify-center text-3xl font-black text-amber-300">
-                    {activeStudentProfile.name.charAt(0)}
-                  </div>
-                </div>
-
-                <div className="mt-3">
-                  <span className="text-[10px] font-mono tracking-widest text-amber-400 uppercase font-bold">CHEST NO</span>
-                  <div className="text-3xl font-black font-mono tracking-tight text-white">{activeStudentProfile.chestNo}</div>
-                  <div className="text-base font-bold text-stone-100 mt-1">{activeStudentProfile.name}</div>
-                  <div className="text-[11px] font-medium text-stone-400">{activeStudentProfile.institution}</div>
-                </div>
-              </div>
-
-              <div className="mt-5 pt-3 border-t border-white/10 grid grid-cols-2 gap-2 text-[10px]">
-                <div className="bg-white/5 p-2 rounded-xl border border-white/10">
-                  <span className="text-stone-400 block">Category:</span>
-                  <span className="font-bold text-amber-300">{activeStudentProfile.classCategory}</span>
-                </div>
-                <div className="bg-white/5 p-2 rounded-xl border border-white/10">
-                  <span className="text-stone-400 block">Assigned Squad:</span>
-                  <span className="font-bold text-stone-200">{activeStudentProfile.teamName}</span>
-                </div>
-              </div>
-
-              <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="w-11 h-11 rounded-xl bg-white p-1">
-                    <QrCode className="w-full h-full text-stone-900" />
-                  </div>
-                  <div className="text-[8px] text-stone-400 text-left">
-                    <div className="font-bold text-stone-200">VERIFIED PASS</div>
-                    <div className="font-mono text-amber-400">ID: {activeStudentProfile.id}</div>
-                    <div>21, 22, 23 DECEMBER 2026</div>
-                  </div>
-                </div>
-                <div className="text-right">
-                  <div className="text-[8px] text-stone-500 uppercase font-mono">Authorized Seal</div>
-                  <div className="text-[9px] font-serif italic text-amber-200">Fest Controller</div>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => window.print()}
-                className="flex-1 py-2.5 rounded-xl bg-[#A91F35] text-white text-xs font-bold hover:bg-[#851627] flex items-center justify-center gap-2"
-              >
-                <Printer className="w-4 h-4" />
-                Print Pass
-              </button>
-              <button
-                onClick={() => {
-                  showToast('Candidate ID pass downloaded.');
-                  setIsIdCardModalOpen(false);
-                }}
-                className="flex-1 py-2.5 rounded-xl bg-stone-100 text-stone-800 text-xs font-bold hover:bg-stone-200 flex items-center justify-center gap-2"
-              >
-                <Download className="w-4 h-4" />
-                Download Pass
-              </button>
-            </div>
-          </div>
-        </div>
+        <OfficialIdCardModalPreview
+          student={activeStudentProfile}
+          onClose={() => setIsIdCardModalOpen(false)}
+        />
       )}
 
       {/* ========================================================================= */}
@@ -1638,6 +1556,175 @@ export default function StudentsModule({ activeSection }) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function OfficialIdCardModalPreview({ student, onClose }) {
+  const canvasRef = React.useRef(null);
+  const [isRendering, setIsRendering] = useState(true);
+
+  const enrichedStudent = useMemo(() => {
+    if (!student) return null;
+    return {
+      id: student.id || student.studentId || '',
+      chestNo: student.chestNo || '',
+      fullName: student.fullName || student.name || 'Participant Name',
+      team: student.team || student.teamName || 'Dynamos',
+      category: student.category || student.classCategory || 'Senior',
+      institution: student.institution || ID_CARD_CONFIG.festival.institution,
+      verificationUrl: student.verificationUrl || ID_CARD_CONFIG.qr.formatUrl(student.chestNo, student.id)
+    };
+  }, [student]);
+
+  useEffect(() => {
+    if (canvasRef.current && enrichedStudent) {
+      setIsRendering(true);
+      renderStudentCardToCanvas(canvasRef.current, enrichedStudent, { scale: 1 })
+        .finally(() => setIsRendering(false));
+    }
+  }, [enrichedStudent]);
+
+  const handleDownloadPng = async () => {
+    if (!enrichedStudent) return;
+    try {
+      const offscreen = document.createElement('canvas');
+      await renderStudentCardToCanvas(offscreen, enrichedStudent, { scale: 2 });
+      const a = document.createElement('a');
+      const cleanName = (enrichedStudent.fullName || 'student').replace(/[^a-zA-Z0-9_\-\u0D00-\u0D7F]/g, '_');
+      a.download = `${enrichedStudent.chestNo || 'C-000'}_${cleanName}_ID_Card.png`;
+      a.href = offscreen.toDataURL('image/png');
+      a.click();
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!enrichedStudent) return;
+    try {
+      const offscreen = document.createElement('canvas');
+      await renderStudentCardToCanvas(offscreen, enrichedStudent, { scale: 2 });
+      const imgData = offscreen.toDataURL('image/jpeg', 0.96);
+      const doc = new jsPDF({
+        orientation: 'landscape',
+        unit: 'mm',
+        format: [ID_CARD_CONFIG.dimensions.widthMm, ID_CARD_CONFIG.dimensions.heightMm],
+        compress: true
+      });
+      doc.addImage(imgData, 'JPEG', 0, 0, ID_CARD_CONFIG.dimensions.widthMm, ID_CARD_CONFIG.dimensions.heightMm);
+      const cleanName = (enrichedStudent.fullName || 'student').replace(/[^a-zA-Z0-9_\-\u0D00-\u0D7F]/g, '_');
+      doc.save(`${enrichedStudent.chestNo || 'C-000'}_${cleanName}_ID_Card.pdf`);
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handlePrint = async () => {
+    if (!enrichedStudent) return;
+    try {
+      const offscreen = document.createElement('canvas');
+      await renderStudentCardToCanvas(offscreen, enrichedStudent, { scale: 2 });
+      const dataUrl = offscreen.toDataURL('image/png');
+      const printWin = window.open('', '_blank');
+      if (printWin) {
+        printWin.document.write(`
+          <!DOCTYPE html>
+          <html>
+            <head>
+              <title>Print ID Card - ${enrichedStudent.chestNo}</title>
+              <style>
+                @page { size: landscape; margin: 0; }
+                body { margin: 0; display: flex; align-items: center; justify-content: center; height: 100vh; background: #fff; }
+                img { max-width: 95vw; max-height: 95vh; object-fit: contain; }
+              </style>
+            </head>
+            <body>
+              <img src="${dataUrl}" onload="window.print();" />
+            </body>
+          </html>
+        `);
+        printWin.document.close();
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  if (!enrichedStudent) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in">
+      <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-stone-100 space-y-4">
+        <div className="flex items-center justify-between pb-3 border-b border-stone-100">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-[#A91F35] text-white">
+                Official Delegate
+              </span>
+              <span className="text-[11px] font-mono text-stone-500">
+                DALENZIA 2K26 • NUEVA ERA
+              </span>
+            </div>
+            <h3 className="text-base font-bold text-stone-900 mt-1">
+              Official Participant ID Card
+            </h3>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-1.5 rounded-xl text-stone-400 hover:text-stone-700 hover:bg-stone-100"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Master Template Preview */}
+        <div className="relative overflow-hidden rounded-2xl shadow-xl aspect-[1024/585] bg-stone-900 border border-stone-200">
+          <canvas
+            ref={canvasRef}
+            style={{ width: '100%', height: 'auto', display: 'block' }}
+          />
+          {isRendering && (
+            <div className="absolute inset-0 bg-stone-900/70 flex items-center justify-center text-amber-300 text-xs font-bold gap-2">
+              <RefreshCw className="w-4 h-4 animate-spin" />
+              Rendering ID Card...
+            </div>
+          )}
+        </div>
+
+        {/* Action Controls */}
+        <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-stone-100">
+          <div className="text-xs text-stone-500">
+            Chest No: <strong className="text-stone-900 font-mono">{enrichedStudent.chestNo}</strong> | 
+            Squad: <strong className="text-stone-900">{enrichedStudent.team}</strong> | 
+            Category: <strong className="text-stone-900">{enrichedStudent.category}</strong>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleDownloadPng}
+              className="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold flex items-center gap-1.5 transition-all"
+            >
+              <Download className="w-3.5 h-3.5" />
+              PNG
+            </button>
+            <button
+              onClick={handleDownloadPdf}
+              className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-stone-900 text-xs font-bold flex items-center gap-1.5 transition-all shadow-xs"
+            >
+              <Download className="w-3.5 h-3.5" />
+              PDF
+            </button>
+            <button
+              onClick={handlePrint}
+              className="px-4 py-2 rounded-xl bg-[#A91F35] hover:bg-[#851627] text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-md"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              Print Card
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

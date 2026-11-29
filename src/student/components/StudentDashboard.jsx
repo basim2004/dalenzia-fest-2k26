@@ -184,7 +184,7 @@ export default function StudentDashboard({ studentSession, onNavigate }) {
             {competitions.length === 0 ? (
               <div className="p-8 text-center bg-stone-50 rounded-2xl border border-dashed border-stone-200">
                 <Trophy className="w-8 h-8 text-stone-300 mx-auto mb-2" />
-                <p className="text-xs font-bold text-stone-600">No competition registrations yet</p>
+                <p className="text-xs font-black text-stone-800 uppercase tracking-wide">No Competitions Enrolled Yet</p>
                 <p className="text-[11px] text-stone-400 mt-0.5">Your Team Leader registers delegates for stage arenas</p>
               </div>
             ) : (
