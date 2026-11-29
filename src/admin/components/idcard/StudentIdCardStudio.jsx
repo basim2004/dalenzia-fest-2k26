@@ -537,14 +537,24 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
             </p>
           </div>
 
-          <button
-            onClick={handleExportAllStudentsPdf}
-            disabled={isExportingPdf || isExportingZip}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-stone-900 text-xs font-black transition-all shadow-md shadow-amber-500/20 active:scale-95 disabled:opacity-50"
-          >
-            <Printer className="w-4 h-4" />
-            Download Complete A3 PDF (All {students.length} Students)
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href="/downloads/DALENZIA_2K26_Official_ID_Cards_A3_PORTRAIT_VECTOR.pdf"
+              download="DALENZIA_2K26_Official_ID_Cards_A3_PORTRAIT_VECTOR.pdf"
+              className="flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-stone-900 text-xs font-black transition-all shadow-md shadow-amber-500/20 active:scale-95"
+            >
+              <Download className="w-4 h-4" />
+              Download Official Vector A3 PDF (Master)
+            </a>
+            <button
+              onClick={handleExportAllStudentsPdf}
+              disabled={isExportingPdf || isExportingZip}
+              className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-all border border-white/20 active:scale-95 disabled:opacity-50"
+            >
+              <Printer className="w-4 h-4 text-stone-300" />
+              Canvas A3 Generator
+            </button>
+          </div>
         </div>
 
         {/* 6 Key Pre-flight Metrics */}
