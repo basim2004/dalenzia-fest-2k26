@@ -66,12 +66,15 @@ async function buildAndCompare() {
   console.log('Saved master template to:', masterPath);
 
   // Now, render the test card for Hafiz Hassan (Chest No: 226, Team: DYNAMOS, Category: Senior)
-  // QR code size: 193 x 193 px, placed at x: 681, y: 116
+  // Adjusted sizes:
+  // 1. QR code: 206 x 206 px, placed at x: 677, y: 111 (centered in white panel 659..902, 92..336)
+  // 2. Chest Number: font-size 38px, font-weight 900 (prominent and centered in dark pill)
+  // 3. Team: font-size 16.5px, Category: font-size 16px
   const verifyUrl = 'https://dalenziafest.in/#verify?chest=226&id=STU-1002';
   const qrPng = await QRCode.toBuffer(verifyUrl, {
     errorCorrectionLevel: 'Q',
-    margin: 4,
-    width: 193
+    margin: 3,
+    width: 206
   });
 
   const svgOverlay = `
@@ -80,9 +83,9 @@ async function buildAndCompare() {
     <style>
       @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800;900&amp;family=Open+Sans:wght@600;700&amp;display=swap');
       .name-text { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 40px; fill: #FFFFFF; }
-      .team-text { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 14.5px; fill: #1C1917; text-anchor: middle; letter-spacing: 0.5px; }
-      .cat-text { font-family: 'Montserrat', sans-serif; font-weight: 600; font-size: 14px; fill: #FFFFFF; text-anchor: middle; }
-      .chest-num { font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 34px; fill: #FFFFFF; text-anchor: middle; }
+      .team-text { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 16.5px; fill: #1C1917; text-anchor: middle; letter-spacing: 0.3px; }
+      .cat-text { font-family: 'Montserrat', sans-serif; font-weight: 700; font-size: 16px; fill: #FFFFFF; text-anchor: middle; }
+      .chest-num { font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 38px; fill: #FFFFFF; text-anchor: middle; }
     </style>
   </defs>
 
@@ -90,20 +93,20 @@ async function buildAndCompare() {
   <text x="159" y="255" class="name-text">Hafiz Hassan</text>
 
   <!-- 2. Team Name (Centered in gold pill x: 158..331) -->
-  <text x="245" y="289" class="team-text">TEAM: DYNAMOS</text>
+  <text x="245" y="289.5" class="team-text">TEAM: DYNAMOS</text>
 
   <!-- 3. Category (Centered in outlined pill x: 337..500) -->
-  <text x="418" y="289" class="cat-text">Category: Senior</text>
+  <text x="418" y="289.5" class="cat-text">Category: Senior</text>
 
   <!-- 4. Chest Number (Centered in dark pill x: 323..433, y: 312..356) -->
-  <text x="378" y="345" class="chest-num">226</text>
+  <text x="378" y="346" class="chest-num">226</text>
 </svg>
 `;
 
   const renderedCardPath = path.join(__dirname, '../public/assets/official_approved_id_card_sample.png');
   await sharp(masterPath)
     .composite([
-      { input: qrPng, left: 681, top: 116 },
+      { input: qrPng, left: 677, top: 111 },
       { input: Buffer.from(svgOverlay), left: 0, top: 0 }
     ])
     .png()

@@ -59,12 +59,12 @@ export const ID_CARD_CONFIG = {
   qr: {
     baseUrl: 'https://dalenziafest.in/#verify',
     errorCorrectionLevel: 'Q',
-    margin: 4,
+    margin: 3,
     box: {
-      left: 681,
-      top: 116,
-      width: 193,
-      height: 193
+      left: 677,
+      top: 111,
+      width: 206,
+      height: 206
     },
     formatUrl: (chestNo, studentId) => 
       `https://dalenziafest.in/#verify?chest=${encodeURIComponent(chestNo || '')}&id=${encodeURIComponent(studentId || '')}`
@@ -82,24 +82,24 @@ export const ID_CARD_CONFIG = {
     },
     team: {
       centerX: 245,
-      y: 289,
-      fontSize: 14.5,
+      y: 289.5,
+      fontSize: 16.5,
       color: '#1C1917',
       font: '"Montserrat", sans-serif',
       fontWeight: '800'
     },
     category: {
       centerX: 418,
-      y: 289,
-      fontSize: 14,
+      y: 289.5,
+      fontSize: 16,
       color: '#FFFFFF',
       font: '"Montserrat", sans-serif',
-      fontWeight: '600'
+      fontWeight: '700'
     },
     chestNo: {
       centerX: 378,
-      y: 345,
-      fontSize: 34,
+      y: 346,
+      fontSize: 38,
       color: '#FFFFFF',
       font: '"Montserrat", sans-serif',
       fontWeight: '900'

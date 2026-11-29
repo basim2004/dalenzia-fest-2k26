@@ -81,10 +81,11 @@ export async function renderStudentCardToCanvas(canvas, student, options = {}) {
     ID_CARD_CONFIG.qr.formatUrl(student.chestNo, student.id);
 
   try {
+    const { left, top, width: qrW, height: qrH } = ID_CARD_CONFIG.qr.box;
     const qrDataUrl = await QRCode.toDataURL(verifyUrl, {
       errorCorrectionLevel: ID_CARD_CONFIG.qr.errorCorrectionLevel,
       margin: ID_CARD_CONFIG.qr.margin,
-      width: 193,
+      width: qrW,
       color: {
         dark: '#000000',
         light: '#FFFFFF'
@@ -93,7 +94,6 @@ export async function renderStudentCardToCanvas(canvas, student, options = {}) {
 
     const qrImg = await loadImage(qrDataUrl);
     if (qrImg) {
-      const { left, top, width: qrW, height: qrH } = ID_CARD_CONFIG.qr.box;
       ctx.drawImage(qrImg, left, top, qrW, qrH);
     }
   } catch (err) {
@@ -149,7 +149,7 @@ export async function renderStudentCardToCanvas(canvas, student, options = {}) {
 
   ctx.save();
   ctx.fillStyle = ID_CARD_CONFIG.dynamicCoords.category.color; // #FFFFFF
-  ctx.font = `600 ${ID_CARD_CONFIG.dynamicCoords.category.fontSize}px ${ID_CARD_CONFIG.fonts.primary}`;
+  ctx.font = `${ID_CARD_CONFIG.dynamicCoords.category.fontWeight || '700'} ${ID_CARD_CONFIG.dynamicCoords.category.fontSize}px ${ID_CARD_CONFIG.fonts.primary}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(catText, ID_CARD_CONFIG.dynamicCoords.category.centerX, ID_CARD_CONFIG.dynamicCoords.category.y);
