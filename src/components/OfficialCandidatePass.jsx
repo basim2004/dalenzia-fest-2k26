@@ -10,11 +10,21 @@ import { ID_CARD_CONFIG } from '../config/idCardConfig';
  */
 export function getCategoryLetter(category) {
   if (!category) return 'S';
-  const c = String(category).trim().toLowerCase();
+  const c = typeof category === 'object' && category !== null
+    ? String(category.displayName || category.name || '').trim().toLowerCase()
+    : String(category).trim().toLowerCase();
   if (c.includes('sub')) return 'SJ';
   if (c.startsWith('sen')) return 'S';
   if (c.startsWith('jun')) return 'J';
-  return category.charAt(0).toUpperCase();
+  return c ? c.charAt(0).toUpperCase() : 'S';
+}
+
+function resolveText(val, fallback = '') {
+  if (!val) return fallback;
+  if (typeof val === 'object') {
+    return val.displayName || val.name || val.title || fallback;
+  }
+  return String(val);
 }
 
 /**
@@ -42,13 +52,13 @@ export default function OfficialCandidatePass({
   const [isDownloading, setIsDownloading] = useState(false);
   const cardRef = useRef(null);
 
-  const cleanName = student?.fullName || student?.name || 'Candidate Name';
+  const cleanName = resolveText(student?.fullName || student?.name, 'Candidate Name');
   const cleanChest = String(student?.chestNo || 'C-000').replace(/^C-/, '');
-  const displayChestNo = student?.chestNo ? (student.chestNo.startsWith('C-') ? student.chestNo : `C-${student.chestNo}`) : 'C-000';
-  const cleanId = student?.id || student?.studentId || 'STU-1001';
-  const cleanCategory = student?.classCategory || student?.category || 'Senior';
-  const cleanSquad = student?.teamName || student?.team || 'Dynamos';
-  const cleanInstitution = student?.institution || ID_CARD_CONFIG.festival.institution || 'Dalailussunna Dars, Ayiroor';
+  const displayChestNo = student?.chestNo ? (String(student.chestNo).startsWith('C-') ? String(student.chestNo) : `C-${student.chestNo}`) : 'C-000';
+  const cleanId = String(student?.id || student?.studentId || 'STU-1001');
+  const cleanCategory = resolveText(student?.classCategory || student?.category, 'Senior');
+  const cleanSquad = resolveText(student?.teamName || student?.team, 'Dynamos');
+  const cleanInstitution = resolveText(student?.institution || ID_CARD_CONFIG.festival.institution, 'Dalailussunna Dars, Ayiroor');
   const categoryLetter = getCategoryLetter(cleanCategory);
 
   const verifyUrl = student?.verificationUrl || ID_CARD_CONFIG.qr.formatUrl(cleanChest, cleanId);

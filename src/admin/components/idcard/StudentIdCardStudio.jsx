@@ -811,7 +811,11 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
                   {previewStudent.fullName || previewStudent.name} (Chest: {previewStudent.chestNo})
                 </h3>
                 <p className="text-xs text-stone-400">
-                  {previewStudent.team || previewStudent.teamName} • {previewStudent.category || previewStudent.classCategory} • Official Event Credential
+                  {typeof (previewStudent.team || previewStudent.teamName) === 'object' && (previewStudent.team || previewStudent.teamName) !== null
+                    ? ((previewStudent.team || previewStudent.teamName).displayName || (previewStudent.team || previewStudent.teamName).name)
+                    : (previewStudent.team || previewStudent.teamName || 'Dynamos')} • {typeof (previewStudent.category || previewStudent.classCategory) === 'object' && (previewStudent.category || previewStudent.classCategory) !== null
+                    ? ((previewStudent.category || previewStudent.classCategory).displayName || (previewStudent.category || previewStudent.classCategory).name)
+                    : (previewStudent.category || previewStudent.classCategory || 'Senior')} • Official Event Credential
                 </p>
               </div>
               <button

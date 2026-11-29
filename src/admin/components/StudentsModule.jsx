@@ -1568,13 +1568,30 @@ function OfficialIdCardModalPreview({ student, onClose }) {
 
   const enrichedStudent = useMemo(() => {
     if (!student) return null;
+    const rawTeam = student.teamName || student.team;
+    const teamString = typeof rawTeam === 'object' && rawTeam !== null
+      ? (rawTeam.displayName || rawTeam.name || 'Dynamos')
+      : (typeof rawTeam === 'string' && rawTeam.trim() ? rawTeam : 'Dynamos');
+
+    const rawCategory = student.category || student.classCategory;
+    const categoryString = typeof rawCategory === 'object' && rawCategory !== null
+      ? (rawCategory.displayName || rawCategory.name || 'Senior')
+      : (typeof rawCategory === 'string' && rawCategory.trim() ? rawCategory : 'Senior');
+
+    const rawName = student.fullName || student.name || 'Participant Name';
+    const nameString = typeof rawName === 'object' && rawName !== null
+      ? (rawName.displayName || rawName.name || 'Participant Name')
+      : String(rawName);
+
     return {
-      id: student.id || student.studentId || '',
-      chestNo: student.chestNo || '',
-      fullName: student.fullName || student.name || 'Participant Name',
-      team: student.team || student.teamName || 'Dynamos',
-      category: student.category || student.classCategory || 'Senior',
-      institution: student.institution || ID_CARD_CONFIG.festival.institution,
+      id: String(student.id || student.studentId || ''),
+      chestNo: String(student.chestNo || ''),
+      fullName: nameString,
+      team: teamString,
+      teamName: teamString,
+      category: categoryString,
+      classCategory: categoryString,
+      institution: typeof student.institution === 'string' ? student.institution : ID_CARD_CONFIG.festival.institution,
       verificationUrl: student.verificationUrl || ID_CARD_CONFIG.qr.formatUrl(student.chestNo, student.id)
     };
   }, [student]);

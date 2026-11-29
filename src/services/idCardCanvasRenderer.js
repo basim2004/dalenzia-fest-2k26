@@ -132,7 +132,12 @@ export async function renderStudentCardToCanvas(canvas, student, options = {}) {
   ctx.restore();
 
   // 4. Draw Team (Dynamic Field 2 - English only, centered in gold pill)
-  const rawTeam = (student.team || student.teamName || 'Dynamos').toUpperCase();
+  const resolveTeamName = (val) => {
+    if (!val) return 'Dynamos';
+    if (typeof val === 'object') return val.displayName || val.name || 'Dynamos';
+    return String(val);
+  };
+  const rawTeam = resolveTeamName(student.team || student.teamName).toUpperCase();
   const teamText = `TEAM: ${rawTeam}`;
 
   ctx.save();
@@ -144,7 +149,12 @@ export async function renderStudentCardToCanvas(canvas, student, options = {}) {
   ctx.restore();
 
   // 5. Draw Category (Dynamic Field 3 - English only, centered in outlined pill)
-  const rawCat = student.category || student.classCategory || 'Senior';
+  const resolveCategoryName = (val) => {
+    if (!val) return 'Senior';
+    if (typeof val === 'object') return val.displayName || val.name || 'Senior';
+    return String(val);
+  };
+  const rawCat = resolveCategoryName(student.category || student.classCategory);
   const catText = `Category: ${rawCat}`;
   const isSubJunior = rawCat.toLowerCase().includes('sub') || catText.length > 18;
   const catFontSize = isSubJunior 

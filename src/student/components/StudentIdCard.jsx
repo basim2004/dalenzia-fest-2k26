@@ -22,13 +22,25 @@ export default function StudentIdCard({ studentSession }) {
     try {
       const data = festivalStore.getStudentById(studentId) || festivalStore.getStudentIdCardData(studentId);
       if (data) {
+        const rawTeam = data.teamName || data.team;
+        const teamStr = typeof rawTeam === 'object' && rawTeam !== null
+          ? (rawTeam.displayName || rawTeam.name || 'Dynamos')
+          : (typeof rawTeam === 'string' && rawTeam.trim() ? rawTeam : 'Dynamos');
+
+        const rawCat = data.classCategory || data.category;
+        const catStr = typeof rawCat === 'object' && rawCat !== null
+          ? (rawCat.displayName || rawCat.name || 'Senior')
+          : (typeof rawCat === 'string' && rawCat.trim() ? rawCat : 'Senior');
+
         const enriched = {
           id: data.id || data.studentId || studentId,
           chestNo: data.chestNo || '',
           fullName: data.name || data.studentName || 'Candidate',
-          team: data.teamName || data.team || 'Dynamos',
-          category: data.classCategory || data.category || 'Senior',
-          institution: data.institution || ID_CARD_CONFIG.festival.institution,
+          team: teamStr,
+          teamName: teamStr,
+          category: catStr,
+          classCategory: catStr,
+          institution: typeof data.institution === 'string' ? data.institution : ID_CARD_CONFIG.festival.institution,
           verificationUrl: ID_CARD_CONFIG.qr.formatUrl(data.chestNo, data.id || studentId)
         };
         setStudent(enriched);
