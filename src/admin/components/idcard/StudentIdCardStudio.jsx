@@ -4,6 +4,7 @@ import {
   Search, Filter, Eye, RefreshCw, X, Shield, FileText, Layers,
   ChevronLeft, ChevronRight, Check, Sliders, ExternalLink, Sparkles
 } from 'lucide-react';
+import { jsPDF } from 'jspdf';
 import { ID_CARD_CONFIG } from '../../../config/idCardConfig';
 import StudentIdCardItem from './StudentIdCardItem';
 import { parseRosterCsv, verifyAllStudentsQrs } from '../../../services/idCardVerificationService';
@@ -68,21 +69,27 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
 
   const fallbackToStoreStudents = () => {
     if (defaultStudents && defaultStudents.length > 0) {
-      const active = defaultStudents.map((s, idx) => ({
-        id: s.id || `STU-${1001 + idx}`,
-        chestNo: s.chestNo || `C-${101 + idx}`,
-        fullName: s.name,
-        category: s.classCategory || 'Senior',
-        team: s.teamName || 'Dazzlers',
-        dob: s.dob || '2008-05-15',
-        institution: s.institution || ID_CARD_CONFIG.festival.institution,
-        phone: s.phone || '',
-        email: s.email || '',
-        eventsCount: 2,
-        points: 0,
-        status: s.status || 'Active',
-        expectedQrPayload: ID_CARD_CONFIG.qr.format(s.chestNo || `C-${101 + idx}`, s.id || `STU-${1001 + idx}`)
-      }));
+      const active = defaultStudents.map((s, idx) => {
+        const chest = s.chestNo || `C-${101 + idx}`;
+        const stuId = s.id || `STU-${1001 + idx}`;
+        const vUrl = ID_CARD_CONFIG.qr.formatUrl(chest, stuId);
+        return {
+          id: stuId,
+          chestNo: chest,
+          fullName: s.name || 'Candidate',
+          category: s.classCategory || 'Senior',
+          team: s.teamName || 'Dynamos',
+          dob: s.dob || '2008-05-15',
+          institution: s.institution || ID_CARD_CONFIG.festival.institution,
+          phone: s.phone || '',
+          email: s.email || '',
+          eventsCount: 2,
+          points: 0,
+          status: s.status || 'Active',
+          verificationUrl: vUrl,
+          expectedQrPayload: vUrl
+        };
+      });
       setStudents(active);
       runVerification(active);
     }
@@ -175,7 +182,7 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
         { preset: layoutPreset, includeBleed: false },
         (prog) => setExportProgress(prog)
       );
-      doc.save(`DALENZIA_2K26_Student_ID_Cards_${layoutPreset}.pdf`);
+      doc.save(`DALENZIA_2K26_Official_ID_Cards_${layoutPreset}.pdf`);
     } catch (err) {
       alert(`Failed to generate PDF: ${err.message}`);
       console.error(err);
@@ -205,15 +212,50 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
     }
   };
 
-  // Quick edit student handler
+  // Download Single Card PDF
+  const handleDownloadSinglePdf = async (student) => {
+    try {
+      const offscreen = document.createElement('canvas');
+      await renderStudentCardToCanvas(offscreen, student, { scale: 2 });
+      const imgData = offscreen.toDataURL('image/jpeg', 0.96);
+
+      const doc = new jsPDF({
+        orientation: 'landscape',
+        unit: 'mm',
+        format: [ID_CARD_CONFIG.dimensions.widthMm, ID_CARD_CONFIG.dimensions.heightMm],
+        compress: true
+      });
+
+      doc.addImage(imgData, 'JPEG', 0, 0, ID_CARD_CONFIG.dimensions.widthMm, ID_CARD_CONFIG.dimensions.heightMm);
+      const cleanName = (student.fullName || student.name || 'student').replace(/[^a-zA-Z0-9_\-\u0D00-\u0D7F]/g, '_');
+      doc.save(`${student.chestNo || 'C-000'}_${cleanName}_ID_Card.pdf`);
+    } catch (err) {
+      alert(`Download PDF failed: ${err.message}`);
+    }
+  };
+
+  // Quick edit student handler (only the 4 approved dynamic fields)
   const handleSaveStudentEdit = (e) => {
     e.preventDefault();
     if (!editingStudent) return;
+    const cleanChest = (editingStudent.chestNo || '').trim();
+    const cleanName = (editingStudent.fullName || '').trim();
+    const newVerifyUrl = ID_CARD_CONFIG.qr.formatUrl(cleanChest, editingStudent.id);
+
     setStudents(prev => prev.map(s => {
       if (s.id === editingStudent.id) {
         return {
+          ...s,
           ...editingStudent,
-          expectedQrPayload: ID_CARD_CONFIG.qr.format(editingStudent.chestNo, editingStudent.id)
+          fullName: cleanName,
+          name: cleanName,
+          chestNo: cleanChest,
+          team: editingStudent.team,
+          teamName: editingStudent.team,
+          category: editingStudent.category,
+          classCategory: editingStudent.category,
+          verificationUrl: newVerifyUrl,
+          expectedQrPayload: newVerifyUrl
         };
       }
       return s;
@@ -246,17 +288,17 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
         <div>
           <div className="flex items-center gap-2">
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-[#A91F35] text-white">
-              Official Studio
+              Official Template
             </span>
             <span className="text-xs font-mono text-stone-500">
               DALENZIA 2K26 • NUEVA ERA
             </span>
           </div>
           <h2 className="text-xl font-black text-stone-900 mt-1">
-            Student Event ID Card Studio
+            Participant ID Card Studio
           </h2>
           <p className="text-xs text-stone-600 mt-0.5 max-w-2xl">
-            Generates standardized, print-ready ID cards (88.9 × 50.8 mm) with vector QR verification and automated A3 print sheet imposition.
+            Official approved DALENZIA ID Card template with 5 dynamic fields (Name, Team, Category, Chest No, and unique QR code). All branding elements remain locked.
           </p>
         </div>
 
@@ -395,18 +437,18 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
           />
         </div>
 
-        {/* Team Filter */}
+        {/* Team Filter (Team-wise generation) */}
         <select
           value={selectedTeam}
           onChange={(e) => setSelectedTeam(e.target.value)}
           className="px-3 py-2 rounded-2xl bg-stone-50 border border-stone-200 text-xs font-semibold text-stone-700 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
         >
-          <option value="all">All Teams</option>
+          <option value="all">All Teams (Squads)</option>
           <option value="Dazzlers">Dazzlers</option>
           <option value="Dynamos">Dynamos</option>
         </select>
 
-        {/* Category Filter */}
+        {/* Category Filter (Category-wise generation) */}
         <select
           value={selectedCategory}
           onChange={(e) => setSelectedCategory(e.target.value)}
@@ -522,7 +564,7 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
             >
               {/* Sheet Header Mark */}
               <div className="col-span-full pb-2 flex justify-between text-[10px] text-stone-400 font-mono border-b border-white/10 mb-2">
-                <span>DALENZIA FEST 2K26 — A3 PRINT IMPOSITION SHEET #{activeSheetPage}</span>
+                <span>DALENZIA FEST 2K26 — OFFICIAL A3 PRINT IMPOSITION SHEET #{activeSheetPage}</span>
                 <span>TRIM ALONG CROP MARKS • 100% SCALE</span>
               </div>
 
@@ -567,10 +609,10 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <div>
                 <h3 className="text-base font-bold text-amber-400">
-                  {previewStudent.fullName} ({previewStudent.chestNo})
+                  {previewStudent.fullName || previewStudent.name} (Chest: {previewStudent.chestNo})
                 </h3>
                 <p className="text-xs text-stone-400">
-                  {previewStudent.team} • {previewStudent.category} • Official Event Pass
+                  {previewStudent.team || previewStudent.teamName} • {previewStudent.category || previewStudent.classCategory} • Official Event Pass
                 </p>
               </div>
               <button
@@ -587,18 +629,38 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
             </div>
 
             {/* Actions */}
-            <div className="flex justify-between items-center pt-2">
-              <button
-                onClick={() => {
-                  setEditingStudent(previewStudent);
-                  setPreviewStudent(null);
-                }}
-                className="px-4 py-2 rounded-2xl bg-white/10 hover:bg-white/20 text-xs font-bold text-stone-200 transition-all"
-              >
-                Edit Student Details
-              </button>
+            <div className="flex flex-wrap justify-between items-center gap-2 pt-2">
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => {
+                    setEditingStudent(previewStudent);
+                    setPreviewStudent(null);
+                  }}
+                  className="px-4 py-2 rounded-2xl bg-white/10 hover:bg-white/20 text-xs font-bold text-stone-200 transition-all"
+                >
+                  Edit 4 Dynamic Fields
+                </button>
+
+                <a
+                  href={previewStudent.verificationUrl || ID_CARD_CONFIG.qr.formatUrl(previewStudent.chestNo, previewStudent.id)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-3.5 py-2 rounded-2xl bg-emerald-600/30 border border-emerald-500/40 hover:bg-emerald-600/40 text-emerald-300 text-xs font-bold transition-all flex items-center gap-1.5"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Test Verification Page
+                </a>
+              </div>
 
               <div className="flex gap-2">
+                <button
+                  onClick={() => handleDownloadSinglePdf(previewStudent)}
+                  className="px-4 py-2 rounded-2xl bg-amber-500 hover:bg-amber-600 text-stone-900 text-xs font-bold transition-all flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download PDF
+                </button>
+
                 <button
                   onClick={() => setPreviewStudent(null)}
                   className="px-4 py-2 rounded-2xl bg-white/10 hover:bg-white/20 text-xs font-bold text-white transition-all"
@@ -673,13 +735,13 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
                 <span className="text-emerald-700 font-mono">0 (Zero Failures)</span>
               </div>
               <div className="flex items-center justify-between text-xs text-emerald-800 pt-1 border-t border-emerald-200">
-                <span>Payload Pattern:</span>
-                <span className="font-mono text-[11px]">DLZ26|&lt;ChestNo&gt;|&lt;StudentID&gt;</span>
+                <span>Target Verification URL:</span>
+                <span className="font-mono text-[11px] truncate">https://dalenziafest.in/#verify?chest=...</span>
               </div>
             </div>
 
             <p className="text-xs text-stone-600">
-              Every QR code has been verified with error correction level Q and margin 4. Scanners at the festival arena gates and stages will instantly decode all credentials.
+              Each participant has a unique QR code with Level Q error correction. Scanning with any mobile phone camera directly navigates to the live participant verification page.
             </p>
 
             <div className="pt-2 flex justify-end">
@@ -694,64 +756,76 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
         </div>
       )}
 
-      {/* QUICK EDIT MODAL */}
+      {/* QUICK EDIT MODAL - STRICTLY 4 APPROVED DYNAMIC FIELDS */}
       {editingStudent && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <form onSubmit={handleSaveStudentEdit} className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
-              <h3 className="text-base font-bold text-stone-900">Edit Candidate ID Card</h3>
+              <div>
+                <h3 className="text-base font-bold text-stone-900">Edit Dynamic Fields</h3>
+                <p className="text-[11px] text-stone-500">All official template artwork remains locked.</p>
+              </div>
               <button type="button" onClick={() => setEditingStudent(null)} className="p-1.5 rounded-xl hover:bg-stone-100">
                 <X className="w-4 h-4 text-stone-500" />
               </button>
             </div>
 
             <div className="space-y-3 text-xs">
+              {/* Field 1: Participant Name */}
               <div>
-                <label className="font-bold text-stone-700 block mb-1">Full Name</label>
+                <label className="font-bold text-stone-700 block mb-1">1. Participant Name</label>
                 <input
                   type="text"
-                  value={editingStudent.fullName}
-                  onChange={(e) => setEditingStudent({ ...editingStudent, fullName: e.target.value })}
+                  value={editingStudent.fullName || editingStudent.name || ''}
+                  onChange={(e) => setEditingStudent({ ...editingStudent, fullName: e.target.value, name: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl border border-stone-200 font-semibold"
                   required
                 />
               </div>
 
+              {/* Field 2: Chest Number */}
               <div>
-                <label className="font-bold text-stone-700 block mb-1">Chest Number</label>
+                <label className="font-bold text-stone-700 block mb-1">2. Chest Number</label>
                 <input
                   type="text"
-                  value={editingStudent.chestNo}
+                  value={editingStudent.chestNo || ''}
                   onChange={(e) => setEditingStudent({ ...editingStudent, chestNo: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl border border-stone-200 font-mono font-bold"
                   required
                 />
               </div>
 
+              {/* Field 3 & 4: Team and Category */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-bold text-stone-700 block mb-1">Team</label>
+                  <label className="font-bold text-stone-700 block mb-1">3. Team (Squad)</label>
                   <select
-                    value={editingStudent.team}
-                    onChange={(e) => setEditingStudent({ ...editingStudent, team: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-stone-200"
+                    value={editingStudent.team || editingStudent.teamName || 'Dynamos'}
+                    onChange={(e) => setEditingStudent({ ...editingStudent, team: e.target.value, teamName: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 font-bold"
                   >
                     <option value="Dazzlers">Dazzlers</option>
                     <option value="Dynamos">Dynamos</option>
                   </select>
                 </div>
                 <div>
-                  <label className="font-bold text-stone-700 block mb-1">Category</label>
+                  <label className="font-bold text-stone-700 block mb-1">4. Category</label>
                   <select
-                    value={editingStudent.category}
-                    onChange={(e) => setEditingStudent({ ...editingStudent, category: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-stone-200"
+                    value={editingStudent.category || editingStudent.classCategory || 'Senior'}
+                    onChange={(e) => setEditingStudent({ ...editingStudent, category: e.target.value, classCategory: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 font-bold"
                   >
                     <option value="Senior">Senior</option>
                     <option value="Junior">Junior</option>
                     <option value="Sub Junior">Sub Junior</option>
                   </select>
                 </div>
+              </div>
+
+              {/* Field 5: QR Code notice */}
+              <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 text-[11px] text-amber-900 flex items-center gap-2">
+                <QrCode className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>5. QR Code will be automatically regenerated with the updated verification URL.</span>
               </div>
             </div>
 
@@ -777,9 +851,6 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
   );
 }
 
-/**
- * Large preview canvas helper component
- */
 function LargeCardPreview({ student }) {
   const canvasRef = useRef(null);
 

@@ -1,10 +1,11 @@
 /**
  * DALENZIA FEST 2K26 - Print-Ready PDF & Batch Export Service
  * 
- * Generates:
- * 1. Vector + 300+ DPI A3 Sheet PDF (3x7 = 21 cards per sheet, crop marks, margins, bleed)
- * 2. Individual 2x Master PNGs (2100 x 1200 px) named <ChestNo>_<FullName>.png
- * 3. Batch ZIP export of all 2x PNGs
+ * Official Template Imposition:
+ * - Card Aspect Ratio: 1024 x 585 (88.9 x 50.8 mm)
+ * - Imposition: A3 Portrait (3 cols x 7 rows = 21 cards/sheet), Vector crop marks
+ * - 300+ DPI Raster rendering with 2x canvas (2048 x 1170 px)
+ * - Individual PNG & Batch ZIP exports
  */
 
 import { jsPDF } from 'jspdf';
@@ -29,7 +30,6 @@ export async function generateIdCardsPdf(students, options = {}, onProgress = nu
 
   const cardWidthMm = ID_CARD_CONFIG.dimensions.widthMm; // 88.9 mm
   const cardHeightMm = ID_CARD_CONFIG.dimensions.heightMm; // 50.8 mm
-  const bleedMm = options.includeBleed ? ID_CARD_CONFIG.dimensions.bleedMm : 0; // 3 mm optional
   const gapMm = layout.gapMm; // 3 mm
 
   const orientation = layout.pageWidthMm > layout.pageHeightMm ? 'landscape' : 'portrait';
@@ -46,15 +46,12 @@ export async function generateIdCardsPdf(students, options = {}, onProgress = nu
   const totalCards = students.length;
   const totalPages = Math.ceil(totalCards / cardsPerPage);
 
-  // Compute centered margins on sheet
   const totalGridWidthMm = cols * cardWidthMm + (cols - 1) * gapMm;
   const totalGridHeightMm = rows * cardHeightMm + (rows - 1) * gapMm;
   const startX = (layout.pageWidthMm - totalGridWidthMm) / 2;
   const startY = (layout.pageHeightMm - totalGridHeightMm) / 2;
 
-  // Offscreen canvas for 300 DPI card rendering
   const canvas = document.createElement('canvas');
-
   let currentCardIndex = 0;
 
   for (let page = 0; page < totalPages; page++) {
@@ -66,7 +63,7 @@ export async function generateIdCardsPdf(students, options = {}, onProgress = nu
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
     doc.setTextColor(100, 100, 100);
-    const headerTitle = `${ID_CARD_CONFIG.festival.title} 2K26 — CANDIDATE ID CARDS • SHEET ${page + 1} OF ${totalPages}`;
+    const headerTitle = `${ID_CARD_CONFIG.festival.title} 2K26 — OFFICIAL CANDIDATE ID CARDS • SHEET ${page + 1} OF ${totalPages}`;
     doc.text(headerTitle, startX, startY - 6);
 
     doc.setFont('helvetica', 'normal');
@@ -79,12 +76,12 @@ export async function generateIdCardsPdf(students, options = {}, onProgress = nu
     doc.setFontSize(6.5);
     doc.setTextColor(160, 160, 160);
     doc.text(
-      `Generated from Official Dars Roster • ${ID_CARD_CONFIG.festival.institution} • Dates: ${ID_CARD_CONFIG.festival.dates}`,
+      `Official DALENZIA ID Card System • ${ID_CARD_CONFIG.festival.institution} • Dates: ${ID_CARD_CONFIG.festival.dates}`,
       startX,
       layout.pageHeightMm - 8
     );
 
-    // Place Cards on Grid
+    // Grid imposition
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         if (currentCardIndex >= totalCards) break;
@@ -99,18 +96,15 @@ export async function generateIdCardsPdf(students, options = {}, onProgress = nu
             total: totalCards,
             page: page + 1,
             totalPages,
-            studentName: student.fullName
+            studentName: student.fullName || student.name
           });
         }
 
-        // Render card to 2x canvas (high-res raster >= 300 DPI)
+        // Render card at 2x scale (2048 x 1170 px) for crisp 300+ DPI output
         await renderStudentCardToCanvas(canvas, student, { scale: 2 });
         const imgData = canvas.toDataURL('image/jpeg', 0.96);
 
-        // Embed high-res card into PDF page
         doc.addImage(imgData, 'JPEG', cardX, cardY, cardWidthMm, cardHeightMm);
-
-        // Draw Vector Crop Marks
         drawVectorCropMarks(doc, cardX, cardY, cardWidthMm, cardHeightMm, 4, 1.2);
 
         currentCardIndex++;
@@ -121,51 +115,43 @@ export async function generateIdCardsPdf(students, options = {}, onProgress = nu
   return doc;
 }
 
-/**
- * Draw Vector Crop Marks around card perimeter
- */
 function drawVectorCropMarks(doc, x, y, w, h, len = 4, offset = 1.2) {
   doc.setDrawColor(180, 180, 180);
-  doc.setLineWidth(0.15); // Fine hairline cut mark
+  doc.setLineWidth(0.15);
 
-  // Top Left
+  // TL
   doc.line(x - offset - len, y, x - offset, y);
   doc.line(x, y - offset - len, x, y - offset);
-
-  // Top Right
+  // TR
   doc.line(x + w + offset, y, x + w + offset + len, y);
   doc.line(x + w, y - offset - len, x + w, y - offset);
-
-  // Bottom Left
+  // BL
   doc.line(x - offset - len, y + h, x - offset, y + h);
   doc.line(x, y + h + offset, x, y + h + offset + len);
-
-  // Bottom Right
+  // BR
   doc.line(x + w + offset, y + h, x + w + offset + len, y + h);
   doc.line(x + w, y + h + offset, x + w, y + h + offset + len);
 }
 
 /**
  * Export all cards as individual 2x PNGs compressed inside a single ZIP file
- * @param {Array} students 
- * @param {function} onProgress 
  */
 export async function exportAllCardsAsZip(students, onProgress = null) {
   const zip = new JSZip();
-  const folder = zip.folder('Dalenzia_2K26_ID_Cards_PNGs');
+  const folder = zip.folder('Dalenzia_2K26_Official_ID_Cards');
   const canvas = document.createElement('canvas');
 
   for (let i = 0; i < students.length; i++) {
     const student = students[i];
     if (onProgress) {
-      onProgress({ current: i + 1, total: students.length, studentName: student.fullName });
+      onProgress({ current: i + 1, total: students.length, studentName: student.fullName || student.name });
     }
 
     await renderStudentCardToCanvas(canvas, student, { scale: 2 });
     const dataUrl = canvas.toDataURL('image/png');
     const base64Data = dataUrl.split(',')[1];
 
-    const safeName = (student.fullName || 'student').replace(/[^a-zA-Z0-9_\-\u0D00-\u0D7F]/g, '_');
+    const safeName = (student.fullName || student.name || 'student').replace(/[^a-zA-Z0-9_\-\u0D00-\u0D7F]/g, '_');
     const fileName = `${student.chestNo || 'C-000'}_${safeName}.png`;
     folder.file(fileName, base64Data, { base64: true });
   }
@@ -174,7 +160,7 @@ export async function exportAllCardsAsZip(students, onProgress = null) {
   const url = URL.createObjectURL(content);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `DALENZIA_2K26_Student_ID_Cards_PNGs_${new Date().toISOString().slice(0, 10)}.zip`;
+  a.download = `DALENZIA_2K26_Official_ID_Cards_${new Date().toISOString().slice(0, 10)}.zip`;
   a.click();
   URL.revokeObjectURL(url);
 }

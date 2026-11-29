@@ -18,6 +18,7 @@ import GalleryPage from './pages/GalleryPage';
 import PostersPage from './pages/PostersPage';
 import PreviousEditionPage from './pages/PreviousEditionPage';
 import RegisterPage from './pages/RegisterPage';
+import ParticipantVerificationPage from './pages/ParticipantVerificationPage';
 import CountdownPage from './pages/CountdownPage';
 import HelpResourcesPage from './pages/HelpResourcesPage';
 import AdminPortal from './admin/AdminPortal';
@@ -41,13 +42,13 @@ export default function App() {
         hash.includes('judge') || hash.includes('teamleader') ||
         hash.includes('student') || hash.includes('stage') ||
         hash.includes('previous') || hash.includes('dalenzia2k25') ||
-        hash.includes('register') ||
+        hash.includes('register') || hash.includes('verify') ||
         hash.includes('instagram') || hash.includes('community') || hash.includes('home') ||
         path.includes('admin') || path.includes('developer') || path.includes('convener') ||
         path.includes('judge') || path.includes('teamleader') ||
         path.includes('student') || path.includes('stage') ||
         path.includes('previous') || path.includes('dalenzia2k25') ||
-        path.includes('register') ||
+        path.includes('register') || path.includes('verify') ||
         path.includes('instagram') || path.includes('community')
       ) {
         return false;
@@ -69,6 +70,7 @@ export default function App() {
     if (typeof window !== 'undefined') {
       const hash = window.location.hash.toLowerCase();
       const path = window.location.pathname.toLowerCase();
+      if (hash === '#verify' || hash.startsWith('#verify') || path === '/verify' || path.startsWith('/verify')) return 'verify';
       if (hash === '#previous' || hash === '#dalenzia2k25' || hash === '#2k25' || hash.startsWith('#2k25') || hash.startsWith('#previous') || path === '/previous' || path === '/dalenzia2k25') return 'previous';
       if (hash === '#stagedisplay' || hash === '#display' || path === '/stagedisplay' || path === '/display') return 'stagedisplay';
       if (hash === '#stage' || hash === '#stagecontroller' || path === '/stage' || path === '/stagecontroller') return 'stage';
@@ -96,6 +98,16 @@ export default function App() {
       const path = window.location.pathname.toLowerCase();
 
       // 2K25 Previous Edition Historical Archive Route Guard
+      if (
+        hash === '#verify' ||
+        hash.startsWith('#verify') ||
+        path === '/verify' ||
+        path.startsWith('/verify')
+      ) {
+        setCurrentPage('verify');
+        return;
+      }
+
       if (
         hash === '#previous' ||
         hash === '#dalenzia2k25' ||
@@ -227,6 +239,11 @@ export default function App() {
   // If Student Portal is active, render dedicated student operational portal
   if (currentPage === 'student') {
     return <StudentPortal onNavigatePublic={navigateToHome} />;
+  }
+
+  // If Participant Verification Page is active (QR Scan landing)
+  if (currentPage === 'verify') {
+    return <ParticipantVerificationPage onNavigateHome={navigateToHome} />;
   }
 
   // If Judge Portal is active, render dedicated individual judge grading portal

@@ -1,13 +1,10 @@
 /**
  * Student ID Card Verification Service
  * 
- * Compliant with DALENZIA FEST 2K26 ID Card Studio requirements:
- * - Parses CSV roster (Student ID, Chest No, Full Name, Category, Team, DOB, Institution, Phone, Email, Events Count, Points, Status)
- * - Identifies and filters active vs inactive candidates
- * - Detects roster warnings (duplicate chest numbers, missing fields)
- * - Generates QR code using qrcode (Level Q, margin >= 4)
- * - Automatically validates all generated QR codes via jsQR against payload: DLZ26|<Chest No>|<Student ID>
- * - Provides audit summary with zero-failure verification guarantees
+ * Official Template Compliance:
+ * - Unique QR code encoding verification URL: https://dalenziafest.in/#verify?chest={chestNo}&id={studentId}
+ * - Automated validation with jsQR ensuring zero decode failures
+ * - Parses CSV and Firebase records into the 5 dynamic fields
  */
 
 import QRCode from 'qrcode';
@@ -29,7 +26,6 @@ export function parseRosterCsv(csvText) {
     throw new Error('CSV must contain a header row and at least one student row.');
   }
 
-  // Parse header
   const headerCells = parseCsvLine(lines[0]);
   const colMap = {};
   headerCells.forEach((h, idx) => {
@@ -59,7 +55,7 @@ export function parseRosterCsv(csvText) {
     const chestNo = getVal(cells, ['Chest No', 'ChestNo', 'chest_no'], '');
     const fullName = getVal(cells, ['Full Name', 'FullName', 'Name', 'Student Name'], 'Candidate');
     const category = getVal(cells, ['Category', 'Class Category', 'ClassCategory'], 'Senior');
-    const team = getVal(cells, ['Team', 'Team Name', 'Squad'], 'Dars Squad');
+    const team = getVal(cells, ['Team', 'Team Name', 'Squad'], 'Dynamos');
     const dob = getVal(cells, ['DOB', 'Date of Birth'], '');
     const institution = getVal(cells, ['Institution', 'School', 'Madrasa'], ID_CARD_CONFIG.festival.institution);
     const phone = getVal(cells, ['Phone', 'Mobile'], '');
@@ -67,6 +63,8 @@ export function parseRosterCsv(csvText) {
     const eventsCount = parseInt(getVal(cells, ['Events Count', 'EventsCount', 'Events'], '0'), 10) || 0;
     const points = parseInt(getVal(cells, ['Points', 'Score'], '0'), 10) || 0;
     const status = getVal(cells, ['Status'], 'Active');
+
+    const verificationUrl = ID_CARD_CONFIG.qr.formatUrl(chestNo, studentId);
 
     const record = {
       id: studentId,
@@ -82,10 +80,10 @@ export function parseRosterCsv(csvText) {
       points,
       status: status.toLowerCase() === 'active' ? 'Active' : status,
       rowNumber: i + 1,
-      expectedQrPayload: ID_CARD_CONFIG.qr.format(chestNo, studentId)
+      verificationUrl,
+      expectedQrPayload: verificationUrl
     };
 
-    // Warnings detection
     if (!chestNo) {
       warnings.push({
         type: 'MISSING_CHEST_NO',
@@ -136,9 +134,6 @@ export function parseRosterCsv(csvText) {
   };
 }
 
-/**
- * Simple CSV line parser respecting quotes
- */
 function parseCsvLine(line) {
   const result = [];
   let cur = '';
@@ -169,12 +164,12 @@ function normalizeHeader(str) {
 
 /**
  * Generate QR Code Data URL (PNG)
- * @param {string} payload 
+ * @param {string} url 
  * @param {number} width 
  * @returns {Promise<string>}
  */
-export async function generateQrDataUrl(payload, width = 360) {
-  return QRCode.toDataURL(payload, {
+export async function generateQrDataUrl(url, width = 256) {
+  return QRCode.toDataURL(url, {
     errorCorrectionLevel: ID_CARD_CONFIG.qr.errorCorrectionLevel,
     margin: ID_CARD_CONFIG.qr.margin,
     width,
@@ -187,12 +182,12 @@ export async function generateQrDataUrl(payload, width = 360) {
 
 /**
  * Verify a single QR payload using jsQR decoding
- * @param {string} payload 
+ * @param {string} payloadUrl 
  * @returns {Promise<{ success: boolean, decoded: string, match: boolean, error?: string }>}
  */
-export async function verifyQrPayload(payload) {
+export async function verifyQrPayload(payloadUrl) {
   try {
-    const qrData = QRCode.create(payload, {
+    const qrData = QRCode.create(payloadUrl, {
       errorCorrectionLevel: ID_CARD_CONFIG.qr.errorCorrectionLevel,
       margin: ID_CARD_CONFIG.qr.margin
     });
@@ -219,15 +214,15 @@ export async function verifyQrPayload(payload) {
 
     const decoded = jsQR(rgba, width, height);
     if (!decoded) {
-      return { success: false, decoded: null, match: false, error: 'jsQR could not find or decode QR code pattern.' };
+      return { success: false, decoded: null, match: false, error: 'jsQR could not find QR pattern.' };
     }
 
-    const match = (decoded.data === payload);
+    const match = (decoded.data === payloadUrl);
     return {
       success: match,
       decoded: decoded.data,
       match,
-      error: match ? null : `Payload mismatch. Expected: "${payload}", Decoded: "${decoded.data}"`
+      error: match ? null : `Payload mismatch. Expected: "${payloadUrl}", Decoded: "${decoded.data}"`
     };
   } catch (err) {
     return { success: false, decoded: null, match: false, error: err.message };
@@ -235,17 +230,15 @@ export async function verifyQrPayload(payload) {
 }
 
 /**
- * Run comprehensive verification on an array of student cards
- * Guarantees zero decode failures across all active cards.
+ * Verify all student QR codes with jsQR
  * @param {Array} students 
- * @returns {Promise<{ total: number, verified: number, failed: number, failures: Array, zeroFailures: boolean }>}
  */
 export async function verifyAllStudentsQrs(students) {
   const failures = [];
   let verified = 0;
 
   for (const s of students) {
-    const payload = s.expectedQrPayload || ID_CARD_CONFIG.qr.format(s.chestNo, s.id);
+    const payload = s.verificationUrl || s.expectedQrPayload || ID_CARD_CONFIG.qr.formatUrl(s.chestNo, s.id);
     const result = await verifyQrPayload(payload);
     if (result.match) {
       verified++;
@@ -267,23 +260,4 @@ export async function verifyAllStudentsQrs(students) {
     failures,
     zeroFailures: (failures.length === 0 && verified === students.length)
   };
-}
-
-/**
- * Decode QR code from an HTML Canvas context
- * @param {CanvasRenderingContext2D} ctx 
- * @param {number} x 
- * @param {number} y 
- * @param {number} width 
- * @param {number} height 
- * @returns {object|null}
- */
-export function decodeQrFromCanvas(ctx, x, y, width, height) {
-  try {
-    const imgData = ctx.getImageData(x, y, width, height);
-    return jsQR(imgData.data, width, height);
-  } catch (e) {
-    console.error('Canvas jsQR decode failed:', e);
-    return null;
-  }
 }

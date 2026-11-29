@@ -1,11 +1,17 @@
 /**
- * Central Configuration for DALENZIA FEST 2K26 Student ID Card Studio
+ * Central Configuration for DALENZIA FEST 2K26 Official Participant ID Card System
  * 
- * Strict Brand Guidelines Compliance:
- * - Dimensions: 88.9 x 50.8 mm (3.5 x 2 in) landscape + 3 mm bleed
- * - Color Palette: Deep Crimson #A91F35, Golden Yellow #E6A916, Warm Cream #F7F3E9, Pure White #FFFFFF
- * - Typography: Poppins Bold / Medium / Regular, DM Serif Display (numerals/accent), Noto Sans Malayalam
- * - QR Payload: "DLZ26|<Chest No>|<Student ID>" (configurable payload template)
+ * Strict Brand Guidelines & Official Template Compliance:
+ * - Master Template: High fidelity approved DALENZIA FEST 2K26 ID Card
+ * - Resolution / Dimensions: 1024 x 585 px (1.75:1 aspect ratio, 88.9 x 50.8 mm / 3.5 x 2 in)
+ * - Approved Google Fonts: Montserrat & Open Sans
+ * - Only 5 Dynamic Fields:
+ *    1. Participant Name
+ *    2. Team
+ *    3. Category
+ *    4. Chest Number
+ *    5. QR Code (uniquely generated verification URL)
+ * - QR Verification URL: https://dalenziafest.in/#verify?chest={chestNo}&id={studentId}
  */
 
 export const ID_CARD_CONFIG = {
@@ -27,18 +33,17 @@ export const ID_CARD_CONFIG = {
     bleedMm: 3.0,
     widthInches: 3.5,
     heightInches: 2.0,
-    previewWidthPx: 1050,
-    previewHeightPx: 600,
+    previewWidthPx: 1024,
+    previewHeightPx: 585,
+    aspectRatio: 1024 / 585,
     exportDpi: 300,
-    minQrSizeMm: 20, // 20 x 20 mm minimum printed size
-    innerMarginMm: 4.0,
-    elementSpacingMm: 6.0
+    minQrSizeMm: 20
   },
 
   colors: {
-    crimson: '#A91F35',
-    crimsonDark: '#7F1325',
-    gold: '#E6A916',
+    maroon: '#A91F35',
+    maroonDark: '#5A040C',
+    gold: '#E5A91A',
     goldLight: '#F5C242',
     cream: '#F7F3E9',
     white: '#FFFFFF',
@@ -46,28 +51,72 @@ export const ID_CARD_CONFIG = {
     textMuted: '#78716C'
   },
 
+  fonts: {
+    primary: '"Montserrat", sans-serif',
+    secondary: '"Open Sans", sans-serif'
+  },
+
   qr: {
-    payloadTemplate: 'DLZ26|{chestNo}|{studentId}',
+    baseUrl: 'https://dalenziafest.in/#verify',
     errorCorrectionLevel: 'Q',
     margin: 4,
-    caption: 'Scan for verification',
-    format: (chestNo, studentId) => `DLZ26|${chestNo || ''}|${studentId || ''}`
+    box: {
+      left: 687,
+      top: 105,
+      width: 224,
+      height: 224
+    },
+    formatUrl: (chestNo, studentId) => 
+      `https://dalenziafest.in/#verify?chest=${encodeURIComponent(chestNo || '')}&id=${encodeURIComponent(studentId || '')}`
+  },
+
+  dynamicCoords: {
+    name: {
+      x: 156,
+      y: 254,
+      maxFontSize: 38,
+      minFontSize: 24,
+      color: '#FFFFFF',
+      font: '"Montserrat", sans-serif',
+      fontWeight: '800'
+    },
+    team: {
+      centerX: 245,
+      y: 290,
+      fontSize: 14,
+      color: '#1C1917',
+      font: '"Montserrat", sans-serif',
+      fontWeight: '800'
+    },
+    category: {
+      centerX: 418,
+      y: 290,
+      fontSize: 13.5,
+      color: '#FFFFFF',
+      font: '"Montserrat", sans-serif',
+      fontWeight: '600'
+    },
+    chestNo: {
+      centerX: 374,
+      y: 346,
+      fontSize: 26,
+      color: '#FFFFFF',
+      font: '"Montserrat", sans-serif',
+      fontWeight: '900'
+    }
   },
 
   assets: {
-    nuevaEraReverse: '/assets/brand/official_nueva_era_reverse_white.png',
+    masterTemplate: '/assets/brand/official_id_card_master_template.png',
+    referenceImage: '/assets/brand/official_id_card_template_reference.jpg',
     darsLogo: '/assets/brand/dars_logo.png',
-    mandala: '/assets/mandala.png',
-    waveLines: '/assets/wave_lines.png',
-    pixelSquares: '/assets/pixel_squares.png',
-    goldenHourglass: '/assets/golden_hourglass.png',
-    bannerBlank: '/assets/banner_blank.png'
+    nuevaEraLogo: '/assets/brand/official_nueva_era_reverse_white.png'
   },
 
   sheets: {
     A3_PORTRAIT: {
       id: 'a3_portrait',
-      name: 'A3 Portrait (Recommended)',
+      name: 'A3 Portrait (21 Cards)',
       pageWidthMm: 297,
       pageHeightMm: 420,
       columns: 3,
@@ -78,7 +127,7 @@ export const ID_CARD_CONFIG = {
     },
     A3_LANDSCAPE: {
       id: 'a3_landscape',
-      name: 'A3 Landscape',
+      name: 'A3 Landscape (20 Cards)',
       pageWidthMm: 420,
       pageHeightMm: 297,
       columns: 4,
@@ -89,7 +138,7 @@ export const ID_CARD_CONFIG = {
     },
     A4_PORTRAIT: {
       id: 'a4_portrait',
-      name: 'A4 Portrait',
+      name: 'A4 Portrait (10 Cards)',
       pageWidthMm: 210,
       pageHeightMm: 297,
       columns: 2,
