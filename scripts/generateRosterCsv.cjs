@@ -32,82 +32,9 @@ students.forEach((s, idx) => {
   ]);
 });
 
-// Malayalam and long name test cases
-rows.push([
-  'STU-1047',
-  'C-147',
-  'മുഹമ്മദ് അൻഷിദ്',
-  'Junior',
-  'Dazzlers',
-  '2009-02-14',
-  'Dalailussunna Dars, Ayiroor',
-  '+91 98471 20047',
-  'anshid.m@dalanzia.org',
-  '3',
-  '15',
-  'Active'
-]);
+// Only include the 46 official registered students from festivalStore.js
+// No test or duplicate rows, ensuring 100% English names and official records.
 
-rows.push([
-  'STU-1048',
-  'C-148',
-  'ഹാഫിസ് ഹസ്സൻ',
-  'Senior',
-  'Dynamos',
-  '2006-11-20',
-  'Dalailussunna Dars, Ayiroor',
-  '+91 98471 20048',
-  'hafizhassan@dalanzia.org',
-  '4',
-  '20',
-  'Active'
-]);
-
-rows.push([
-  'STU-1049',
-  'C-149',
-  'Sayyid Muhammed Dilbar Thangal Al-Bukhari',
-  'Senior',
-  'Dazzlers',
-  '2007-06-18',
-  'Dalailussunna Dars, Ayiroor',
-  '+91 98471 20049',
-  'dilbar.thangal@dalanzia.org',
-  '2',
-  '10',
-  'Active'
-]);
-
-// Inactive test rows (to test skipping non-active rows & listing in summary)
-rows.push([
-  'STU-1050',
-  'C-150',
-  'Zubair Ahmed (Withdrawn)',
-  'Junior',
-  'Dynamos',
-  '2008-01-10',
-  'Dalailussunna Dars, Ayiroor',
-  '+91 98471 20050',
-  'zubair@dalanzia.org',
-  '0',
-  '0',
-  'Inactive'
-]);
-
-rows.push([
-  'STU-1051',
-  'C-151',
-  'Kamil Mustafa (Medical Leave)',
-  'Sub Junior',
-  'Dazzlers',
-  '2010-09-05',
-  'Dalailussunna Dars, Ayiroor',
-  '+91 98471 20051',
-  'kamil@dalanzia.org',
-  '0',
-  '0',
-  'Inactive'
-]);
 
 function toCSV(data) {
   return data.map(row =>

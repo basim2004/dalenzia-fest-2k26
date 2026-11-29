@@ -75,11 +75,11 @@ async function runFullAudit() {
   for (let i = 0; i < activeStudents.length; i++) {
     const s = activeStudents[i];
 
-    // Generate unique QR
+    // Generate unique QR (strict inside-panel fit: 193x193 px)
     const qrBuffer = await QRCode.toBuffer(s.verificationUrl, {
       errorCorrectionLevel: 'Q',
       margin: 4,
-      width: 224
+      width: 193
     });
 
     const cleanChest = String(s.chestNo || '').replace(/^C-/, '');
@@ -89,22 +89,22 @@ async function runFullAudit() {
 <svg width="1024" height="585" viewBox="0 0 1024 585" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <style>
-      .name-text { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 36px; fill: #FFFFFF; }
-      .team-text { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 14px; fill: #1C1917; text-anchor: middle; letter-spacing: 0.5px; }
-      .cat-text { font-family: 'Montserrat', sans-serif; font-weight: 600; font-size: 13.5px; fill: #FFFFFF; text-anchor: middle; }
-      .chest-num { font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 26px; fill: #FFFFFF; text-anchor: middle; }
+      .name-text { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 40px; fill: #FFFFFF; }
+      .team-text { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 14.5px; fill: #1C1917; text-anchor: middle; letter-spacing: 0.5px; }
+      .cat-text { font-family: 'Montserrat', sans-serif; font-weight: 600; font-size: 14px; fill: #FFFFFF; text-anchor: middle; }
+      .chest-num { font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 34px; fill: #FFFFFF; text-anchor: middle; }
     </style>
   </defs>
-  <text x="156" y="254" class="name-text">${s.fullName}</text>
-  <text x="245" y="290" class="team-text">TEAM: ${(s.team || 'DYNAMOS').toUpperCase()}</text>
-  <text x="418" y="290" class="cat-text">Category: ${s.category || 'Senior'}</text>
-  <text x="374" y="346" class="chest-num">${cleanChest}</text>
+  <text x="159" y="255" class="name-text">${s.fullName}</text>
+  <text x="245" y="289" class="team-text">TEAM: ${(s.team || 'DYNAMOS').toUpperCase()}</text>
+  <text x="418" y="289" class="cat-text">Category: ${s.category || 'Senior'}</text>
+  <text x="378" y="345" class="chest-num">${cleanChest}</text>
 </svg>
 `;
 
     const cardPng = await sharp(masterTemplatePath)
       .composite([
-        { input: qrBuffer, left: 687, top: 105 },
+        { input: qrBuffer, left: 681, top: 116 },
         { input: Buffer.from(svgOverlay), left: 0, top: 0 }
       ])
       .png()
@@ -146,30 +146,30 @@ async function runFullAudit() {
   const sampleQrBuffer = await QRCode.toBuffer(sampleStudent.verificationUrl, {
     errorCorrectionLevel: 'Q',
     margin: 4,
-    width: 224
+    width: 193
   });
 
   const sampleSvg = `
 <svg width="1024" height="585" viewBox="0 0 1024 585" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <style>
-      .name-text { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 38px; fill: #FFFFFF; }
-      .team-text { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 14px; fill: #1C1917; text-anchor: middle; letter-spacing: 0.5px; }
-      .cat-text { font-family: 'Montserrat', sans-serif; font-weight: 600; font-size: 13.5px; fill: #FFFFFF; text-anchor: middle; }
-      .chest-num { font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 26px; fill: #FFFFFF; text-anchor: middle; }
+      .name-text { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 40px; fill: #FFFFFF; }
+      .team-text { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 14.5px; fill: #1C1917; text-anchor: middle; letter-spacing: 0.5px; }
+      .cat-text { font-family: 'Montserrat', sans-serif; font-weight: 600; font-size: 14px; fill: #FFFFFF; text-anchor: middle; }
+      .chest-num { font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 34px; fill: #FFFFFF; text-anchor: middle; }
     </style>
   </defs>
-  <text x="156" y="254" class="name-text">Hafiz Hassan</text>
-  <text x="245" y="290" class="team-text">TEAM: DYNAMOS</text>
-  <text x="418" y="290" class="cat-text">Category: Senior</text>
-  <text x="374" y="346" class="chest-num">226</text>
+  <text x="159" y="255" class="name-text">Hafiz Hassan</text>
+  <text x="245" y="289" class="team-text">TEAM: DYNAMOS</text>
+  <text x="418" y="289" class="cat-text">Category: Senior</text>
+  <text x="378" y="345" class="chest-num">226</text>
 </svg>
 `;
 
   const sampleCardPath = path.join(__dirname, '../public/assets/official_approved_id_card_sample.png');
   await sharp(masterTemplatePath)
     .composite([
-      { input: sampleQrBuffer, left: 687, top: 105 },
+      { input: sampleQrBuffer, left: 681, top: 116 },
       { input: Buffer.from(sampleSvg), left: 0, top: 0 }
     ])
     .png()

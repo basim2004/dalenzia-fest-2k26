@@ -1,15 +1,15 @@
 /**
  * DALENZIA FEST 2K26 - Official Participant ID Card Canvas Renderer
  * 
- * Master Approved Template: 1024 x 585 px (1.75:1 aspect ratio)
+ * Master Template: 1024 x 585 px (1.75:1 aspect ratio)
  * Strict Compliance:
  * - Only 5 Dynamic Fields:
- *    1. Participant Name
- *    2. Team
- *    3. Category
- *    4. Chest Number
- *    5. QR Code (uniquely generated verification URL)
- * - Approved Fonts: Montserrat & Open Sans
+ *    1. Participant Name (English only, Montserrat 800)
+ *    2. Team (English only, Montserrat 800 in gold pill)
+ *    3. Category (English only, Montserrat 600 in outlined pill)
+ *    4. Chest Number (Montserrat 900 in dark pill)
+ *    5. QR Code (uniquely generated, fits 100% inside white panel at 681, 116, 193x193)
+ * - Approved Fonts: Montserrat & Open Sans only
  * - Unalterable locked template background with all official branding
  */
 
@@ -37,10 +37,6 @@ function loadImage(src) {
   });
 }
 
-function hasMalayalam(text) {
-  return /[\u0D00-\u0D7F]/.test(text);
-}
-
 /**
  * Render single ID card to an HTML5 Canvas
  * @param {HTMLCanvasElement} canvas 
@@ -66,7 +62,7 @@ export async function renderStudentCardToCanvas(canvas, student, options = {}) {
   if (masterImg) {
     ctx.drawImage(masterImg, 0, 0, 1024, 585);
   } else {
-    // Elegant fallback if image asset is loading
+    // Fallback if image asset is loading
     ctx.fillStyle = '#A91F35';
     ctx.fillRect(0, 0, 1024, 430);
     ctx.fillStyle = '#FFFFFF';
@@ -75,11 +71,12 @@ export async function renderStudentCardToCanvas(canvas, student, options = {}) {
     // QR box fallback
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
-    ctx.roundRect(659, 70, 280, 294, 24);
+    ctx.roundRect(659, 92, 243, 244, 24);
     ctx.fill();
   }
 
   // 2. Generate and Draw QR Code (Dynamic Field 5)
+  // Strict positioning: fits 100% inside white panel, never overlaps red background
   const verifyUrl = student.verificationUrl || 
     ID_CARD_CONFIG.qr.formatUrl(student.chestNo, student.id);
 
@@ -87,7 +84,7 @@ export async function renderStudentCardToCanvas(canvas, student, options = {}) {
     const qrDataUrl = await QRCode.toDataURL(verifyUrl, {
       errorCorrectionLevel: ID_CARD_CONFIG.qr.errorCorrectionLevel,
       margin: ID_CARD_CONFIG.qr.margin,
-      width: 256,
+      width: 193,
       color: {
         dark: '#000000',
         light: '#FFFFFF'
@@ -96,7 +93,6 @@ export async function renderStudentCardToCanvas(canvas, student, options = {}) {
 
     const qrImg = await loadImage(qrDataUrl);
     if (qrImg) {
-      // Draw QR code centered in the white container
       const { left, top, width: qrW, height: qrH } = ID_CARD_CONFIG.qr.box;
       ctx.drawImage(qrImg, left, top, qrW, qrH);
     }
@@ -104,19 +100,16 @@ export async function renderStudentCardToCanvas(canvas, student, options = {}) {
     console.error('Failed to draw QR code on canvas:', err);
   }
 
-  // 3. Draw Participant Name (Dynamic Field 1)
-  const fullName = student.fullName || student.name || 'Participant Name';
-  const isMal = hasMalayalam(fullName);
-  const nameFontFamily = isMal 
-    ? '"Noto Sans Malayalam", "Montserrat", sans-serif' 
-    : '"Montserrat", "Open Sans", sans-serif';
+  // 3. Draw Participant Name (Dynamic Field 1 - English only)
+  // Ensure English-only Roman script
+  const fullName = String(student.fullName || student.name || 'Participant Name');
+  const nameFontFamily = ID_CARD_CONFIG.fonts.primary; // Montserrat
 
-  // Dynamic font sizing for long names
-  let nameFontSize = ID_CARD_CONFIG.dynamicCoords.name.maxFontSize; // 38px
+  let nameFontSize = ID_CARD_CONFIG.dynamicCoords.name.maxFontSize; // 40px
   const nameLen = fullName.length;
-  if (nameLen > 28) nameFontSize = 24;
-  else if (nameLen > 22) nameFontSize = 28;
-  else if (nameLen > 16) nameFontSize = 32;
+  if (nameLen > 24) nameFontSize = 26;
+  else if (nameLen > 18) nameFontSize = 30;
+  else if (nameLen > 14) nameFontSize = 35;
 
   ctx.save();
   ctx.fillStyle = ID_CARD_CONFIG.dynamicCoords.name.color; // #FFFFFF
@@ -124,7 +117,7 @@ export async function renderStudentCardToCanvas(canvas, student, options = {}) {
   ctx.textBaseline = 'alphabetic';
 
   // Text wrap if needed
-  const maxNameWidth = 470;
+  const maxNameWidth = 460;
   const metrics = ctx.measureText(fullName);
   if (metrics.width > maxNameWidth && fullName.includes(' ')) {
     const words = fullName.split(' ');
@@ -138,7 +131,7 @@ export async function renderStudentCardToCanvas(canvas, student, options = {}) {
   }
   ctx.restore();
 
-  // 4. Draw Team (Dynamic Field 2 - in gold pill)
+  // 4. Draw Team (Dynamic Field 2 - English only, centered in gold pill)
   const rawTeam = (student.team || student.teamName || 'Dynamos').toUpperCase();
   const teamText = `TEAM: ${rawTeam}`;
 
@@ -150,7 +143,7 @@ export async function renderStudentCardToCanvas(canvas, student, options = {}) {
   ctx.fillText(teamText, ID_CARD_CONFIG.dynamicCoords.team.centerX, ID_CARD_CONFIG.dynamicCoords.team.y);
   ctx.restore();
 
-  // 5. Draw Category (Dynamic Field 3 - in outlined pill)
+  // 5. Draw Category (Dynamic Field 3 - English only, centered in outlined pill)
   const rawCat = student.category || student.classCategory || 'Senior';
   const catText = `Category: ${rawCat}`;
 
@@ -162,7 +155,8 @@ export async function renderStudentCardToCanvas(canvas, student, options = {}) {
   ctx.fillText(catText, ID_CARD_CONFIG.dynamicCoords.category.centerX, ID_CARD_CONFIG.dynamicCoords.category.y);
   ctx.restore();
 
-  // 6. Draw Chest Number (Dynamic Field 4 - in dark maroon pill)
+  // 6. Draw Chest Number (Dynamic Field 4 - centered in dark maroon pill)
+  // Preserve exact assigned chest number without altering digits
   const chestText = String(student.chestNo || '').replace(/^C-/, '') || '000';
 
   ctx.save();

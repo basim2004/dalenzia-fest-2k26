@@ -1,16 +1,16 @@
 /**
  * Central Configuration for DALENZIA FEST 2K26 Official Participant ID Card System
  * 
- * Strict Brand Guidelines & Official Template Compliance:
- * - Master Template: High fidelity approved DALENZIA FEST 2K26 ID Card
- * - Resolution / Dimensions: 1024 x 585 px (1.75:1 aspect ratio, 88.9 x 50.8 mm / 3.5 x 2 in)
- * - Approved Google Fonts: Montserrat & Open Sans
- * - Only 5 Dynamic Fields:
- *    1. Participant Name
- *    2. Team
- *    3. Category
+ * Strict Master Template Compliance:
+ * - Resolution: 1024 x 585 px (1.75:1 aspect ratio, matching 88.9 x 50.8 mm / 3.5 x 2 in)
+ * - Approved Google Fonts: Montserrat & Open Sans only
+ * - 5 Dynamic Fields:
+ *    1. Participant Name (English only)
+ *    2. Team (English only)
+ *    3. Category (English only)
  *    4. Chest Number
  *    5. QR Code (uniquely generated verification URL)
+ * - Strict QR Placement: Sits completely inside the designated white rounded panel (681, 116, 193x193)
  * - QR Verification URL: https://dalenziafest.in/#verify?chest={chestNo}&id={studentId}
  */
 
@@ -61,10 +61,10 @@ export const ID_CARD_CONFIG = {
     errorCorrectionLevel: 'Q',
     margin: 4,
     box: {
-      left: 687,
-      top: 105,
-      width: 224,
-      height: 224
+      left: 681,
+      top: 116,
+      width: 193,
+      height: 193
     },
     formatUrl: (chestNo, studentId) => 
       `https://dalenziafest.in/#verify?chest=${encodeURIComponent(chestNo || '')}&id=${encodeURIComponent(studentId || '')}`
@@ -72,9 +72,9 @@ export const ID_CARD_CONFIG = {
 
   dynamicCoords: {
     name: {
-      x: 156,
-      y: 254,
-      maxFontSize: 38,
+      x: 159,
+      y: 255,
+      maxFontSize: 40,
       minFontSize: 24,
       color: '#FFFFFF',
       font: '"Montserrat", sans-serif',
@@ -82,24 +82,24 @@ export const ID_CARD_CONFIG = {
     },
     team: {
       centerX: 245,
-      y: 290,
-      fontSize: 14,
+      y: 289,
+      fontSize: 14.5,
       color: '#1C1917',
       font: '"Montserrat", sans-serif',
       fontWeight: '800'
     },
     category: {
       centerX: 418,
-      y: 290,
-      fontSize: 13.5,
+      y: 289,
+      fontSize: 14,
       color: '#FFFFFF',
       font: '"Montserrat", sans-serif',
       fontWeight: '600'
     },
     chestNo: {
-      centerX: 374,
-      y: 346,
-      fontSize: 26,
+      centerX: 378,
+      y: 345,
+      fontSize: 34,
       color: '#FFFFFF',
       font: '"Montserrat", sans-serif',
       fontWeight: '900'
