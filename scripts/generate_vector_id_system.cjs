@@ -168,18 +168,9 @@ function drawVectorCard(page, embeddedMasterCard, student, originX, originY) {
   });
 
   // =========================================================================
-  // 5. RESTORED: CHEST NUMBER LABEL & WHITE SHAPE
+  // 5. RESTORED: CHEST NUMBER & LABEL (Positioned inside master artwork boxes)
   // =========================================================================
-  // 5a. White rounded pill shape on the left of dark box:
-  // Origin: X = 50.057, Y = 57.934, Width = 34.957, Height = 7.592, Radius = 2.698
-  const whitePillPath = getRoundedRectSvgPath(0, 0, 34.957, 7.592, 2.698);
-  page.drawSvgPath(whitePillPath, {
-    x: originX + 50.057,
-    y: originY + 57.934,
-    color: rgb(1, 1, 1)
-  });
-
-  // 5b. Exact "CHEST NO." text in Deep Maroon (#59040A)
+  // 5a. Exact "CHEST NO." text in Deep Maroon (#59040A) inside master white box
   // Font: Montserrat ExtraBold, Size: 4.5657 pt, Baseline: Y = 59.747, Left: X = 51.748
   const chestLabelCmds = fontExtraBold.getPath('CHEST NO.', 0, 0, 4.5657).commands;
   const chestLabelPath = commandsToCubicSvgPath(chestLabelCmds);
@@ -189,16 +180,7 @@ function drawVectorCard(page, embeddedMasterCard, student, originX, originY) {
     color: rgb(0.349, 0.016, 0.039)
   });
 
-  // 5c. Dark maroon box for chest digits (drawn on top):
-  // Origin: X = 79.349, Y = 56.004, Width = 27.481, Height = 11.189, Radius = 2.698
-  const darkBoxPath = getRoundedRectSvgPath(0, 0, 27.481, 11.189, 2.698);
-  page.drawSvgPath(darkBoxPath, {
-    x: originX + 79.349,
-    y: originY + 56.004,
-    color: rgb(0.349, 0.016, 0.039)
-  });
-
-  // 5d. Chest Number Digits (Montserrat ExtraBold - Cream Gold inside Dark Box)
+  // 5b. Chest Number Digits (Montserrat ExtraBold - Cream Gold inside master Dark Box)
   const chestDigits = String(student.chestNo || '').replace(/^C-/, '') || '101';
   const chestSize = 9.9441;
   const chestWidth = fontExtraBold.getAdvanceWidth(chestDigits, chestSize);

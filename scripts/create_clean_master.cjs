@@ -17,9 +17,9 @@ let stream = zlib.inflateSync(originalAiBuf.slice(start, end)).toString('latin1'
 const bt0Target = /1 1 1  scn\s*\/T1_2 1 Tf\s*12\.3455 0 0 12\.3455 38\.2417 80\.3003 Tm\s*\([^)]*\)Tj\s*ET/;
 stream = stream.replace(bt0Target, 'ET');
 
-// 2. Remove entire BT1 block (TEAM, Category, SCAN FOR VERIFICATION - these will be rendered as explicit vectors)
+// 2. Remove entire BT1 block and ensure fill color is white (1 1 1 scn) for chest pill
 const bt1Target = /BT\s*0\.349 0\.016 0\.039  scn\s*\/T1_3 1 Tf[\s\S]*?\[\(SC\)15 \(AN F\)8 \(OR V\)15 \(ERIFIC\)15 \(A\)35 \(TION\)\]TJ\s*ET/;
-stream = stream.replace(bt1Target, '');
+stream = stream.replace(bt1Target, '1 1 1  scn\n');
 
 // 3. Remove entire BT2 block (CHEST NO. and 226 - these will be rendered as explicit vectors)
 const bt2Target = /BT\s*0\.349 0\.016 0\.039  scn\s*\/T1_2 1 Tf[\s\S]*?\[\(2\)-1 \(26\)\]TJ\s*ET/;
