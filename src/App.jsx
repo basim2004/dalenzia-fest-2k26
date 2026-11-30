@@ -32,12 +32,51 @@ import PWAUpdateToast from './components/pwa/PWAUpdateToast';
 import PWAInstallButton from './components/pwa/PWAInstallButton';
 import { registerPwaService, activateAppUpdate } from './services/pwaService';
 
+// Utility: Determine if incoming URL corresponds to the public QR verification page
+export function isVerificationRoute(hash, path) {
+  const h = (hash || '').toLowerCase();
+  const p = (path || '').toLowerCase();
+
+  // Hash check: e.g. #verify, #/verify, #/verify?..., #verify?..., #/verify/101, #verify/101
+  if (
+    h === '#verify' ||
+    h === '#/verify' ||
+    h.startsWith('#verify') ||
+    h.startsWith('#/verify') ||
+    h.includes('verify?') ||
+    h.includes('/verify?') ||
+    h.includes('verify/')
+  ) {
+    return true;
+  }
+
+  // Path check: e.g. /verify, /verify/..., /verify?...
+  if (
+    p === '/verify' ||
+    p.startsWith('/verify') ||
+    p.startsWith('/verify/')
+  ) {
+    return true;
+  }
+
+  // Query parameter check: if URL has ?chest=...&id=... or ?token=DLZ2K26_
+  if (typeof window !== 'undefined') {
+    const search = (window.location.search || '').toLowerCase();
+    if ((search.includes('chest=') && search.includes('id=')) || search.includes('token=')) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 export default function App() {
   const [loading, setLoading] = useState(() => {
     if (typeof window !== 'undefined') {
       const hash = window.location.hash.toLowerCase();
       const path = window.location.pathname.toLowerCase();
       if (
+        isVerificationRoute(hash, path) ||
         hash.includes('admin') || hash.includes('developer') || hash.includes('convener') ||
         hash.includes('judge') || hash.includes('teamleader') ||
         hash.includes('student') || hash.includes('stage') ||
@@ -70,7 +109,7 @@ export default function App() {
     if (typeof window !== 'undefined') {
       const hash = window.location.hash.toLowerCase();
       const path = window.location.pathname.toLowerCase();
-      if (hash === '#verify' || hash.startsWith('#verify') || path === '/verify' || path.startsWith('/verify')) return 'verify';
+      if (isVerificationRoute(hash, path)) return 'verify';
       if (hash === '#previous' || hash === '#dalenzia2k25' || hash === '#2k25' || hash.startsWith('#2k25') || hash.startsWith('#previous') || path === '/previous' || path === '/dalenzia2k25') return 'previous';
       if (hash === '#stagedisplay' || hash === '#display' || path === '/stagedisplay' || path === '/display') return 'stagedisplay';
       if (hash === '#stage' || hash === '#stagecontroller' || path === '/stage' || path === '/stagecontroller') return 'stage';
@@ -97,13 +136,8 @@ export default function App() {
       const hash = window.location.hash.toLowerCase();
       const path = window.location.pathname.toLowerCase();
 
-      // 2K25 Previous Edition Historical Archive Route Guard
-      if (
-        hash === '#verify' ||
-        hash.startsWith('#verify') ||
-        path === '/verify' ||
-        path.startsWith('/verify')
-      ) {
+      // Public QR Participant Verification Route Guard (Supports #/verify, #verify, /verify, tokens, query params)
+      if (isVerificationRoute(hash, path)) {
         setCurrentPage('verify');
         return;
       }
