@@ -37,8 +37,23 @@ import {
   subscribeToCompetitions,
   subscribeToEvaluations,
   subscribeToPublishedResults,
-  subscribeToScoringConfig
+  subscribeToScoringConfig,
+  syncCentralProgrammeToFirebase,
+  deleteCentralProgrammeFromFirebase,
+  subscribeToCentralProgrammes,
+  syncCentralProgrammeReviewToFirebase,
+  subscribeToCentralProgrammeReviews,
+  syncCentralProgrammeHistoryToFirebase,
+  syncCentralProgrammeBackupToFirebase
 } from '../../firebase/firebaseService.js';
+import {
+  PROGRAMME_BOOK_SOURCE_META,
+  PDF_INDIVIDUAL_ALLOCATIONS,
+  PDF_GENERAL_ALLOCATIONS,
+  PDF_VERIFICATION_FLAGS,
+  matchPdfStudentToDatabase,
+  buildProgrammeBookImportPreview
+} from './programmeBookImportData.js';
 
 // DALENZIA FEST 2K26 - CENTRAL FESTIVAL DATA ENGINE & STORE
 // Single source of truth for Admin Portal, Judge Management, Judge Portal & Public Website Data Synchronization.
@@ -560,7 +575,12 @@ const INITIAL_DATA = {
   helpdeskTickets: [],
   registrations: INITIAL_REGISTRATIONS,
   externalParticipants: INITIAL_EXTERNAL_PARTICIPANTS,
-  registrationAuditLogs: INITIAL_REGISTRATION_AUDIT_LOGS
+  registrationAuditLogs: INITIAL_REGISTRATION_AUDIT_LOGS,
+  centralProgrammes: [],
+  centralProgrammeReviews: [],
+  centralProgrammeHistory: [],
+  centralProgrammeNameOverrides: {},
+  centralProgrammeImportMeta: null
 };
 
 class FestivalStore {
@@ -639,7 +659,45 @@ class FestivalStore {
           this.saveData();
         }
       });
-      this._cloudUnsubs.push(unsubEvals, unsubComps, unsubCfg);
+      const unsubCentralProgs = subscribeToCentralProgrammes((cloudProgs) => {
+        if (!Array.isArray(cloudProgs) || cloudProgs.length === 0) return;
+        const map = new Map((this.data.centralProgrammes || []).map(p => [p.id, p]));
+        let changed = false;
+        cloudProgs.forEach(cp => {
+          if (!cp?.id) return;
+          const local = map.get(cp.id);
+          const remoteTs = new Date(cp.updatedAt || cp.createdAt || 0).getTime();
+          const localTs = local ? new Date(local.updatedAt || local.createdAt || 0).getTime() : -1;
+          if (!local || remoteTs > localTs) {
+            map.set(cp.id, { ...cp });
+            changed = true;
+          }
+        });
+        if (changed) {
+          this.data.centralProgrammes = Array.from(map.values());
+          this.saveData();
+        }
+      });
+      const unsubCentralReviews = subscribeToCentralProgrammeReviews((cloudReviews) => {
+        if (!Array.isArray(cloudReviews) || cloudReviews.length === 0) return;
+        const map = new Map((this.data.centralProgrammeReviews || []).map(r => [r.id, r]));
+        let changed = false;
+        cloudReviews.forEach(cr => {
+          if (!cr?.id) return;
+          const local = map.get(cr.id);
+          const remoteTs = new Date(cr.resolvedAt || cr.updatedAt || cr.createdAt || 0).getTime();
+          const localTs = local ? new Date(local.resolvedAt || local.updatedAt || local.createdAt || 0).getTime() : -1;
+          if (!local || remoteTs > localTs) {
+            map.set(cr.id, { ...cr });
+            changed = true;
+          }
+        });
+        if (changed) {
+          this.data.centralProgrammeReviews = Array.from(map.values());
+          this.saveData();
+        }
+      });
+      this._cloudUnsubs.push(unsubEvals, unsubComps, unsubCfg, unsubCentralProgs, unsubCentralReviews);
     } catch (e) {
       // Offline / non-browser fallback
     }
@@ -1041,7 +1099,7 @@ class FestivalStore {
       'posters', 'posterTemplates', 'announcements', 'programmeTeamRegistrations',
       'studentAccounts', 'studentCorrectionRequests', 'competitionCodeAssignments',
       'stageDrawSessions', 'stageDrawResults', 'stageCallingRecords', 'teamLeaders',
-      'adminUsers'
+      'adminUsers', 'centralProgrammes', 'centralProgrammeReviews', 'centralProgrammeHistory'
     ];
     for (const key of arrayKeys) {
       if (!Array.isArray(currentData[key])) {
@@ -12487,6 +12545,1117 @@ class FestivalStore {
         leader: dazzlersPts > dynamosPts ? 'Dazzlers' : (dynamosPts > dazzlersPts ? 'Dynamos' : 'Tied')
       };
     });
+  }
+
+  // =========================================================================
+  // CENTRAL PROGRAMME MANAGEMENT & STUDENT-WISE ALLOCATION ENGINE
+  // =========================================================================
+
+  _assertCentralProgrammeAuthority(actorInfo = {}) {
+    const role = String(actorInfo?.role || actorInfo?.portalRole || '').toUpperCase();
+    const allowed = ['MAIN_ADMIN', 'SUPER_ADMIN', 'ADMIN', 'DEVELOPER', 'CONVENER'];
+    if (!allowed.includes(role)) {
+      throw new Error('Unauthorized: Only Main Admin or Convener can modify official programme allocations.');
+    }
+    return actorInfo?.name || actorInfo?.user || (role === 'CONVENER' ? 'Festival Convener' : 'Main Admin');
+  }
+
+  _recordCentralProgrammeHistory({ action, programmeId, programmeName, details, actorInfo, previousSnapshot = null }) {
+    if (!Array.isArray(this.data.centralProgrammeHistory)) {
+      this.data.centralProgrammeHistory = [];
+    }
+    const actorName = actorInfo?.name || actorInfo?.user || 'System';
+    const entry = {
+      id: `CPH-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
+      action,
+      programmeId: programmeId || null,
+      programmeName: programmeName || '',
+      details,
+      actor: actorName,
+      portalRole: actorInfo?.role || actorInfo?.portalRole || 'ADMIN',
+      timestamp: new Date().toISOString(),
+      previousSnapshot: previousSnapshot ? JSON.parse(JSON.stringify(previousSnapshot)) : null
+    };
+    this.data.centralProgrammeHistory.unshift(entry);
+    syncCentralProgrammeHistoryToFirebase(entry).catch(() => {});
+    this.addAuditLog(action, details, actorName);
+    return entry;
+  }
+
+  normalizeCentralProgrammeType(rawType) {
+    const t = String(rawType || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
+    if (t === 'OFF_STAGE' || t === 'OFFSTAGE') return 'OFF_STAGE';
+    if (t === 'GENERAL' || t === 'GENERAL_PROGRAMMES' || t === 'GENERAL_PROGRAMME') return 'GENERAL';
+    return 'ON_STAGE';
+  }
+
+  getCentralProgrammes({ query = '', programmeType = 'all', category = 'all', teamId = 'all', publicationStatus = 'all' } = {}) {
+    let list = Array.isArray(this.data.centralProgrammes) ? [...this.data.centralProgrammes] : [];
+
+    if (programmeType && programmeType !== 'all') {
+      const targetType = this.normalizeCentralProgrammeType(programmeType);
+      list = list.filter(p => p.programmeType === targetType);
+    }
+
+    if (category && category !== 'all') {
+      const normTarget = normalizeCategoryName(category, { migrateLegacy: true });
+      list = list.filter(p => normalizeCategoryName(p.applicableCategory, { migrateLegacy: true }) === normTarget);
+    }
+
+    if (teamId && teamId !== 'all') {
+      list = list.filter(p =>
+        p.teamScope === teamId ||
+        p.teamScope === 'BOTH' ||
+        (Array.isArray(p.assignedStudents) && p.assignedStudents.some(st => st.teamId === teamId))
+      );
+    }
+
+    if (publicationStatus && publicationStatus !== 'all') {
+      list = list.filter(p => String(p.publicationStatus || 'DRAFT').toUpperCase() === publicationStatus.toUpperCase());
+    }
+
+    if (query && query.trim() !== '') {
+      const q = query.trim().toLowerCase();
+      list = list.filter(p =>
+        (p.officialName && p.officialName.toLowerCase().includes(q)) ||
+        (p.applicableCategory && p.applicableCategory.toLowerCase().includes(q)) ||
+        (p.instructions && p.instructions.toLowerCase().includes(q)) ||
+        (Array.isArray(p.assignedStudents) && p.assignedStudents.some(st =>
+          (st.studentName && st.studentName.toLowerCase().includes(q)) ||
+          (st.chestNo && st.chestNo.toLowerCase().includes(q)) ||
+          (st.studentId && st.studentId.toLowerCase().includes(q))
+        ))
+      );
+    }
+
+    const typeRank = { ON_STAGE: 1, OFF_STAGE: 2, GENERAL: 3 };
+    const catRank = { 'Sub Junior': 1, Junior: 2, Senior: 3, General: 4 };
+    list.sort((a, b) => {
+      const td = (typeRank[a.programmeType] || 9) - (typeRank[b.programmeType] || 9);
+      if (td !== 0) return td;
+      const cd = (catRank[a.applicableCategory] || 9) - (catRank[b.applicableCategory] || 9);
+      if (cd !== 0) return cd;
+      return (a.officialName || '').localeCompare(b.officialName || '');
+    });
+
+    return list;
+  }
+
+  getCentralProgrammeStats() {
+    const progs = Array.isArray(this.data.centralProgrammes) ? this.data.centralProgrammes : [];
+    const reviews = Array.isArray(this.data.centralProgrammeReviews) ? this.data.centralProgrammeReviews : [];
+    const onStage = progs.filter(p => p.programmeType === 'ON_STAGE');
+    const offStage = progs.filter(p => p.programmeType === 'OFF_STAGE');
+    const general = progs.filter(p => p.programmeType === 'GENERAL');
+
+    const countEntries = (arr) => arr.reduce((sum, p) => sum + (p.assignedStudents?.length || 0), 0);
+
+    return {
+      totalProgrammes: progs.length,
+      onStageCount: onStage.length,
+      offStageCount: offStage.length,
+      generalCount: general.length,
+      publishedCount: progs.filter(p => p.publicationStatus === 'PUBLISHED').length,
+      draftCount: progs.filter(p => p.publicationStatus !== 'PUBLISHED').length,
+      totalOnStageEntries: countEntries(onStage),
+      totalOffStageEntries: countEntries(offStage),
+      totalGeneralEntries: countEntries(general),
+      pendingFlagsCount: reviews.filter(r => r.status === 'PENDING').length,
+      unmatchedCount: reviews.filter(r => r.flagType === 'UNMATCHED_STUDENT' && r.status === 'PENDING').length,
+      hasImportedPdf: Boolean(this.data.centralProgrammeImportMeta?.importedAt),
+      importMeta: this.data.centralProgrammeImportMeta || null
+    };
+  }
+
+  getCentralProgrammeReviews() {
+    return Array.isArray(this.data.centralProgrammeReviews) ? [...this.data.centralProgrammeReviews] : [];
+  }
+
+  getCentralProgrammeHistory(programmeId = null) {
+    const list = Array.isArray(this.data.centralProgrammeHistory) ? [...this.data.centralProgrammeHistory] : [];
+    if (!programmeId) return list;
+    return list.filter(h => h.programmeId === programmeId);
+  }
+
+  addCentralProgramme(payload, actorInfo = {}) {
+    const actorName = this._assertCentralProgrammeAuthority(actorInfo);
+    const officialName = String(payload?.officialName || '').trim();
+    if (!officialName) throw new Error('Official Programme Name is required.');
+
+    const programmeType = this.normalizeCentralProgrammeType(payload?.programmeType);
+    const applicableCategory = programmeType === 'GENERAL'
+      ? 'General'
+      : normalizeCategoryName(payload?.applicableCategory || 'Sub Junior', { migrateLegacy: true });
+    const teamScope = payload?.teamScope || 'BOTH';
+    const publicationStatus = String(payload?.publicationStatus || 'DRAFT').toUpperCase() === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT';
+    const instructions = String(payload?.instructions || '').trim();
+
+    if (!Array.isArray(this.data.centralProgrammes)) this.data.centralProgrammes = [];
+
+    const dup = this.data.centralProgrammes.find(p =>
+      p.officialName.toLowerCase() === officialName.toLowerCase() &&
+      p.programmeType === programmeType &&
+      normalizeCategoryName(p.applicableCategory) === applicableCategory &&
+      p.teamScope === teamScope
+    );
+    if (dup) {
+      throw new Error(`Programme "${officialName}" (${programmeType} • ${applicableCategory}) already exists for this scope.`);
+    }
+
+    const slug = officialName.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '');
+    const id = `CP-${programmeType}-${applicableCategory.replace(/\s+/g, '').toUpperCase()}-${teamScope.toUpperCase()}-${slug}-${Date.now().toString(36).toUpperCase()}`;
+    const now = new Date().toISOString();
+
+    const record = {
+      id,
+      officialName,
+      programmeType,
+      applicableCategory,
+      teamScope,
+      assignedStudents: [],
+      publicationStatus,
+      instructions,
+      sourceTag: 'Manual Entry',
+      createdBy: actorName,
+      lastUpdatedBy: actorName,
+      createdAt: now,
+      updatedAt: now,
+      publishedAt: publicationStatus === 'PUBLISHED' ? now : null,
+      publishedBy: publicationStatus === 'PUBLISHED' ? actorName : null
+    };
+
+    if (Array.isArray(payload?.assignedStudentIds) && payload.assignedStudentIds.length > 0) {
+      payload.assignedStudentIds.forEach(sId => {
+        const stu = (this.data.registeredStudents || []).find(s => s.id === sId || s.chestNo === sId);
+        if (stu) {
+          record.assignedStudents.push({
+            studentId: stu.id,
+            chestNo: stu.chestNo,
+            studentName: stu.name,
+            teamId: stu.teamId,
+            teamName: stu.teamName,
+            category: normalizeCategoryName(stu.classCategory, { migrateLegacy: true }),
+            assignedBy: actorName,
+            assignedAt: now
+          });
+        }
+      });
+    }
+
+    this.data.centralProgrammes.push(record);
+    syncCentralProgrammeToFirebase(record).catch(() => {});
+    this._recordCentralProgrammeHistory({
+      action: 'CENTRAL_PROGRAMME_CREATED',
+      programmeId: record.id,
+      programmeName: record.officialName,
+      details: `Created ${record.programmeType} programme "${record.officialName}" (${record.applicableCategory}, ${record.publicationStatus})`,
+      actorInfo
+    });
+    this.saveData();
+    this._notify();
+    return { success: true, programme: record };
+  }
+
+  updateCentralProgramme(programmeId, updates = {}, actorInfo = {}) {
+    const actorName = this._assertCentralProgrammeAuthority(actorInfo);
+    const list = this.data.centralProgrammes || [];
+    const idx = list.findIndex(p => p.id === programmeId);
+    if (idx === -1) throw new Error('Programme not found in central database.');
+
+    const previous = JSON.parse(JSON.stringify(list[idx]));
+    const nextType = updates.programmeType ? this.normalizeCentralProgrammeType(updates.programmeType) : previous.programmeType;
+    const nextCat = nextType === 'GENERAL'
+      ? 'General'
+      : (updates.applicableCategory ? normalizeCategoryName(updates.applicableCategory, { migrateLegacy: true }) : previous.applicableCategory);
+    const nextName = updates.officialName !== undefined ? String(updates.officialName).trim() : previous.officialName;
+    if (!nextName) throw new Error('Official Programme Name cannot be empty.');
+
+    const now = new Date().toISOString();
+    const updated = {
+      ...previous,
+      officialName: nextName,
+      programmeType: nextType,
+      applicableCategory: nextCat,
+      teamScope: updates.teamScope !== undefined ? updates.teamScope : previous.teamScope,
+      instructions: updates.instructions !== undefined ? String(updates.instructions).trim() : (previous.instructions || ''),
+      publicationStatus: updates.publicationStatus !== undefined ? updates.publicationStatus : previous.publicationStatus,
+      lastUpdatedBy: actorName,
+      updatedAt: now
+    };
+    if (updated.publicationStatus === 'PUBLISHED' && previous.publicationStatus !== 'PUBLISHED') {
+      updated.publishedAt = now;
+      updated.publishedBy = actorName;
+    }
+
+    list[idx] = updated;
+    syncCentralProgrammeToFirebase(updated).catch(() => {});
+    this._recordCentralProgrammeHistory({
+      action: previous.publicationStatus === 'PUBLISHED' ? 'PUBLISHED_PROGRAMME_EDITED' : 'CENTRAL_PROGRAMME_UPDATED',
+      programmeId: updated.id,
+      programmeName: updated.officialName,
+      details: `Updated ${updated.programmeType} "${updated.officialName}" (${updated.applicableCategory}) — previous allocation snapshot preserved`,
+      actorInfo,
+      previousSnapshot: previous
+    });
+    this.saveData();
+    this._notify();
+    return { success: true, programme: updated };
+  }
+
+  deleteCentralProgramme(programmeId, actorInfo = {}) {
+    this._assertCentralProgrammeAuthority(actorInfo);
+    const list = this.data.centralProgrammes || [];
+    const idx = list.findIndex(p => p.id === programmeId);
+    if (idx === -1) throw new Error('Programme not found.');
+
+    const removed = JSON.parse(JSON.stringify(list[idx]));
+    list.splice(idx, 1);
+    deleteCentralProgrammeFromFirebase(programmeId).catch(() => {});
+    this._recordCentralProgrammeHistory({
+      action: 'CENTRAL_PROGRAMME_DELETED',
+      programmeId: removed.id,
+      programmeName: removed.officialName,
+      details: `Deleted programme "${removed.officialName}" (${removed.programmeType} • ${removed.applicableCategory}, ${removed.assignedStudents?.length || 0} student allocations archived)`,
+      actorInfo,
+      previousSnapshot: removed
+    });
+    this.saveData();
+    this._notify();
+    return { success: true };
+  }
+
+  assignStudentToCentralProgramme(programmeId, studentId, actorInfo = {}) {
+    return this.assignMultipleStudentsToCentralProgramme(programmeId, [studentId], actorInfo);
+  }
+
+  assignMultipleStudentsToCentralProgramme(programmeId, studentIds = [], actorInfo = {}) {
+    const actorName = this._assertCentralProgrammeAuthority(actorInfo);
+    const prog = (this.data.centralProgrammes || []).find(p => p.id === programmeId);
+    if (!prog) throw new Error('Target programme not found.');
+
+    const previous = JSON.parse(JSON.stringify(prog));
+    if (!Array.isArray(prog.assignedStudents)) prog.assignedStudents = [];
+
+    const now = new Date().toISOString();
+    const addedNames = [];
+
+    studentIds.forEach(sId => {
+      const stu = (this.data.registeredStudents || []).find(s => s.id === sId || s.chestNo === sId);
+      if (!stu) throw new Error(`Student "${sId}" not found in official student database.`);
+      const stuCat = normalizeCategoryName(stu.classCategory, { migrateLegacy: true });
+
+      if (prog.programmeType !== 'GENERAL' && prog.applicableCategory !== 'General' && stuCat !== prog.applicableCategory) {
+        throw new Error(`Category mismatch: ${stu.name} belongs to ${stuCat}, whereas "${prog.officialName}" is for ${prog.applicableCategory}.`);
+      }
+      if (prog.teamScope && prog.teamScope !== 'BOTH' && stu.teamId !== prog.teamScope) {
+        const expectedTeam = prog.teamScope === 'team-1' ? 'Dazzlers' : 'Dynamos';
+        throw new Error(`Team scope mismatch: ${stu.name} belongs to ${stu.teamName}, whereas this entry is scoped to ${expectedTeam}.`);
+      }
+
+      if (!prog.assignedStudents.some(a => a.studentId === stu.id)) {
+        prog.assignedStudents.push({
+          studentId: stu.id,
+          chestNo: stu.chestNo,
+          studentName: stu.name,
+          teamId: stu.teamId,
+          teamName: stu.teamName,
+          category: stuCat,
+          assignedBy: actorName,
+          assignedAt: now
+        });
+        addedNames.push(`${stu.name} (${stu.chestNo})`);
+      }
+    });
+
+    if (addedNames.length > 0) {
+      prog.lastUpdatedBy = actorName;
+      prog.updatedAt = now;
+      syncCentralProgrammeToFirebase(prog).catch(() => {});
+      this._recordCentralProgrammeHistory({
+        action: prog.publicationStatus === 'PUBLISHED' ? 'PUBLISHED_ALLOCATION_EDITED' : 'STUDENTS_ASSIGNED_TO_PROGRAMME',
+        programmeId: prog.id,
+        programmeName: prog.officialName,
+        details: `Assigned ${addedNames.join(', ')} to "${prog.officialName}" (${prog.programmeType})`,
+        actorInfo,
+        previousSnapshot: previous
+      });
+      this.saveData();
+      this._notify();
+    }
+    return { success: true, programme: prog, addedCount: addedNames.length };
+  }
+
+  removeStudentFromCentralProgramme(programmeId, studentId, actorInfo = {}) {
+    const actorName = this._assertCentralProgrammeAuthority(actorInfo);
+    const prog = (this.data.centralProgrammes || []).find(p => p.id === programmeId);
+    if (!prog) throw new Error('Target programme not found.');
+
+    const previous = JSON.parse(JSON.stringify(prog));
+    const removedStu = (prog.assignedStudents || []).find(a => a.studentId === studentId);
+    if (!removedStu) return { success: true, programme: prog };
+
+    prog.assignedStudents = (prog.assignedStudents || []).filter(a => a.studentId !== studentId);
+    prog.lastUpdatedBy = actorName;
+    prog.updatedAt = new Date().toISOString();
+
+    syncCentralProgrammeToFirebase(prog).catch(() => {});
+    this._recordCentralProgrammeHistory({
+      action: prog.publicationStatus === 'PUBLISHED' ? 'PUBLISHED_ALLOCATION_EDITED' : 'STUDENT_REMOVED_FROM_PROGRAMME',
+      programmeId: prog.id,
+      programmeName: prog.officialName,
+      details: `Removed ${removedStu.studentName} (${removedStu.chestNo}) from "${prog.officialName}" (${prog.programmeType})`,
+      actorInfo,
+      previousSnapshot: previous
+    });
+    this.saveData();
+    this._notify();
+    return { success: true, programme: prog };
+  }
+
+  setCentralProgrammePublication(programmeId, publishBool, actorInfo = {}) {
+    const actorName = this._assertCentralProgrammeAuthority(actorInfo);
+    const prog = (this.data.centralProgrammes || []).find(p => p.id === programmeId);
+    if (!prog) throw new Error('Programme not found.');
+
+    const previous = JSON.parse(JSON.stringify(prog));
+    const now = new Date().toISOString();
+    prog.publicationStatus = publishBool ? 'PUBLISHED' : 'DRAFT';
+    prog.lastUpdatedBy = actorName;
+    prog.updatedAt = now;
+    if (publishBool) {
+      prog.publishedAt = now;
+      prog.publishedBy = actorName;
+    }
+
+    syncCentralProgrammeToFirebase(prog).catch(() => {});
+    this._recordCentralProgrammeHistory({
+      action: publishBool ? 'CENTRAL_PROGRAMME_PUBLISHED' : 'CENTRAL_PROGRAMME_UNPUBLISHED',
+      programmeId: prog.id,
+      programmeName: prog.officialName,
+      details: `${publishBool ? 'Published' : 'Unpublished (reverted to Draft)'} "${prog.officialName}" (${prog.programmeType} • ${prog.applicableCategory})`,
+      actorInfo,
+      previousSnapshot: previous
+    });
+    this.saveData();
+    this._notify();
+    return { success: true, programme: prog };
+  }
+
+  bulkPublishCentralProgrammes(programmeIds = null, publishBool = true, actorInfo = {}) {
+    const actorName = this._assertCentralProgrammeAuthority(actorInfo);
+    const list = this.data.centralProgrammes || [];
+    const targetSet = Array.isArray(programmeIds) ? new Set(programmeIds) : null;
+    const now = new Date().toISOString();
+    let count = 0;
+
+    list.forEach(prog => {
+      if (targetSet && !targetSet.has(prog.id)) return;
+      const nextStatus = publishBool ? 'PUBLISHED' : 'DRAFT';
+      if (prog.publicationStatus !== nextStatus) {
+        prog.publicationStatus = nextStatus;
+        prog.lastUpdatedBy = actorName;
+        prog.updatedAt = now;
+        if (publishBool) {
+          prog.publishedAt = now;
+          prog.publishedBy = actorName;
+        }
+        syncCentralProgrammeToFirebase(prog).catch(() => {});
+        count++;
+      }
+    });
+
+    if (count > 0) {
+      this._recordCentralProgrammeHistory({
+        action: publishBool ? 'CENTRAL_PROGRAMMES_BULK_PUBLISHED' : 'CENTRAL_PROGRAMMES_BULK_UNPUBLISHED',
+        programmeId: null,
+        programmeName: 'Bulk Operation',
+        details: `${publishBool ? 'Published' : 'Unpublished'} ${count} central programme(s) across Admin, Convener, Team Leader & Student portals`,
+        actorInfo
+      });
+      this.saveData();
+      this._notify();
+    }
+    return { success: true, updatedCount: count };
+  }
+
+  getProgrammeBookImportPreview() {
+    const students = this.data.registeredStudents || [];
+    const overrides = this.data.centralProgrammeNameOverrides || {};
+    return buildProgrammeBookImportPreview(students, overrides);
+  }
+
+  backupCentralProgrammes(reason = 'Pre-Import Snapshot') {
+    const payload = {
+      reason,
+      backedUpAt: new Date().toISOString(),
+      centralProgrammesCount: (this.data.centralProgrammes || []).length,
+      registeredStudentsCount: (this.data.registeredStudents || []).length,
+      centralProgrammes: JSON.parse(JSON.stringify(this.data.centralProgrammes || [])),
+      centralProgrammeReviews: JSON.parse(JSON.stringify(this.data.centralProgrammeReviews || [])),
+      centralProgrammeHistory: JSON.parse(JSON.stringify(this.data.centralProgrammeHistory || []))
+    };
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('dalenzia_pre_central_programme_import_backup', JSON.stringify(payload));
+      } catch (e) {}
+    }
+    syncCentralProgrammeBackupToFirebase({
+      reason,
+      centralProgrammesCount: payload.centralProgrammesCount,
+      registeredStudentsCount: payload.registeredStudentsCount
+    }).catch(() => {});
+    return payload;
+  }
+
+  importProgrammeBookAsDraft(actorInfo = {}) {
+    const actorName = this._assertCentralProgrammeAuthority(actorInfo);
+    this.backupCentralProgrammes('Before Official Team Programme Book Draft Import');
+
+    const students = this.data.registeredStudents || [];
+    const overrides = this.data.centralProgrammeNameOverrides || {};
+    const now = new Date().toISOString();
+
+    const progMap = new Map();
+    const existingList = Array.isArray(this.data.centralProgrammes) ? this.data.centralProgrammes : [];
+    existingList.forEach(p => {
+      if (p.sourceTag !== PROGRAMME_BOOK_SOURCE_META.documentName) {
+        progMap.set(p.id, p);
+      }
+    });
+
+    const getOrCreateProg = (officialName, programmeType, applicableCategory, teamId) => {
+      const isTeamSpecificName =
+        officialName === 'Mushaira Aliya' ||
+        officialName === 'Mushaira Alfiya' ||
+        officialName === 'Tharees' ||
+        officialName === 'Thadrees';
+
+      const teamScope = programmeType === 'GENERAL' ? 'BOTH' : (isTeamSpecificName ? teamId : 'BOTH');
+      const slug = officialName.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '');
+      const catSlug = applicableCategory.replace(/\s+/g, '').toUpperCase();
+      const id = `CP-${programmeType}-${catSlug}-${teamScope.toUpperCase()}-${slug}`;
+
+      if (!progMap.has(id)) {
+        progMap.set(id, {
+          id,
+          officialName,
+          programmeType,
+          applicableCategory,
+          teamScope,
+          assignedStudents: [],
+          publicationStatus: 'DRAFT',
+          instructions: '',
+          sourceTag: PROGRAMME_BOOK_SOURCE_META.documentName,
+          flaggedNote: isTeamSpecificName
+            ? 'Preserved exact spelling from source team sheet (Page 18 verification note).'
+            : null,
+          createdBy: actorName,
+          lastUpdatedBy: actorName,
+          createdAt: now,
+          updatedAt: now,
+          publishedAt: null,
+          publishedBy: null
+        });
+      }
+      return progMap.get(id);
+    };
+
+    const reviewItems = JSON.parse(JSON.stringify(PDF_VERIFICATION_FLAGS)).map(f => ({
+      ...f,
+      createdAt: now
+    }));
+
+    const matchedKeyToStudent = new Map();
+    let matchedStudentsCount = 0;
+    let unmatchedStudentsCount = 0;
+
+    // 1. Match & import ON STAGE + OFF STAGE individual allocations (Pages 4–8, 12–15)
+    PDF_INDIVIDUAL_ALLOCATIONS.forEach(entry => {
+      const matchRes = matchPdfStudentToDatabase(entry, students, overrides);
+      if (matchRes.matched && matchRes.student) {
+        matchedStudentsCount++;
+        const stu = matchRes.student;
+        matchedKeyToStudent.set(entry.sourceKey, stu);
+        matchedKeyToStudent.set(`${entry.teamId}::${entry.category}::${entry.pdfName.toLowerCase()}`, stu);
+
+        const baseStuRef = {
+          studentId: stu.id,
+          chestNo: stu.chestNo,
+          studentName: stu.name,
+          teamId: stu.teamId,
+          teamName: stu.teamName,
+          category: normalizeCategoryName(stu.classCategory, { migrateLegacy: true }),
+          serialOrder: Number(entry.serialNo),
+          sourceKey: entry.sourceKey,
+          sourceBookName: entry.pdfName,
+          sourcePage: entry.sourcePage,
+          assignedBy: actorName,
+          assignedAt: now
+        };
+
+        entry.onStage.forEach(pName => {
+          const prog = getOrCreateProg(pName, 'ON_STAGE', entry.category, entry.teamId);
+          if (!prog.assignedStudents.some(a => a.studentId === stu.id)) {
+            prog.assignedStudents.push({ ...baseStuRef });
+          }
+        });
+
+        entry.offStage.forEach(pName => {
+          const prog = getOrCreateProg(pName, 'OFF_STAGE', entry.category, entry.teamId);
+          if (!prog.assignedStudents.some(a => a.studentId === stu.id)) {
+            prog.assignedStudents.push({ ...baseStuRef });
+          }
+        });
+      } else {
+        unmatchedStudentsCount++;
+        reviewItems.push({
+          id: `REV-UNMATCHED-${entry.sourceKey}`,
+          flagType: 'UNMATCHED_STUDENT',
+          severity: 'MANUAL_MATCH_REQUIRED',
+          title: `Manual Match Review: "${entry.pdfName}" (${entry.teamName} · ${entry.category})`,
+          sourceKey: entry.sourceKey,
+          teamId: entry.teamId,
+          teamName: entry.teamName,
+          category: entry.category,
+          pdfName: entry.pdfName,
+          serialNo: entry.serialNo,
+          sourcePage: entry.sourcePage,
+          onStage: entry.onStage,
+          offStage: entry.offStage,
+          suggestedStudents: (matchRes.suggestedStudents || []).map(s => ({
+            id: s.id,
+            chestNo: s.chestNo,
+            name: s.name,
+            teamId: s.teamId,
+            teamName: s.teamName,
+            classCategory: s.classCategory
+          })),
+          description: matchRes.reason,
+          status: 'PENDING',
+          resolution: null,
+          createdAt: now
+        });
+      }
+    });
+
+    // 2. Match & import GENERAL PROGRAMMES allocations (Pages 9–10, 16–17)
+    PDF_GENERAL_ALLOCATIONS.forEach(gEntry => {
+      const stu = matchedKeyToStudent.get(`${gEntry.teamId}::${gEntry.category}::${gEntry.pdfName.toLowerCase()}`);
+      if (!stu) {
+        // Already queued under Unmatched Review via its individual record; also attach general list to that review item
+        const rev = reviewItems.find(r =>
+          r.flagType === 'UNMATCHED_STUDENT' &&
+          r.teamId === gEntry.teamId &&
+          r.pdfName.toLowerCase() === gEntry.pdfName.toLowerCase()
+        );
+        if (rev) {
+          rev.generalProgrammes = gEntry.programmes;
+          rev.generalSerialNo = gEntry.serialNo;
+        }
+        return;
+      }
+
+      gEntry.programmes.forEach(pName => {
+        const prog = getOrCreateProg(pName, 'GENERAL', 'General', gEntry.teamId);
+        if (!prog.assignedStudents.some(a => a.studentId === stu.id)) {
+          prog.assignedStudents.push({
+            studentId: stu.id,
+            chestNo: stu.chestNo,
+            studentName: stu.name,
+            teamId: stu.teamId,
+            teamName: stu.teamName,
+            category: normalizeCategoryName(stu.classCategory, { migrateLegacy: true }),
+            serialOrder: Number(gEntry.serialNo),
+            generalSerialOrder: Number(gEntry.serialNo),
+            sourceKey: gEntry.sourceKey,
+            sourceBookName: gEntry.pdfName,
+            sourcePage: gEntry.sourcePage,
+            assignedBy: actorName,
+            assignedAt: now
+          });
+        }
+      });
+    });
+
+    this.data.centralProgrammes = Array.from(progMap.values());
+    this.data.centralProgrammeReviews = reviewItems;
+    this.data.centralProgrammeImportMeta = {
+      sourceDocument: PROGRAMME_BOOK_SOURCE_META.documentName,
+      importedAt: now,
+      importedBy: actorName,
+      matchedStudentsCount,
+      unmatchedStudentsCount,
+      flaggedItemsCount: reviewItems.filter(r => r.status === 'PENDING').length,
+      programmesCreated: this.data.centralProgrammes.length
+    };
+
+    this.data.centralProgrammes.forEach(p => syncCentralProgrammeToFirebase(p).catch(() => {}));
+    this.data.centralProgrammeReviews.forEach(r => syncCentralProgrammeReviewToFirebase(r).catch(() => {}));
+
+    this._recordCentralProgrammeHistory({
+      action: 'PDF_PROGRAMME_BOOK_IMPORTED_AS_DRAFT',
+      programmeId: null,
+      programmeName: PROGRAMME_BOOK_SOURCE_META.documentName,
+      details: `Imported ${this.data.centralProgrammes.length} programmes as DRAFT (${matchedStudentsCount} students matched cleanly, ${unmatchedStudentsCount} queued for Manual Match Review, ${PDF_VERIFICATION_FLAGS.length} verification flags tracked).`,
+      actorInfo
+    });
+
+    this.saveData();
+    this._notify();
+    return {
+      success: true,
+      importMeta: this.data.centralProgrammeImportMeta
+    };
+  }
+
+  resolveCentralProgrammeReview(reviewId, actionPayload = {}, actorInfo = {}) {
+    const actorName = this._assertCentralProgrammeAuthority(actorInfo);
+    const reviews = this.data.centralProgrammeReviews || [];
+    const rev = reviews.find(r => r.id === reviewId);
+    if (!rev) throw new Error('Verification review item not found.');
+
+    const now = new Date().toISOString();
+    const action = String(actionPayload.action || '').toUpperCase();
+
+    // Case A: Confirm Unmatched Student match (links PDF student's allocations to existing DB student without altering student record)
+    if (rev.flagType === 'UNMATCHED_STUDENT' && action === 'CONFIRM_MATCH') {
+      const targetStudentId = actionPayload.studentId;
+      const stu = (this.data.registeredStudents || []).find(s => s.id === targetStudentId);
+      if (!stu) throw new Error('Selected official student record not found.');
+
+      if (!this.data.centralProgrammeNameOverrides) this.data.centralProgrammeNameOverrides = {};
+      this.data.centralProgrammeNameOverrides[rev.sourceKey] = stu.id;
+
+      const addAllocation = (pName, type, cat, serialNo, page) => {
+        const slug = pName.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '');
+        const catSlug = cat.replace(/\s+/g, '').toUpperCase();
+        const isTeamSpecificName =
+          pName === 'Mushaira Aliya' || pName === 'Mushaira Alfiya' || pName === 'Tharees' || pName === 'Thadrees';
+        const teamScope = type === 'GENERAL' ? 'BOTH' : (isTeamSpecificName ? stu.teamId : 'BOTH');
+        const progId = `CP-${type}-${catSlug}-${teamScope.toUpperCase()}-${slug}`;
+        let prog = (this.data.centralProgrammes || []).find(p => p.id === progId);
+        if (!prog) {
+          prog = {
+            id: progId,
+            officialName: pName,
+            programmeType: type,
+            applicableCategory: cat,
+            teamScope,
+            assignedStudents: [],
+            publicationStatus: 'DRAFT',
+            instructions: '',
+            sourceTag: PROGRAMME_BOOK_SOURCE_META.documentName,
+            createdBy: actorName,
+            lastUpdatedBy: actorName,
+            createdAt: now,
+            updatedAt: now,
+            publishedAt: null,
+            publishedBy: null
+          };
+          this.data.centralProgrammes.push(prog);
+        }
+        if (!prog.assignedStudents.some(a => a.studentId === stu.id)) {
+          prog.assignedStudents.push({
+            studentId: stu.id,
+            chestNo: stu.chestNo,
+            studentName: stu.name,
+            teamId: stu.teamId,
+            teamName: stu.teamName,
+            category: normalizeCategoryName(stu.classCategory, { migrateLegacy: true }),
+            serialOrder: Number(serialNo),
+            generalSerialOrder: type === 'GENERAL' ? Number(serialNo) : undefined,
+            sourceKey: rev.sourceKey,
+            sourceBookName: rev.pdfName,
+            sourcePage: page,
+            assignedBy: actorName,
+            assignedAt: now
+          });
+          prog.lastUpdatedBy = actorName;
+          prog.updatedAt = now;
+          syncCentralProgrammeToFirebase(prog).catch(() => {});
+        }
+      };
+
+      (rev.onStage || []).forEach(pName => addAllocation(pName, 'ON_STAGE', rev.category, rev.serialNo, rev.sourcePage));
+      (rev.offStage || []).forEach(pName => addAllocation(pName, 'OFF_STAGE', rev.category, rev.serialNo, rev.sourcePage));
+      (rev.generalProgrammes || []).forEach(pName => addAllocation(pName, 'GENERAL', 'General', rev.generalSerialNo || rev.serialNo, rev.sourcePage));
+
+      rev.status = 'RESOLVED_MATCHED';
+      rev.resolution = `Confirmed match: PDF "${rev.pdfName}" -> Official DB Student "${stu.name}" (${stu.id} / ${stu.chestNo})`;
+      rev.resolvedBy = actorName;
+      rev.resolvedAt = now;
+
+      syncCentralProgrammeReviewToFirebase(rev).catch(() => {});
+      this._recordCentralProgrammeHistory({
+        action: 'MANUAL_STUDENT_MATCH_CONFIRMED',
+        programmeId: null,
+        programmeName: rev.title,
+        details: rev.resolution,
+        actorInfo
+      });
+      this.saveData();
+      this._notify();
+      return { success: true, review: rev };
+    }
+
+    // Case B: Handwritten Margin Item ("Ibarath Reading" for Dynamos Sub Junior 07/08/09)
+    if (rev.flagType === 'HANDWRITTEN_MARGIN_ITEM') {
+      if (action === 'CONFIRM_ADD') {
+        const pdfEntry = PDF_INDIVIDUAL_ALLOCATIONS.find(e =>
+          e.teamId === rev.teamId && e.category === rev.category && e.serialNo === rev.serialNo
+        );
+        const matchRes = pdfEntry ? matchPdfStudentToDatabase(pdfEntry, this.data.registeredStudents || [], this.data.centralProgrammeNameOverrides || {}) : null;
+        if (!matchRes || !matchRes.matched || !matchRes.student) {
+          throw new Error(`Could not resolve student record for ${rev.pdfName}. Please resolve student matching first.`);
+        }
+        const stu = matchRes.student;
+        const slug = 'IBARATH_READING';
+        const progId = `CP-ON_STAGE-SUBJUNIOR-BOTH-${slug}`;
+        let prog = (this.data.centralProgrammes || []).find(p => p.id === progId);
+        if (!prog) {
+          prog = {
+            id: progId,
+            officialName: 'Ibarath Reading',
+            programmeType: 'ON_STAGE',
+            applicableCategory: 'Sub Junior',
+            teamScope: 'BOTH',
+            assignedStudents: [],
+            publicationStatus: 'DRAFT',
+            instructions: '',
+            sourceTag: PROGRAMME_BOOK_SOURCE_META.documentName,
+            createdBy: actorName,
+            lastUpdatedBy: actorName,
+            createdAt: now,
+            updatedAt: now,
+            publishedAt: null,
+            publishedBy: null
+          };
+          this.data.centralProgrammes.push(prog);
+        }
+        if (!prog.assignedStudents.some(a => a.studentId === stu.id)) {
+          prog.assignedStudents.push({
+            studentId: stu.id,
+            chestNo: stu.chestNo,
+            studentName: stu.name,
+            teamId: stu.teamId,
+            teamName: stu.teamName,
+            category: normalizeCategoryName(stu.classCategory, { migrateLegacy: true }),
+            serialOrder: Number(rev.serialNo),
+            sourceKey: pdfEntry.sourceKey,
+            sourceBookName: rev.pdfName,
+            sourcePage: rev.sourcePage,
+            assignedBy: actorName,
+            assignedAt: now,
+            confirmedFromMarginFlag: true
+          });
+          prog.lastUpdatedBy = actorName;
+          prog.updatedAt = now;
+          syncCentralProgrammeToFirebase(prog).catch(() => {});
+        }
+        rev.status = 'CONFIRMED_ADDED';
+        rev.resolution = `Confirmed by ${actorName}: Added "Ibarath Reading" (ON STAGE) to ${stu.name} (${stu.chestNo}).`;
+      } else {
+        rev.status = 'DISMISSED_NOT_ADDED';
+        rev.resolution = `Reviewed & left excluded by ${actorName}: Margin note "Ibarath Reading" NOT added.`;
+      }
+      rev.resolvedBy = actorName;
+      rev.resolvedAt = now;
+      syncCentralProgrammeReviewToFirebase(rev).catch(() => {});
+      this._recordCentralProgrammeHistory({
+        action: 'FLAGGED_ENTRY_RESOLVED',
+        programmeId: null,
+        programmeName: rev.title,
+        details: rev.resolution,
+        actorInfo
+      });
+      this.saveData();
+      this._notify();
+      return { success: true, review: rev };
+    }
+
+    // Case C: Programme Naming Differences (Mushaira Aliya vs Alfiya, Tharees vs Thadrees)
+    if (rev.flagType === 'PROGRAMME_NAMING_DIFFERENCE') {
+      if (action === 'RENAME_UNIFIED' && actionPayload.unifiedName && actionPayload.unifiedName.trim()) {
+        const unifiedName = actionPayload.unifiedName.trim();
+        const namesToMatch = [rev.variantA.name, rev.variantB.name];
+        (this.data.centralProgrammes || []).forEach(p => {
+          if (namesToMatch.includes(p.officialName)) {
+            const prev = JSON.parse(JSON.stringify(p));
+            p.officialName = unifiedName;
+            p.lastUpdatedBy = actorName;
+            p.updatedAt = now;
+            syncCentralProgrammeToFirebase(p).catch(() => {});
+            this._recordCentralProgrammeHistory({
+              action: 'FLAGGED_NAMING_UNIFIED',
+              programmeId: p.id,
+              programmeName: unifiedName,
+              details: `Renamed "${prev.officialName}" (${p.teamScope}) -> "${unifiedName}" per verification confirmation`,
+              actorInfo,
+              previousSnapshot: prev
+            });
+          }
+        });
+        rev.status = 'RESOLVED_UNIFIED';
+        rev.resolution = `Confirmed unified official title "${unifiedName}" by ${actorName}.`;
+      } else {
+        rev.status = 'CONFIRMED_SEPARATE';
+        rev.resolution = `Confirmed keeping "${rev.variantA.name}" and "${rev.variantB.name}" separate as supplied (${actorName}).`;
+      }
+      rev.resolvedBy = actorName;
+      rev.resolvedAt = now;
+      syncCentralProgrammeReviewToFirebase(rev).catch(() => {});
+      this._recordCentralProgrammeHistory({
+        action: 'NAMING_DIFFERENCE_CONFIRMED',
+        programmeId: null,
+        programmeName: rev.title,
+        details: rev.resolution,
+        actorInfo
+      });
+      this.saveData();
+      this._notify();
+      return { success: true, review: rev };
+    }
+
+    rev.status = actionPayload.status || 'RESOLVED';
+    rev.resolution = actionPayload.note || `Confirmed by ${actorName}`;
+    rev.resolvedBy = actorName;
+    rev.resolvedAt = now;
+    syncCentralProgrammeReviewToFirebase(rev).catch(() => {});
+    this.saveData();
+    this._notify();
+    return { success: true, review: rev };
+  }
+
+  /**
+   * Read-only: Get Student-wise Central Programme Allocations (optionally filtered to PUBLISHED only).
+   * Preserves official team/category order and separates ON_STAGE, OFF_STAGE, GENERAL cleanly.
+   */
+  getStudentWiseCentralAllocations({ teamId = 'all', category = 'all', publishedOnly = false } = {}) {
+    const students = this.data.registeredStudents || [];
+    const progs = (this.data.centralProgrammes || []).filter(p => !publishedOnly || p.publicationStatus === 'PUBLISHED');
+    const reviews = this.data.centralProgrammeReviews || [];
+
+    const overrides = this.data.centralProgrammeNameOverrides || {};
+    const pdfOrderLookup = new Map();
+    PDF_INDIVIDUAL_ALLOCATIONS.forEach((p, idx) => {
+      const m = matchPdfStudentToDatabase(p, students, overrides);
+      if (m.matched && m.student) {
+        pdfOrderLookup.set(m.student.id, { order: idx, serialNo: p.serialNo });
+      }
+    });
+
+    let scopedStudents = students.filter(s => {
+      if (teamId && teamId !== 'all' && s.teamId !== teamId) return false;
+      const cat = normalizeCategoryName(s.classCategory, { migrateLegacy: true });
+      if (category && category !== 'all' && cat !== normalizeCategoryName(category, { migrateLegacy: true })) return false;
+      return true;
+    });
+
+    // Sort by Team -> Category (Sub Junior, Junior, Senior) -> Official PDF Serial Order (fallback: Chest No)
+    const catRank = { 'Sub Junior': 1, Junior: 2, Senior: 3 };
+    scopedStudents = [...scopedStudents].sort((a, b) => {
+      if ((a.teamId || '') !== (b.teamId || '')) return (a.teamId || '').localeCompare(b.teamId || '');
+      const ca = normalizeCategoryName(a.classCategory, { migrateLegacy: true });
+      const cb = normalizeCategoryName(b.classCategory, { migrateLegacy: true });
+      if ((catRank[ca] || 9) !== (catRank[cb] || 9)) return (catRank[ca] || 9) - (catRank[cb] || 9);
+      const oa = pdfOrderLookup.get(a.id)?.order;
+      const ob = pdfOrderLookup.get(b.id)?.order;
+      if (oa !== undefined && ob !== undefined) return oa - ob;
+      return (a.chestNo || '').localeCompare(b.chestNo || '');
+    });
+
+    return scopedStudents.map(stu => {
+      const cat = normalizeCategoryName(stu.classCategory, { migrateLegacy: true });
+      const onStage = [];
+      const offStage = [];
+      const general = [];
+
+      progs.forEach(p => {
+        const hit = (p.assignedStudents || []).find(a => a.studentId === stu.id);
+        if (!hit) return;
+        const item = {
+          programmeId: p.id,
+          officialName: p.officialName,
+          programmeType: p.programmeType,
+          applicableCategory: p.applicableCategory,
+          publicationStatus: p.publicationStatus,
+          instructions: p.instructions || '',
+          updatedAt: p.updatedAt,
+          publishedAt: p.publishedAt
+        };
+        if (p.programmeType === 'ON_STAGE') onStage.push(item);
+        else if (p.programmeType === 'OFF_STAGE') offStage.push(item);
+        else if (p.programmeType === 'GENERAL') general.push(item);
+      });
+
+      const pendingFlags = reviews.filter(r =>
+        r.status === 'PENDING' &&
+        r.teamId === stu.teamId &&
+        (r.pdfName && stu.name.toLowerCase().includes(r.pdfName.toLowerCase()))
+      );
+
+      // Touheed (STU-1036) explicit Nil preservation
+      const isExplicitNilOnStage = stu.id === 'STU-1036' && onStage.length === 0;
+
+      return {
+        studentId: stu.id,
+        chestNo: stu.chestNo,
+        name: stu.name,
+        teamId: stu.teamId,
+        teamName: stu.teamName,
+        category: cat,
+        onStage,
+        offStage,
+        general,
+        isExplicitNilOnStage,
+        pendingFlagsCount: pendingFlags.length
+      };
+    });
+  }
+
+  /**
+   * General Programmes Team Roster (Requirement 6):
+   * Returns all 23 team members in exact official PDF serial order (01 to 23),
+   * showing assigned General Programmes or empty array ("No programme marked").
+   */
+  getGeneralProgrammesTeamRoster(teamId, { publishedOnly = false } = {}) {
+    const progs = (this.data.centralProgrammes || []).filter(p =>
+      p.programmeType === 'GENERAL' && (!publishedOnly || p.publicationStatus === 'PUBLISHED')
+    );
+    const students = this.data.registeredStudents || [];
+    const overrides = this.data.centralProgrammeNameOverrides || {};
+
+    const teamPdfRoster = PDF_GENERAL_ALLOCATIONS.filter(g => g.teamId === teamId);
+    const seenStudentIds = new Set();
+
+    const rows = teamPdfRoster.map(gEntry => {
+      const indRec = PDF_INDIVIDUAL_ALLOCATIONS.find(i =>
+        i.teamId === gEntry.teamId &&
+        i.category === gEntry.category &&
+        i.pdfName.toLowerCase() === gEntry.pdfName.toLowerCase()
+      );
+      const m = matchPdfStudentToDatabase(indRec || gEntry, students, overrides);
+      const stu = m.matched ? m.student : null;
+      if (stu) seenStudentIds.add(stu.id);
+
+      const assignedGeneral = stu
+        ? progs
+            .filter(p => (p.assignedStudents || []).some(a => a.studentId === stu.id))
+            .map(p => ({
+              programmeId: p.id,
+              officialName: p.officialName,
+              publicationStatus: p.publicationStatus,
+              instructions: p.instructions || '',
+              updatedAt: p.updatedAt
+            }))
+        : [];
+
+      return {
+        serialNo: gEntry.serialNo,
+        pdfName: gEntry.pdfName,
+        teamId: gEntry.teamId,
+        teamName: gEntry.teamName,
+        category: stu ? normalizeCategoryName(stu.classCategory, { migrateLegacy: true }) : gEntry.category,
+        studentId: stu?.id || null,
+        chestNo: stu?.chestNo || null,
+        officialName: stu?.name || `${gEntry.pdfName} (Pending Match)`,
+        matched: Boolean(stu),
+        assignedGeneralProgrammes: assignedGeneral
+      };
+    });
+
+    // Include any newly added team students beyond the original 23 if ever added manually
+    students
+      .filter(s => s.teamId === teamId && !seenStudentIds.has(s.id))
+      .forEach((extraStu, idx) => {
+        const assignedGeneral = progs
+          .filter(p => (p.assignedStudents || []).some(a => a.studentId === extraStu.id))
+          .map(p => ({
+            programmeId: p.id,
+            officialName: p.officialName,
+            publicationStatus: p.publicationStatus,
+            instructions: p.instructions || '',
+            updatedAt: p.updatedAt
+          }));
+        rows.push({
+          serialNo: String(teamPdfRoster.length + idx + 1).padStart(2, '0'),
+          pdfName: extraStu.name,
+          teamId: extraStu.teamId,
+          teamName: extraStu.teamName,
+          category: normalizeCategoryName(extraStu.classCategory, { migrateLegacy: true }),
+          studentId: extraStu.id,
+          chestNo: extraStu.chestNo,
+          officialName: extraStu.name,
+          matched: true,
+          assignedGeneralProgrammes: assignedGeneral
+        });
+      });
+
+    return rows;
+  }
+
+  /**
+   * Team Leader Portal Read-Only View (Requirement 8):
+   * Strictly scoped to the Team Leader's own teamId, returning ONLY Published allocations.
+   */
+  getPublishedTeamProgrammeAllocations(teamId) {
+    if (!teamId) return { team: null, studentAllocations: [], generalRoster: [], summary: { totalStudents: 0, onStageEntries: 0, offStageEntries: 0, generalEntries: 0 } };
+    const team = (this.data.teams || []).find(t => t.id === teamId) || null;
+    const studentAllocations = this.getStudentWiseCentralAllocations({ teamId, publishedOnly: true });
+    const generalRoster = this.getGeneralProgrammesTeamRoster(teamId, { publishedOnly: true });
+
+    const onStageEntries = studentAllocations.reduce((s, r) => s + r.onStage.length, 0);
+    const offStageEntries = studentAllocations.reduce((s, r) => s + r.offStage.length, 0);
+    const generalEntries = studentAllocations.reduce((s, r) => s + r.general.length, 0);
+
+    return {
+      team,
+      studentAllocations,
+      generalRoster,
+      summary: {
+        totalStudents: studentAllocations.length,
+        onStageEntries,
+        offStageEntries,
+        generalEntries,
+        generalMarkedMembers: generalRoster.filter(r => r.assignedGeneralProgrammes.length > 0).length
+      }
+    };
+  }
+
+  /**
+   * Student Portal Read-Only View (Requirement 9):
+   * Strictly scoped to studentId, returning ONLY Published allocations separated into ON_STAGE, OFF_STAGE, GENERAL.
+   * Never exposes Draft or Pending Confirmation items or other students' records.
+   */
+  getPublishedStudentCentralProgrammes(studentId) {
+    const stu = (this.data.registeredStudents || []).find(s => s.id === studentId || s.chestNo === studentId);
+    if (!stu) return { student: null, onStage: [], offStage: [], general: [], hasAnyPublished: false, lastUpdatedAt: null };
+
+    const rows = this.getStudentWiseCentralAllocations({ teamId: stu.teamId, publishedOnly: true });
+    const mine = rows.find(r => r.studentId === stu.id) || { onStage: [], offStage: [], general: [], isExplicitNilOnStage: false };
+
+    const allTimestamps = [...mine.onStage, ...mine.offStage, ...mine.general]
+      .map(x => x.publishedAt || x.updatedAt)
+      .filter(Boolean)
+      .sort()
+      .reverse();
+
+    return {
+      student: {
+        id: stu.id,
+        chestNo: stu.chestNo,
+        name: stu.name,
+        teamId: stu.teamId,
+        teamName: stu.teamName,
+        category: normalizeCategoryName(stu.classCategory, { migrateLegacy: true })
+      },
+      onStage: mine.onStage,
+      offStage: mine.offStage,
+      general: mine.general,
+      isExplicitNilOnStage: mine.isExplicitNilOnStage,
+      hasAnyPublished: mine.onStage.length + mine.offStage.length + mine.general.length > 0,
+      lastUpdatedAt: allTimestamps[0] || null
+    };
   }
 }
 

@@ -1,141 +1,210 @@
-import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
-  Calendar, Clock, MapPin, Sparkles, UserCheck,
-  Search, Filter, ChevronRight, ShieldCheck
+  ShieldCheck, Calendar, Mic, FileText, Users
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
 
 export default function StudentProgrammes({ studentSession }) {
-  const [programmes, setProgrammes] = useState([]);
-  const [selectedDate, setSelectedDate] = useState('all');
-
+  const [storeTick, setStoreTick] = useState(0);
   const studentId = studentSession?.id;
 
   useEffect(() => {
-    if (!studentId) return;
-    try {
-      const data = festivalStore.getStudentProgrammes(studentId);
-      setProgrammes(data);
-    } catch (e) {
-      console.error(e);
-    }
-  }, [studentId]);
+    const unsub = festivalStore.subscribe(() => setStoreTick(t => t + 1));
+    return () => unsub();
+  }, []);
 
-  const filteredProgrammes = programmes.filter((prg) => {
-    if (selectedDate === 'day1') return prg.date?.includes('21');
-    if (selectedDate === 'day2') return prg.date?.includes('22');
-    return true;
-  });
+  // Strictly scoped to this authenticated student's PUBLISHED allocations only
+  const data = useMemo(() => {
+    if (!studentId) return null;
+    return festivalStore.getPublishedStudentCentralProgrammes(studentId);
+  }, [studentId, storeTick]);
+
+  const studentInfo = data?.student || {
+    id: studentSession?.id || '',
+    chestNo: studentSession?.chestNo || '',
+    name: studentSession?.name || 'Student Candidate',
+    teamName: studentSession?.teamName || '',
+    category: studentSession?.classCategory || ''
+  };
+
+  const onStage = data?.onStage || [];
+  const offStage = data?.offStage || [];
+  const general = data?.general || [];
+  const isExplicitNilOnStage = Boolean(data?.isExplicitNilOnStage);
+  const totalCount = onStage.length + offStage.length + general.length;
 
   return (
-    <div className="space-y-6">
-      {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-6 rounded-3xl border border-stone-200/90 shadow-2xs">
-        <div>
-          <h2 className="text-xl font-serif font-black text-stone-900">
-            My Festival Programmes
-          </h2>
-          <p className="text-xs text-stone-500 mt-0.5">
-            Keynotes, inaugural sessions, and cultural symposiums where you are registered or designated as a delegate.
-          </p>
+    <div className="space-y-5">
+      {/* Compact Student Credential Header */}
+      <div className="bg-white rounded-3xl p-5 border border-stone-200 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="flex flex-wrap items-center gap-2 mb-1">
+              <span className="px-2.5 py-0.5 rounded-full bg-[#A91F35] text-white text-[10px] font-black uppercase tracking-wider">
+                My Programmes
+              </span>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 ${
+                  data?.hasAnyPublished
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-stone-100 text-stone-600'
+                }`}
+              >
+                <ShieldCheck className="w-3 h-3" />
+                <span>{data?.hasAnyPublished ? 'Published Official Allocations' : 'Awaiting Publication'}</span>
+              </span>
+            </div>
+            <h2 className="text-lg sm:text-xl font-serif font-black text-stone-900">
+              {studentInfo.name}
+            </h2>
+            <p className="text-xs text-stone-600 mt-0.5">
+              Reg No: <strong className="font-mono text-[#A91F35]">{studentInfo.id}</strong> • Chest No:{' '}
+              <strong className="font-mono text-[#A91F35]">{studentInfo.chestNo}</strong> • Team:{' '}
+              <strong>{studentInfo.teamName}</strong> • Category: <strong>{studentInfo.category}</strong>
+            </p>
+          </div>
+
+          <div className="text-left sm:text-right text-[11px] text-stone-500">
+            <div className="font-bold text-stone-800">{totalCount} Published Programme(s)</div>
+            <div>
+              {data?.lastUpdatedAt
+                ? `Updated: ${new Date(data.lastUpdatedAt).toLocaleString()}`
+                : 'Synced with Central Programme System'}
+            </div>
+          </div>
         </div>
 
-        {/* Date Filter */}
-        <div className="flex rounded-xl bg-stone-100 p-1 border border-stone-200 text-xs font-bold w-full sm:w-auto">
-          <button
-            onClick={() => setSelectedDate('all')}
-            className={`flex-1 sm:flex-initial px-3.5 py-1.5 rounded-lg transition-all ${
-              selectedDate === 'all' ? 'bg-white text-[#A91F35] shadow-xs' : 'text-stone-600'
-            }`}
-          >
-            All Dates ({programmes.length})
-          </button>
-          <button
-            onClick={() => setSelectedDate('day1')}
-            className={`flex-1 sm:flex-initial px-3.5 py-1.5 rounded-lg transition-all ${
-              selectedDate === 'day1' ? 'bg-white text-[#A91F35] shadow-xs' : 'text-stone-600'
-            }`}
-          >
-            Dec 21 (Day 1)
-          </button>
-          <button
-            onClick={() => setSelectedDate('day2')}
-            className={`flex-1 sm:flex-initial px-3.5 py-1.5 rounded-lg transition-all ${
-              selectedDate === 'day2' ? 'bg-white text-[#A91F35] shadow-xs' : 'text-stone-600'
-            }`}
-          >
-            Dec 22 (Day 2)
-          </button>
+        {/* Summary Strip */}
+        <div className="grid grid-cols-3 gap-2.5 pt-2 border-t border-stone-100 text-center">
+          <div className="p-2.5 rounded-2xl bg-rose-50/70 border border-[#A91F35]/20">
+            <div className="text-[10px] font-bold uppercase text-[#A91F35]">ON STAGE</div>
+            <div className="text-lg font-black text-stone-900">{isExplicitNilOnStage ? 'Nil' : onStage.length}</div>
+          </div>
+          <div className="p-2.5 rounded-2xl bg-[#F7F3E9] border border-stone-200">
+            <div className="text-[10px] font-bold uppercase text-stone-700">OFF STAGE</div>
+            <div className="text-lg font-black text-stone-900">{offStage.length}</div>
+          </div>
+          <div className="p-2.5 rounded-2xl bg-amber-50/80 border border-[#E6A916]/40">
+            <div className="text-[10px] font-bold uppercase text-amber-900">GENERAL</div>
+            <div className="text-lg font-black text-stone-900">{general.length}</div>
+          </div>
         </div>
       </div>
 
-      {/* Programmes List */}
-      {filteredProgrammes.length === 0 ? (
-        <div className="p-12 text-center bg-white rounded-3xl border border-dashed border-stone-200 shadow-2xs">
-          <Calendar className="w-12 h-12 text-stone-300 mx-auto mb-3" />
-          <h3 className="text-base font-serif font-black text-stone-800">No programmes scheduled</h3>
-          <p className="text-xs text-stone-500 mt-1 max-w-sm mx-auto">
-            Check back as the Convener Secretariat finalizes additional stage schedules.
+      {/* Empty Notice if nothing is published yet */}
+      {!data?.hasAnyPublished && !isExplicitNilOnStage && (
+        <div className="bg-white rounded-3xl p-8 border border-dashed border-stone-200 text-center space-y-2">
+          <Calendar className="w-9 h-9 text-stone-300 mx-auto" />
+          <div className="text-sm font-bold text-stone-800">No Published Programmes Yet</div>
+          <p className="text-xs text-stone-500 max-w-md mx-auto">
+            Draft or pending entries remain private until confirmed and published by the Admin or Festival Convener.
           </p>
         </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filteredProgrammes.map((prg) => (
-            <div
-              key={prg.id}
-              className="bg-white rounded-3xl p-5 border border-stone-200/80 shadow-2xs hover:border-[#E6A916]/80 hover:shadow-xs transition-all flex flex-col justify-between space-y-4"
-            >
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="px-2.5 py-0.5 rounded-md bg-[#E6A916]/20 text-[#A91F35] font-bold text-xs uppercase tracking-wider">
-                    {prg.category}
-                  </span>
-                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold flex items-center gap-1">
-                    <ShieldCheck className="w-3 h-3" />
-                    <span>{prg.registrationRole}</span>
-                  </span>
-                </div>
-
-                <div>
-                  <h3 className="font-serif font-black text-stone-900 text-base leading-snug">
-                    {prg.title}
-                  </h3>
-                  {prg.malayalamTitle && (
-                    <div className="text-xs text-[#A91F35] font-semibold mt-0.5">
-                      {prg.malayalamTitle}
-                    </div>
-                  )}
-                  <p className="text-xs text-stone-600 mt-1 line-clamp-2 leading-relaxed">
-                    {prg.desc}
-                  </p>
-                </div>
-
-                <div className="bg-stone-50/80 p-3 rounded-2xl border border-stone-200/60 space-y-1.5 text-xs text-stone-600">
-                  <div className="flex items-center gap-2">
-                    <Calendar className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-                    <span className="font-semibold text-stone-800">{prg.date}</span>
-                    <span>•</span>
-                    <Clock className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-                    <span>{prg.time}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <MapPin className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-                    <span className="truncate">{prg.venue}</span>
-                  </div>
-                </div>
-              </div>
-
-              {prg.coordinatorName && (
-                <div className="pt-2 border-t border-stone-100 flex items-center justify-between text-[11px] text-stone-500">
-                  <span>Coordinator: <strong>{prg.coordinatorName}</strong></span>
-                  <span className="font-mono text-stone-400">{prg.coordinatorPhone || ''}</span>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
       )}
+
+      {/* SECTION 1: ON STAGE */}
+      <div className="bg-white rounded-3xl p-5 border border-stone-200 shadow-2xs space-y-3">
+        <div className="flex items-center justify-between border-b border-stone-100 pb-2.5">
+          <div className="flex items-center gap-2">
+            <Mic className="w-4 h-4 text-[#A91F35]" />
+            <h3 className="text-sm font-serif font-black text-stone-900 uppercase tracking-wide">
+              ON STAGE
+            </h3>
+          </div>
+          <span className="px-2.5 py-0.5 rounded-full bg-[#A91F35] text-white text-[10px] font-black">
+            {isExplicitNilOnStage ? 'Nil' : `${onStage.length} Item(s)`}
+          </span>
+        </div>
+
+        {onStage.length === 0 ? (
+          <p className="text-xs italic text-stone-500 py-1">
+            {isExplicitNilOnStage ? 'Nil (As recorded in official programme allocation)' : 'No published ON STAGE programmes assigned.'}
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {onStage.map(p => (
+              <div key={p.programmeId} className="p-3 rounded-2xl bg-rose-50/50 border border-[#A91F35]/20 flex items-start justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-stone-900">{p.officialName}</div>
+                  <div className="text-[10px] text-stone-600 mt-0.5">{p.applicableCategory} • ON STAGE</div>
+                  {p.instructions && <div className="text-[10px] text-stone-500 mt-1">{p.instructions}</div>}
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-black shrink-0">
+                  PUBLISHED
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* SECTION 2: OFF STAGE */}
+      <div className="bg-white rounded-3xl p-5 border border-stone-200 shadow-2xs space-y-3">
+        <div className="flex items-center justify-between border-b border-stone-100 pb-2.5">
+          <div className="flex items-center gap-2">
+            <FileText className="w-4 h-4 text-[#A91F35]" />
+            <h3 className="text-sm font-serif font-black text-stone-900 uppercase tracking-wide">
+              OFF STAGE
+            </h3>
+          </div>
+          <span className="px-2.5 py-0.5 rounded-full bg-[#F7F3E9] border border-[#A91F35]/30 text-[#A91F35] text-[10px] font-black">
+            {offStage.length} Item(s)
+          </span>
+        </div>
+
+        {offStage.length === 0 ? (
+          <p className="text-xs italic text-stone-500 py-1">No published OFF STAGE programmes assigned.</p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {offStage.map(p => (
+              <div key={p.programmeId} className="p-3 rounded-2xl bg-[#F7F3E9]/70 border border-stone-200 flex items-start justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-stone-900">{p.officialName}</div>
+                  <div className="text-[10px] text-stone-600 mt-0.5">{p.applicableCategory} • OFF STAGE</div>
+                  {p.instructions && <div className="text-[10px] text-stone-500 mt-1">{p.instructions}</div>}
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-black shrink-0">
+                  PUBLISHED
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* SECTION 3: GENERAL PROGRAMMES */}
+      <div className="bg-white rounded-3xl p-5 border border-stone-200 shadow-2xs space-y-3">
+        <div className="flex items-center justify-between border-b border-stone-100 pb-2.5">
+          <div className="flex items-center gap-2">
+            <Users className="w-4 h-4 text-[#A91F35]" />
+            <h3 className="text-sm font-serif font-black text-stone-900 uppercase tracking-wide">
+              GENERAL PROGRAMMES
+            </h3>
+          </div>
+          <span className="px-2.5 py-0.5 rounded-full bg-[#E6A916]/30 text-[#1c1917] text-[10px] font-black">
+            {general.length} Item(s)
+          </span>
+        </div>
+
+        {general.length === 0 ? (
+          <p className="text-xs italic text-stone-500 py-1">No programme marked under General Programmes.</p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {general.map(p => (
+              <div key={p.programmeId} className="p-3 rounded-2xl bg-amber-50/60 border border-[#E6A916]/40 flex items-start justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-stone-900">{p.officialName}</div>
+                  <div className="text-[10px] text-stone-600 mt-0.5">General Programme • {studentInfo.teamName}</div>
+                  {p.instructions && <div className="text-[10px] text-stone-500 mt-1">{p.instructions}</div>}
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-black shrink-0">
+                  PUBLISHED
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

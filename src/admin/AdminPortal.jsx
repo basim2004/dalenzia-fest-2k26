@@ -9,6 +9,7 @@ import StudentsModule from './components/StudentsModule';
 import CompetitionsModule from './components/CompetitionsModule';
 import ScoringCalculatorModule from './components/ScoringCalculatorModule';
 import ProgrammesModule from './components/ProgrammesModule';
+import CentralProgrammeManagement from '../components/CentralProgrammeManagement';
 import GuestsModule from './components/GuestsModule';
 import ScheduleModule from './components/ScheduleModule';
 import GalleryModule from './components/GalleryModule';
@@ -206,7 +207,9 @@ export default function AdminPortal({ onNavigatePublic }) {
         <AnnouncementsModule activeSection={activeModule} />
       ) : activeModule === 'reports' || activeModule.startsWith('reports') ? (
         <ReportsModule activeSection={activeModule} />
-      ) : activeModule === 'programme' || activeModule.startsWith('programme') ? (
+      ) : activeModule === 'programme' ? (
+        <CentralProgrammeManagement userSession={userSession} portalRole={userSession?.role || 'MAIN_ADMIN'} />
+      ) : activeModule.startsWith('programme') ? (
         <CompetitionsModule activeSection={activeModule} />
       ) : activeModule === 'settings' || activeModule.startsWith('settings') ? (
         <SystemSettingsModule activeSection={activeModule} />

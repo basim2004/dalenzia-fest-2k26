@@ -6,6 +6,7 @@ import {
   UserCheck,
   Trophy,
   Calendar,
+  Layers,
   Award,
   Crown,
   CalendarDays,
@@ -43,6 +44,7 @@ export default function TeamLeaderLayout({
     { id: 'dashboard', name: 'Squad Dashboard', icon: LayoutDashboard },
     { id: 'myteam', name: 'My Team Squad', icon: Shield },
     { id: 'students', name: 'Team Allocation', icon: UserCheck, highlight: true },
+    { id: 'team_allocations', name: 'My Team – Programme Allocation', icon: Layers, highlight: true },
     { id: 'competitions', name: 'Competition Registration', icon: Trophy },
     { id: 'programmes', name: 'Programme Registration', icon: Calendar },
     { id: 'results', name: 'Team Results & Awards', icon: Award },
@@ -193,6 +195,8 @@ export default function TeamLeaderLayout({
                   ? 'Squad Profile & Roster Summary'
                   : activeModule === 'students'
                   ? 'Team Student Management'
+                  : activeModule === 'team_allocations'
+                  ? 'My Team – Programme Allocation'
                   : activeModule === 'competitions'
                   ? 'Competition Enrolment & Entries'
                   : activeModule === 'programmes'

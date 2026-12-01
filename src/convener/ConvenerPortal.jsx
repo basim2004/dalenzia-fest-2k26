@@ -6,6 +6,7 @@ import ConvenerStudents from './components/ConvenerStudents';
 import ConvenerAssignments from './components/ConvenerAssignments';
 import ConvenerTeams from './components/ConvenerTeams';
 import ConvenerProgrammes from './components/ConvenerProgrammes';
+import CentralProgrammeManagement from '../components/CentralProgrammeManagement';
 import ConvenerEvents from './components/ConvenerEvents';
 import ConvenerSchedule from './components/ConvenerSchedule';
 import ConvenerGuests from './components/ConvenerGuests';
@@ -125,7 +126,7 @@ export default function ConvenerPortal({ onNavigatePublic }) {
       ) : activeModule === 'teams' ? (
         <ConvenerTeams />
       ) : activeModule === 'programmes' ? (
-        <ConvenerProgrammes />
+        <CentralProgrammeManagement userSession={convenerSession} portalRole="CONVENER" />
       ) : activeModule === 'events' ? (
         <ConvenerEvents />
       ) : activeModule === 'results' ? (

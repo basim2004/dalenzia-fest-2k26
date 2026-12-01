@@ -29,6 +29,9 @@ export const COLLECTIONS = {
   REGISTRATIONS: "registrations",
   STUDENTS: "students",
   PROGRAMMES: "programmes",
+  CENTRAL_PROGRAMMES: "central_programmes",
+  CENTRAL_PROGRAMME_REVIEWS: "central_programme_reviews",
+  CENTRAL_PROGRAMME_HISTORY: "central_programme_history",
   SCHEDULES: "programme_schedules",
   EVALUATIONS: "evaluations",
   PUBLISHED_RESULTS: "published_results",
@@ -511,4 +514,122 @@ export async function syncCharterMigrationBackupToFirebase(backupSnapshot) {
     return { success: false, error: error.message };
   }
 }
+
+// ============================================================================
+// CENTRAL PROGRAMME MANAGEMENT & STUDENT ALLOCATION SYNC (SHARED DB)
+// ============================================================================
+
+export async function syncCentralProgrammeToFirebase(programmeRecord) {
+  try {
+    if (isIsolatedTestEnv() || !db || !programmeRecord?.id) {
+      return { success: false, error: "Skipped or missing programme ID" };
+    }
+    const docRef = doc(db, COLLECTIONS.CENTRAL_PROGRAMMES, String(programmeRecord.id));
+    await setDoc(docRef, {
+      ...programmeRecord,
+      syncedAt: serverTimestamp()
+    }, { merge: true });
+    return { success: true, id: programmeRecord.id };
+  } catch (error) {
+    console.warn("Central programme sync fallback:", error.message);
+    return { success: false, error: error.message };
+  }
+}
+
+export async function deleteCentralProgrammeFromFirebase(programmeId) {
+  try {
+    if (isIsolatedTestEnv() || !db || !programmeId) {
+      return { success: false, error: "Skipped or missing programme ID" };
+    }
+    const { deleteDoc } = await import("firebase/firestore");
+    const docRef = doc(db, COLLECTIONS.CENTRAL_PROGRAMMES, String(programmeId));
+    await deleteDoc(docRef);
+    return { success: true };
+  } catch (error) {
+    console.warn("Central programme delete fallback:", error.message);
+    return { success: false, error: error.message };
+  }
+}
+
+export function subscribeToCentralProgrammes(onUpdate, onError) {
+  if (isIsolatedTestEnv() || !db) return () => {};
+  try {
+    const colRef = collection(db, COLLECTIONS.CENTRAL_PROGRAMMES);
+    return onSnapshot(colRef, (snapshot) => {
+      const list = [];
+      snapshot.forEach((d) => list.push({ id: d.id, ...d.data() }));
+      if (onUpdate) onUpdate(list);
+    }, (err) => {
+      console.warn("Central programmes subscription fallback:", err.message);
+      if (onError) onError(err);
+    });
+  } catch (error) {
+    return () => {};
+  }
+}
+
+export async function syncCentralProgrammeReviewToFirebase(reviewRecord) {
+  try {
+    if (isIsolatedTestEnv() || !db || !reviewRecord?.id) {
+      return { success: false, error: "Skipped or missing review ID" };
+    }
+    const docRef = doc(db, COLLECTIONS.CENTRAL_PROGRAMME_REVIEWS, String(reviewRecord.id));
+    await setDoc(docRef, {
+      ...reviewRecord,
+      syncedAt: serverTimestamp()
+    }, { merge: true });
+    return { success: true };
+  } catch (error) {
+    console.warn("Central review sync fallback:", error.message);
+    return { success: false, error: error.message };
+  }
+}
+
+export function subscribeToCentralProgrammeReviews(onUpdate, onError) {
+  if (isIsolatedTestEnv() || !db) return () => {};
+  try {
+    const colRef = collection(db, COLLECTIONS.CENTRAL_PROGRAMME_REVIEWS);
+    return onSnapshot(colRef, (snapshot) => {
+      const list = [];
+      snapshot.forEach((d) => list.push({ id: d.id, ...d.data() }));
+      if (onUpdate) onUpdate(list);
+    }, (err) => {
+      console.warn("Central programme reviews subscription fallback:", err.message);
+      if (onError) onError(err);
+    });
+  } catch (error) {
+    return () => {};
+  }
+}
+
+export async function syncCentralProgrammeHistoryToFirebase(historyEntry) {
+  try {
+    if (isIsolatedTestEnv() || !db || !historyEntry?.id) {
+      return { success: false };
+    }
+    const docRef = doc(db, COLLECTIONS.CENTRAL_PROGRAMME_HISTORY, String(historyEntry.id));
+    await setDoc(docRef, {
+      ...historyEntry,
+      syncedAt: serverTimestamp()
+    });
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+}
+
+export async function syncCentralProgrammeBackupToFirebase(backupPayload) {
+  try {
+    if (isIsolatedTestEnv() || !db) return { success: false };
+    const docRef = doc(db, COLLECTIONS.CONFIG, "central_programme_pre_import_backup");
+    await setDoc(docRef, {
+      ...backupPayload,
+      backedUpAt: serverTimestamp()
+    }, { merge: true });
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+}
+
 

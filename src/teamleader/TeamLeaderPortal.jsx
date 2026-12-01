@@ -6,6 +6,7 @@ import TeamLeaderMyTeam from './components/TeamLeaderMyTeam';
 import TeamLeaderStudents from './components/TeamLeaderStudents';
 import TeamLeaderCompetitions from './components/TeamLeaderCompetitions';
 import TeamLeaderProgrammes from './components/TeamLeaderProgrammes';
+import TeamLeaderTeamAllocation from './components/TeamLeaderTeamAllocation';
 import TeamLeaderResults from './components/TeamLeaderResults';
 import TeamLeaderLeaderboard from './components/TeamLeaderLeaderboard';
 import TeamLeaderSchedule from './components/TeamLeaderSchedule';
@@ -36,6 +37,7 @@ export default function TeamLeaderPortal({ onNavigatePublic }) {
     if (typeof window !== 'undefined') {
       const hash = window.location.hash.toLowerCase();
       if (hash.includes('students')) return 'students';
+      if (hash.includes('team_allocations') || hash.includes('allocations')) return 'team_allocations';
       if (hash.includes('myteam') || hash.includes('squad')) return 'myteam';
       if (hash.includes('competitions')) return 'competitions';
       if (hash.includes('programmes')) return 'programmes';
@@ -68,6 +70,7 @@ export default function TeamLeaderPortal({ onNavigatePublic }) {
     const handleHashChange = () => {
       const hash = window.location.hash.toLowerCase();
       if (hash.includes('students')) setActiveModule('students');
+      else if (hash.includes('team_allocations') || hash.includes('allocations')) setActiveModule('team_allocations');
       else if (hash.includes('myteam') || hash.includes('squad')) setActiveModule('myteam');
       else if (hash.includes('competitions')) setActiveModule('competitions');
       else if (hash.includes('programmes')) setActiveModule('programmes');
@@ -121,6 +124,8 @@ export default function TeamLeaderPortal({ onNavigatePublic }) {
         <TeamLeaderMyTeam teamId={teamId} onNavigateModule={switchModule} />
       ) : activeModule === 'students' ? (
         <TeamLeaderStudents teamId={teamId} />
+      ) : activeModule === 'team_allocations' ? (
+        <TeamLeaderTeamAllocation teamId={teamId} />
       ) : activeModule === 'competitions' ? (
         <TeamLeaderCompetitions teamId={teamId} />
       ) : activeModule === 'programmes' ? (

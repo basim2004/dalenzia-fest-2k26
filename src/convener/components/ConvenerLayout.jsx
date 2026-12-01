@@ -57,7 +57,7 @@ export default function ConvenerLayout({
     { id: 'students', name: 'Student Registry', icon: UserCheck },
     { id: 'assignments', name: 'Event Assignments', icon: Layers },
     { id: 'teams', name: 'Team Squads', icon: Users },
-    { id: 'programmes', name: 'Programmes', icon: Calendar },
+    { id: 'programmes', name: 'Programme Management', icon: Calendar, highlight: true },
     { id: 'events', name: 'Competitions & Events', icon: Trophy },
     { id: 'results', name: 'Results & Publishing', icon: Award, highlight: true },
     { id: 'schedule', name: 'Master Schedule', icon: CalendarDays },
@@ -292,7 +292,7 @@ export default function ConvenerLayout({
                   : activeModule === 'teams'
                   ? 'Team Squads & Rosters'
                   : activeModule === 'programmes'
-                  ? 'Programme Operations Management'
+                  ? 'Programme Management'
                   : activeModule === 'events'
                   ? 'Competitions & Event Configurations'
                   : activeModule === 'schedule'

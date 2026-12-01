@@ -79,6 +79,26 @@ service cloud.firestore {
       allow create, update, delete: if isMainAdmin() || isConvener() || isAuthenticated();
     }
 
+    // Central Programme Management & Student-Wise Allocations (Single Source of Truth)
+    match /central_programmes/{progId} {
+      // Only published programmes are publicly/portal-readable; Admin & Convener can read drafts too
+      allow read: if isConvener() || isMainAdmin() || resource.data.publicationStatus == 'PUBLISHED';
+      allow create, update, delete: if isMainAdmin() || isConvener();
+    }
+
+    // Source Verification Flags & Unmatched Review Queue (Admin & Convener Only)
+    match /central_programme_reviews/{reviewId} {
+      allow read: if isMainAdmin() || isConvener();
+      allow create, update, delete: if isMainAdmin() || isConvener();
+    }
+
+    // Immutable Programme Allocation Audit & Edit History
+    match /central_programme_history/{histId} {
+      allow read: if isMainAdmin() || isConvener();
+      allow create: if isMainAdmin() || isConvener();
+      allow update, delete: if false;
+    }
+
     // Evaluations & Judge Submissions
     match /evaluations/{evalId} {
       allow read: if isAuthenticated() || true;
