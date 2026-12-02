@@ -10,6 +10,9 @@ export default function StudentProgrammes({ studentSession }) {
 
   useEffect(() => {
     const unsub = festivalStore.subscribe(() => setStoreTick(t => t + 1));
+    if (studentId) {
+      festivalStore.refreshStudentProgrammeAllocationsFromFirebase({ role: 'STUDENT', studentId }).catch(() => {});
+    }
     return () => unsub();
   }, []);
 

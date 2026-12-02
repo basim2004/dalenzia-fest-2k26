@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
 
-export default function ConvenerStudents() {
+export default function ConvenerStudents({ convenerSession = null }) {
   const [students, setStudents] = useState(() => festivalStore.getStudents());
   const [teams, setTeams] = useState(() => festivalStore.getTeams());
   const [searchQuery, setSearchQuery] = useState('');
@@ -133,55 +133,59 @@ export default function ConvenerStudents() {
     setIsPhoneModalOpen(true);
   };
 
-  const handleSavePhone = (e) => {
+  const handleSavePhone = async (e) => {
     e.preventDefault();
     if (!phoneEditStudent) return;
     try {
-      festivalStore.updateStudentPhone(phoneEditStudent.id, phoneInputValue);
-      setToastMessage(`Phone number updated for ${phoneEditStudent.name}`);
+      const actor = convenerSession || { role: 'CONVENER', name: 'Festival Convener' };
+      await festivalStore.updateStudentPhone(phoneEditStudent.id, phoneInputValue, actor);
+      setToastMessage(`Saved to Firebase: Phone updated for ${phoneEditStudent.name}`);
       setTimeout(() => setToastMessage(''), 3000);
       setIsPhoneModalOpen(false);
       reloadData();
     } catch (err) {
-      setPhoneError(err.message || 'Failed to update phone number.');
+      setPhoneError(err.message || 'Failed to save phone update to Firebase.');
     }
   };
 
-  const handleAddSubmit = (e) => {
+  const handleAddSubmit = async (e) => {
     e.preventDefault();
     setFormError('');
     try {
-      festivalStore.addStudent(formData);
+      const actor = convenerSession || { role: 'CONVENER', name: 'Festival Convener' };
+      const res = await festivalStore.addStudent(formData, actor);
       reloadData();
       setIsAddModalOpen(false);
-      showToast(`Student ${formData.name} added to registry successfully!`);
+      showToast(`Saved to Firebase: Student ${res.student?.name || formData.name} added to registry!`);
     } catch (err) {
-      setFormError(err.message || 'Failed to add student.');
+      setFormError(err.message || 'Failed to save student to Firebase.');
     }
   };
 
-  const handleEditSubmit = (e) => {
+  const handleEditSubmit = async (e) => {
     e.preventDefault();
     setFormError('');
     try {
-      festivalStore.updateStudent(selectedStudent.id, formData);
+      const actor = convenerSession || { role: 'CONVENER', name: 'Festival Convener' };
+      await festivalStore.updateStudent(selectedStudent.id, formData, actor);
       reloadData();
       setIsEditModalOpen(false);
-      showToast(`Student ${formData.name} updated successfully!`);
+      showToast(`Saved to Firebase: Student ${formData.name} updated!`);
     } catch (err) {
-      setFormError(err.message || 'Failed to update student.');
+      setFormError(err.message || 'Failed to update student in Firebase.');
     }
   };
 
-  const handleDeleteConfirm = () => {
+  const handleDeleteConfirm = async () => {
     if (!deleteConfirmation) return;
     try {
-      festivalStore.deleteStudent(deleteConfirmation.id, false);
+      const actor = convenerSession || { role: 'CONVENER', name: 'Festival Convener' };
+      await festivalStore.deleteStudent(deleteConfirmation.id, false, actor);
       reloadData();
-      showToast(`Student ${deleteConfirmation.name} deleted.`);
+      showToast(`Permanently deleted ${deleteConfirmation.name} from Firebase.`);
       setDeleteConfirmation(null);
     } catch (err) {
-      alert(err.message);
+      alert(err.message || 'Failed to delete student from Firebase.');
     }
   };
 

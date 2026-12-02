@@ -119,9 +119,9 @@ export default function ConvenerPortal({ onNavigatePublic }) {
       ) : activeModule === 'registration' ? (
         <RegistrationDeskModule userSession={convenerSession} portalRole="convener" />
       ) : activeModule === 'students' ? (
-        <ConvenerStudents />
+        <ConvenerStudents convenerSession={convenerSession} />
       ) : activeModule === 'assignments' ? (
-        <ConvenerAssignments />
+        <ConvenerAssignments convenerSession={convenerSession} />
       ) : activeModule === 'teams' ? (
         <ConvenerTeams />
       ) : activeModule === 'programmes' ? (

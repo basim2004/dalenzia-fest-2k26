@@ -3,6 +3,7 @@ import {
   collection,
   doc,
   setDoc,
+  deleteDoc,
   getDoc,
   getDocs,
   onSnapshot,
@@ -14,6 +15,7 @@ import {
 import { db, auth, analytics } from "./config.js";
 
 const isIsolatedTestEnv = () => Boolean(typeof globalThis !== 'undefined' && globalThis.__DALENZIA_ISOLATED_TEST__);
+const getMockFirestoreAdapter = () => (typeof globalThis !== 'undefined' ? globalThis.__DALENZIA_MOCK_FIRESTORE_ADAPTER__ : null);
 
 /**
  * Collections schema for DALENZIA FEST 2K26:
@@ -49,8 +51,21 @@ export async function syncTeamToFirebase(teamRecord) {
   try {
     if (isIsolatedTestEnv() || !teamRecord || !teamRecord.id) return { success: false, error: "Skipped or missing team ID" };
     const docRef = doc(db, COLLECTIONS.TEAMS, String(teamRecord.id));
+    // Strip private student PII (phone, email, dob) from public team leaderboard summary
+    const safeStudents = Array.isArray(teamRecord.students)
+      ? teamRecord.students.map((s) => ({
+          id: s.id,
+          chestNo: s.chestNo,
+          name: s.name,
+          category: s.category || s.classCategory,
+          isLeader: Boolean(s.isLeader),
+          isAsstLeader: Boolean(s.isAsstLeader),
+          role: s.role || null
+        }))
+      : [];
     await setDoc(docRef, {
       ...teamRecord,
+      students: safeStudents,
       updatedAt: serverTimestamp()
     }, { merge: true });
     return { success: true, id: teamRecord.id };
@@ -120,13 +135,32 @@ export function subscribeToTeams(onUpdate, onError) {
 /**
  * Subscribe to real-time student registry updates from Firebase Firestore
  */
-export function subscribeToStudents(onUpdate, onError) {
+export function subscribeToStudents(onUpdate, onError, scope = {}) {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.subscribeStudents) {
+    return mock.subscribeStudents(onUpdate, onError, scope);
+  }
+  if (isIsolatedTestEnv() || !db) return () => {};
   try {
     const colRef = collection(db, COLLECTIONS.STUDENTS);
-    return onSnapshot(colRef, (snapshot) => {
+    const role = String(scope?.role || '').toUpperCase();
+    // Scope Firestore query so Team Leader / Student rules validate deterministically
+    if (role === 'STUDENT' && scope?.studentId) {
+      const docRef = doc(db, COLLECTIONS.STUDENTS, String(scope.studentId));
+      return onSnapshot(docRef, (snap) => {
+        if (onUpdate) onUpdate(snap.exists() ? [{ ...snap.data(), id: snap.id }] : []);
+      }, (err) => {
+        if (onError) onError(err);
+      });
+    }
+    const targetQuery = role === 'TEAM_LEADER' && scope?.teamId
+      ? query(colRef, where('teamId', '==', String(scope.teamId)))
+      : colRef;
+
+    return onSnapshot(targetQuery, (snapshot) => {
       const records = [];
-      snapshot.forEach((doc) => {
-        records.push({ ...doc.data(), id: doc.id });
+      snapshot.forEach((d) => {
+        records.push({ ...d.data(), id: d.id });
       });
       if (onUpdate) onUpdate(records);
     }, (err) => {
@@ -140,20 +174,36 @@ export function subscribeToStudents(onUpdate, onError) {
 }
 
 /**
- * Fetch all students from Firebase Firestore
+ * Fetch students from Firebase Firestore using rule-compatible scoped queries
  */
-export async function fetchStudentsFromFirebase() {
+export async function fetchStudentsFromFirebase(scope = {}) {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.fetchStudents) {
+    return mock.fetchStudents(scope);
+  }
   try {
+    if (isIsolatedTestEnv() || !db) {
+      return { success: false, error: "Firebase unavailable in current environment.", students: [] };
+    }
     const colRef = collection(db, COLLECTIONS.STUDENTS);
-    const snapshot = await getDocs(colRef);
+    const role = String(scope?.role || '').toUpperCase();
+    if (role === 'STUDENT' && scope?.studentId) {
+      const snap = await getDoc(doc(db, COLLECTIONS.STUDENTS, String(scope.studentId)));
+      return { success: true, students: snap.exists() ? [{ ...snap.data(), id: snap.id }] : [] };
+    }
+    const targetQuery = role === 'TEAM_LEADER' && scope?.teamId
+      ? query(colRef, where('teamId', '==', String(scope.teamId)))
+      : colRef;
+
+    const snapshot = await getDocs(targetQuery);
     const records = [];
-    snapshot.forEach((doc) => {
-      records.push({ ...doc.data(), id: doc.id });
+    snapshot.forEach((d) => {
+      records.push({ ...d.data(), id: d.id });
     });
     return { success: true, students: records };
   } catch (err) {
     console.warn("Failed to fetch students from Firebase Firestore:", err);
-    return { success: false, error: err.message, students: [] };
+    return { success: false, error: err.message, code: err.code, students: [] };
   }
 }
 
@@ -161,8 +211,17 @@ export async function fetchStudentsFromFirebase() {
  * Save / Update a single student record in Firebase Firestore
  */
 export async function syncStudentToFirebase(student) {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.saveStudent) {
+    return mock.saveStudent(student);
+  }
   try {
-    if (!student || !student.id) return { success: false, error: "Missing student ID" };
+    if (isIsolatedTestEnv()) {
+      return { success: false, error: "Firebase writes disabled in isolated offline mode." };
+    }
+    if (!db || !student || !student.id) {
+      return { success: false, error: "Missing student ID or Firebase database instance." };
+    }
     const docRef = doc(db, COLLECTIONS.STUDENTS, String(student.id));
     await setDoc(docRef, {
       ...student,
@@ -171,7 +230,31 @@ export async function syncStudentToFirebase(student) {
     return { success: true, id: student.id };
   } catch (err) {
     console.warn("Failed to sync student to Firebase:", err);
-    return { success: false, error: err.message };
+    return { success: false, error: err.message, code: err.code };
+  }
+}
+
+/**
+ * Permanently delete a single student record from Firebase Firestore
+ */
+export async function deleteStudentFromFirebase(studentId) {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.deleteStudent) {
+    return mock.deleteStudent(studentId);
+  }
+  try {
+    if (isIsolatedTestEnv()) {
+      return { success: false, error: "Firebase deletes disabled in isolated offline mode." };
+    }
+    if (!db || !studentId) {
+      return { success: false, error: "Missing student ID or Firebase database instance." };
+    }
+    const docRef = doc(db, COLLECTIONS.STUDENTS, String(studentId));
+    await deleteDoc(docRef);
+    return { success: true, id: String(studentId) };
+  } catch (err) {
+    console.warn("Failed to delete student from Firebase:", err);
+    return { success: false, error: err.message, code: err.code };
   }
 }
 
@@ -634,44 +717,177 @@ export async function syncCentralProgrammeBackupToFirebase(backupPayload) {
 }
 
 // ============================================================================
-// STUDENT-WISE PROGRAMME ALLOCATIONS (LINKED TO EXISTING 77 PROGRAMMES)
+// STUDENT-WISE PROGRAMME ALLOCATIONS (SINGLE SOURCE OF TRUTH)
 // ============================================================================
 
-export async function syncStudentProgrammeAllocationToFirebase(allocRecord) {
+export function buildAllocationDocId(studentId, programmeId) {
+  return `ALLOC-${String(studentId || '').trim()}-${String(programmeId || '').trim()}`;
+}
+
+export async function fetchStudentProgrammeAllocationsFromFirebase(scope = {}) {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.fetchAllocations) {
+    return mock.fetchAllocations(scope);
+  }
   try {
-    if (isIsolatedTestEnv() || !db || !allocRecord?.id) {
-      return { success: false, error: "Skipped or missing allocation ID" };
+    if (isIsolatedTestEnv() || !db) {
+      return { success: false, records: [], error: "Firebase unavailable in current environment." };
+    }
+    const colRef = collection(db, COLLECTIONS.STUDENT_PROGRAMME_ALLOCATIONS);
+    const role = String(scope?.role || '').toUpperCase();
+    let targetQuery = colRef;
+    if (role === 'TEAM_LEADER' && scope?.teamId) {
+      targetQuery = query(colRef, where('teamId', '==', String(scope.teamId)));
+    } else if (role === 'STUDENT' && scope?.studentId) {
+      targetQuery = query(colRef, where('studentId', '==', String(scope.studentId)));
+    } else if (role === 'JUDGE' && scope?.programmeId) {
+      targetQuery = query(colRef, where('programmeId', '==', String(scope.programmeId)));
+    }
+    const snapshot = await getDocs(targetQuery);
+    const records = [];
+    snapshot.forEach((d) => records.push({ id: d.id, ...d.data() }));
+    return { success: true, records };
+  } catch (error) {
+    return { success: false, records: [], error: error.message || "Failed to load allocations from Firebase.", code: error.code };
+  }
+}
+
+export async function syncStudentProgrammeAllocationToFirebase(allocRecord) {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.saveAllocation) {
+    return mock.saveAllocation(allocRecord);
+  }
+  try {
+    if (isIsolatedTestEnv()) {
+      return { success: false, error: "Firebase writes disabled in isolated offline mode." };
+    }
+    if (!db || !allocRecord?.id) {
+      return { success: false, error: "Missing allocation ID or Firebase database instance." };
     }
     const docRef = doc(db, COLLECTIONS.STUDENT_PROGRAMME_ALLOCATIONS, String(allocRecord.id));
     await setDoc(docRef, {
       ...allocRecord,
       syncedAt: serverTimestamp()
-    }, { merge: true });
+    });
     return { success: true, id: allocRecord.id };
   } catch (error) {
-    return { success: false, error: error.message };
+    return { success: false, error: error.message || "Failed to save allocation to Firebase.", code: error.code };
   }
 }
 
 export async function deleteStudentProgrammeAllocationFromFirebase(allocId) {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.deleteAllocation) {
+    return mock.deleteAllocation(allocId);
+  }
   try {
-    if (isIsolatedTestEnv() || !db || !allocId) {
-      return { success: false };
+    if (isIsolatedTestEnv()) {
+      return { success: false, error: "Firebase deletes disabled in isolated offline mode." };
     }
-    const { deleteDoc } = await import("firebase/firestore");
+    if (!db || !allocId) {
+      return { success: false, error: "Missing allocation ID or Firebase database instance." };
+    }
     const docRef = doc(db, COLLECTIONS.STUDENT_PROGRAMME_ALLOCATIONS, String(allocId));
     await deleteDoc(docRef);
-    return { success: true };
+    return { success: true, id: allocId };
   } catch (error) {
-    return { success: false, error: error.message };
+    return { success: false, error: error.message || "Failed to delete allocation from Firebase.", code: error.code };
   }
 }
 
-export function subscribeToStudentProgrammeAllocations(onUpdate, onError) {
+/**
+ * Targeted permanent cleanup of ONLY legacy student-programme allocation records in Firebase.
+ * Preserves all 46 students, 77 programme definitions, 2 teams, accounts, schedules, and results.
+ */
+export async function purgeLegacyStudentProgrammeAllocationsInFirebase({ clearAllocationsCollection = true } = {}) {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.purgeLegacy) {
+    return mock.purgeLegacy({ clearAllocationsCollection });
+  }
+  if (isIsolatedTestEnv() || !db) {
+    return { success: false, error: "Firebase unavailable in current environment." };
+  }
+  try {
+    let deletedAllocDocs = 0;
+    let deletedCentralDocs = 0;
+    let deletedReviewDocs = 0;
+    let cleanedProgrammes = 0;
+
+    if (clearAllocationsCollection) {
+      const allocSnap = await getDocs(collection(db, COLLECTIONS.STUDENT_PROGRAMME_ALLOCATIONS));
+      for (const d of allocSnap.docs) {
+        await deleteDoc(doc(db, COLLECTIONS.STUDENT_PROGRAMME_ALLOCATIONS, d.id));
+        deletedAllocDocs++;
+      }
+    }
+
+    const centralSnap = await getDocs(collection(db, COLLECTIONS.CENTRAL_PROGRAMMES));
+    for (const d of centralSnap.docs) {
+      await deleteDoc(doc(db, COLLECTIONS.CENTRAL_PROGRAMMES, d.id));
+      deletedCentralDocs++;
+    }
+
+    const reviewSnap = await getDocs(collection(db, COLLECTIONS.CENTRAL_PROGRAMME_REVIEWS));
+    for (const d of reviewSnap.docs) {
+      await deleteDoc(doc(db, COLLECTIONS.CENTRAL_PROGRAMME_REVIEWS, d.id));
+      deletedReviewDocs++;
+    }
+
+    const progSnap = await getDocs(collection(db, COLLECTIONS.PROGRAMMES));
+    for (const d of progSnap.docs) {
+      const data = d.data();
+      if ((Array.isArray(data.participants) && data.participants.length > 0) || (Array.isArray(data.generalEntries) && data.generalEntries.length > 0)) {
+        await setDoc(doc(db, COLLECTIONS.PROGRAMMES, d.id), {
+          participants: [],
+          generalEntries: [],
+          totalParticipants: 0,
+          registeredCount: 0,
+          allocationsClearedAt: serverTimestamp()
+        }, { merge: true });
+        cleanedProgrammes++;
+      }
+    }
+
+    await setDoc(doc(db, COLLECTIONS.CONFIG, "allocation_reset_status"), {
+      resetCompleted: true,
+      resetVersion: "CLEAN_MANUAL_V1",
+      resetAt: serverTimestamp(),
+      deletedAllocDocs,
+      deletedCentralDocs,
+      deletedReviewDocs,
+      cleanedProgrammes
+    }, { merge: true });
+
+    return {
+      success: true,
+      deletedAllocDocs,
+      deletedCentralDocs,
+      deletedReviewDocs,
+      cleanedProgrammes
+    };
+  } catch (error) {
+    return { success: false, error: error.message || "Failed to purge legacy allocations in Firebase.", code: error.code };
+  }
+}
+
+export function subscribeToStudentProgrammeAllocations(onUpdate, onError, scope = {}) {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.subscribeAllocations) {
+    return mock.subscribeAllocations(onUpdate, onError, scope);
+  }
   if (isIsolatedTestEnv() || !db) return () => {};
   try {
     const colRef = collection(db, COLLECTIONS.STUDENT_PROGRAMME_ALLOCATIONS);
-    return onSnapshot(colRef, (snapshot) => {
+    const role = String(scope?.role || '').toUpperCase();
+    let targetQuery = colRef;
+    if (role === 'TEAM_LEADER' && scope?.teamId) {
+      targetQuery = query(colRef, where('teamId', '==', String(scope.teamId)));
+    } else if (role === 'STUDENT' && scope?.studentId) {
+      targetQuery = query(colRef, where('studentId', '==', String(scope.studentId)));
+    } else if (role === 'JUDGE' && scope?.programmeId) {
+      targetQuery = query(colRef, where('programmeId', '==', String(scope.programmeId)));
+    }
+    return onSnapshot(targetQuery, (snapshot) => {
       const list = [];
       snapshot.forEach((d) => list.push({ id: d.id, ...d.data() }));
       if (onUpdate) onUpdate(list);

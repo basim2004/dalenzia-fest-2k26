@@ -122,9 +122,9 @@ export default function TeamLeaderPortal({ onNavigatePublic }) {
       ) : activeModule === 'students' ? (
         <TeamLeaderStudents teamId={teamId} />
       ) : activeModule === 'competitions' ? (
-        <TeamLeaderCompetitions teamId={teamId} />
+        <TeamLeaderCompetitions teamId={teamId} leaderSession={leaderSession} />
       ) : activeModule === 'programmes' ? (
-        <TeamLeaderProgrammes teamId={teamId} />
+        <TeamLeaderProgrammes teamId={teamId} leaderSession={leaderSession} />
       ) : activeModule === 'results' ? (
         <TeamLeaderResults teamId={teamId} />
       ) : activeModule === 'leaderboard' ? (

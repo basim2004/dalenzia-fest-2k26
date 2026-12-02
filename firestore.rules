@@ -2,134 +2,247 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helper functions
+    // =========================================================================
+    // TRUSTED SERVER-VERIFIED AUTHENTICATION & ROLE HELPERS
+    // Roles are read strictly from Firebase Auth Custom Claims (request.auth.token)
+    // or server/Admin-only staff_roles docs — NEVER from client request payload fields.
+    // =========================================================================
+
     function isAuthenticated() {
       return request.auth != null;
     }
 
+    function staffDocExists() {
+      return isAuthenticated() && exists(/databases/$(database)/documents/staff_roles/$(request.auth.uid));
+    }
+
+    function staffDoc() {
+      return get(/databases/$(database)/documents/staff_roles/$(request.auth.uid)).data;
+    }
+
+    function callerRole() {
+      return isAuthenticated() && ('role' in request.auth.token) && request.auth.token.role is string
+        ? request.auth.token.role
+        : (staffDocExists() ? staffDoc().get('role', '') : '');
+    }
+
+    function callerTeamId() {
+      return isAuthenticated() && ('teamId' in request.auth.token) && request.auth.token.teamId is string
+        ? request.auth.token.teamId
+        : (staffDocExists() ? staffDoc().get('teamId', '') : '');
+    }
+
+    function callerStudentId() {
+      return isAuthenticated() && ('studentId' in request.auth.token) && request.auth.token.studentId is string
+        ? request.auth.token.studentId
+        : (staffDocExists() ? staffDoc().get('studentId', '') : '');
+    }
+
+    function callerJudgeId() {
+      return isAuthenticated() && ('judgeId' in request.auth.token) && request.auth.token.judgeId is string
+        ? request.auth.token.judgeId
+        : (staffDocExists() ? staffDoc().get('judgeId', '') : '');
+    }
+
     function isMainAdmin() {
-      return isAuthenticated() && (
-        request.auth.token.role == 'admin' ||
-        request.auth.token.email == 'admin@dalenziafest.in'
-      );
+      return isAuthenticated() && callerRole() in ['admin', 'main_admin', 'super_admin', 'developer'];
     }
 
     function isConvener() {
-      return isAuthenticated() && (
-        isMainAdmin() ||
-        request.auth.token.role == 'convener' ||
-        request.auth.token.email == 'convener@dalenziafest.in'
+      return isMainAdmin() || (isAuthenticated() && callerRole() == 'convener');
+    }
+
+    function isTeamLeaderForTeam(teamId) {
+      return isAuthenticated() && callerRole() == 'team_leader' && teamId is string && teamId != '' && callerTeamId() == teamId;
+    }
+
+    function isJudge() {
+      return isAuthenticated() && callerRole() == 'judge';
+    }
+
+    function isJudgeAssignedToProgramme(programmeId) {
+      return isJudge() && (
+        (('assignedCompetitionIds' in request.auth.token) && request.auth.token.assignedCompetitionIds is list && programmeId in request.auth.token.assignedCompetitionIds) ||
+        (
+          programmeId is string &&
+          exists(/databases/$(database)/documents/programmes/$(programmeId)) &&
+          ('assignedJudgeIds' in get(/databases/$(database)/documents/programmes/$(programmeId)).data) &&
+          get(/databases/$(database)/documents/programmes/$(programmeId)).data.assignedJudgeIds is list &&
+          callerJudgeId() in get(/databases/$(database)/documents/programmes/$(programmeId)).data.assignedJudgeIds
+        )
       );
     }
 
-    function isTeamLeader(teamId) {
-      return isAuthenticated() && (
-        isConvener() ||
-        (request.auth.token.role == 'team_leader' && request.auth.token.teamId == teamId)
+    function isStageController() {
+      return isAuthenticated() && callerRole() == 'stage_controller';
+    }
+
+    function isStudentSelf(studentId) {
+      return isAuthenticated() && callerRole() == 'student' && studentId is string && studentId != '' && callerStudentId() == studentId;
+    }
+
+    function isVolunteerWithPermission(perm) {
+      return isAuthenticated() && callerRole() == 'volunteer' && (
+        (('permissions' in request.auth.token) && request.auth.token.permissions is list && perm in request.auth.token.permissions) ||
+        (
+          staffDocExists() &&
+          ('permissions' in staffDoc()) &&
+          staffDoc().permissions is list &&
+          perm in staffDoc().permissions
+        )
       );
     }
 
-    // Teams Collection
+    // =========================================================================
+    // SERVER / ADMIN-ONLY ROLE DIRECTORY (ZERO CLIENT SELF-ESCALATION)
+    // =========================================================================
+    match /staff_roles/{uid} {
+      allow read: if isMainAdmin() || (isAuthenticated() && request.auth.uid == uid);
+      allow create, update, delete: if isMainAdmin();
+    }
+
+    // =========================================================================
+    // PRIVATE STUDENT MASTER REGISTRY (NEVER PUBLICLY READABLE)
+    // =========================================================================
+    match /students/{studentId} {
+      allow read: if isConvener()
+        || isTeamLeaderForTeam(resource.data.get('teamId', ''))
+        || isStageController()
+        || isStudentSelf(studentId)
+        || isVolunteerWithPermission('student_checkin');
+      allow create, update, delete: if isConvener();
+    }
+
+    // =========================================================================
+    // STUDENT TEAM ASSIGNMENTS (SCOPED TO ADMIN, CONVENER, OWN TEAM LEADER)
+    // =========================================================================
+    match /team_allocations/{allocationId} {
+      allow read: if isConvener() || isTeamLeaderForTeam(resource.data.get('teamId', ''));
+      allow create, update: if isConvener() || (
+        ('teamId' in request.resource.data) &&
+        isTeamLeaderForTeam(request.resource.data.teamId)
+      );
+      allow delete: if isConvener() || isTeamLeaderForTeam(resource.data.get('teamId', ''));
+    }
+
+    // =========================================================================
+    // SINGLE-SOURCE STUDENT <-> PROGRAMME ALLOCATIONS (NEVER PUBLICLY EXPOSED)
+    // =========================================================================
+    match /student_programme_allocations/{allocId} {
+      allow read: if isConvener()
+        || isTeamLeaderForTeam(resource.data.get('teamId', ''))
+        || isStudentSelf(resource.data.get('studentId', ''))
+        || isStageController()
+        || isJudgeAssignedToProgramme(resource.data.get('programmeId', ''));
+
+      allow create: if isConvener() || (
+        ('studentId' in request.resource.data) && request.resource.data.studentId is string &&
+        ('programmeId' in request.resource.data) && request.resource.data.programmeId is string &&
+        ('teamId' in request.resource.data) && request.resource.data.teamId is string &&
+        isTeamLeaderForTeam(request.resource.data.teamId)
+      );
+
+      allow update: if isConvener() || (
+        ('teamId' in resource.data) && resource.data.teamId is string &&
+        ('teamId' in request.resource.data) && request.resource.data.teamId == resource.data.teamId &&
+        isTeamLeaderForTeam(resource.data.teamId)
+      );
+
+      allow delete: if isConvener() || (
+        ('teamId' in resource.data) && resource.data.teamId is string &&
+        isTeamLeaderForTeam(resource.data.teamId)
+      );
+    }
+
+    // =========================================================================
+    // TEAM SCORECARDS (PUBLIC AGGREGATE SCOREBOARD WITHOUT STUDENT PII)
+    // =========================================================================
     match /teams/{teamId} {
-      // Anyone can read team names and scores for public leaderboard
       allow read: if true;
-      // Convener and Main Admin can create/update teams
       allow create, delete: if isMainAdmin();
       allow update: if isConvener() || (
-        isTeamLeader(teamId) &&
-        // Leaders can only update internal squad membership, not rank/points
-        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['rank', 'points', 'code'])
+        isTeamLeaderForTeam(teamId) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['rank', 'points', 'code', 'id'])
       );
     }
 
-    // Student Team Assignments
-    match /team_allocations/{allocationId} {
+    // =========================================================================
+    // PROGRAMME DEFINITIONS & PUBLIC SCHEDULE
+    // =========================================================================
+    match /programmes/{progId} {
       allow read: if true;
-      // Only authorized Team Leader (for their own team) or Convener/Admin can write
+      allow create, update, delete: if isConvener();
+    }
+
+    match /programme_schedules/{scheduleId} {
+      allow read: if true;
+      allow create, update, delete: if isConvener();
+    }
+
+    // =========================================================================
+    // ADJUDICATOR EVALUATIONS (ASSIGNED JUDGES, CONVENER & ADMIN ONLY)
+    // =========================================================================
+    match /evaluations/{evalId} {
+      allow read: if isConvener() || (
+        isJudge() &&
+        resource.data.get('judgeId', '') == callerJudgeId() &&
+        isJudgeAssignedToProgramme(resource.data.get('competitionId', ''))
+      );
       allow create, update: if isConvener() || (
-        request.resource.data.teamId != null &&
-        isTeamLeader(request.resource.data.teamId)
+        isJudge() &&
+        request.resource.data.get('judgeId', '') == callerJudgeId() &&
+        isJudgeAssignedToProgramme(request.resource.data.get('competitionId', ''))
       );
       allow delete: if isConvener();
     }
 
-    // Student Registry
-    match /students/{studentId} {
+    // =========================================================================
+    // OFFICIAL PUBLISHED RESULTS (PUBLIC NON-PRIVATE DISPLAY)
+    // =========================================================================
+    match /published_results/{resId} {
       allow read: if true;
-      allow create, delete: if isMainAdmin() || isConvener();
-      // Team Leaders can only update teamId if student is currently unassigned
-      allow update: if isConvener() || (
-        isAuthenticated() &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['teamId', 'teamName', 'updatedAt']) &&
-        (resource.data.teamId == null || resource.data.teamId == 'Unassigned') &&
-        isTeamLeader(request.resource.data.teamId)
-      );
+      allow create, update: if isConvener();
+      allow delete: if isMainAdmin();
     }
 
-    // Team Allocation Audit Logs
+    // =========================================================================
+    // REGISTRATION DESK ADMISSIONS (ADMIN, CONVENER & AUTHORIZED VOLUNTEERS)
+    // =========================================================================
+    match /registrations/{regId} {
+      allow read, create, update: if isConvener() || isVolunteerWithPermission('registration_desk');
+      allow delete: if isConvener();
+    }
+
+    // =========================================================================
+    // PORTAL ACCOUNTS, AUDIT LOGS & SYSTEM CONFIGURATION
+    // =========================================================================
+    match /portal_accounts/{accountId} {
+      allow read, write: if isMainAdmin();
+    }
+
     match /audit_logs/{logId} {
-      allow read: if isConvener() || isMainAdmin();
-      allow create: if isAuthenticated();
-      allow update, delete: if false; // Immutable audit trail
-    }
-
-    // Programme Definitions & Active Competitions
-    match /programmes/{progId} {
-      allow read: if true;
-      allow create, update, delete: if isMainAdmin() || isConvener() || isAuthenticated();
-    }
-
-    // Central Student-Wise Programme Allocations (Links Existing Students <-> Existing 77 Programmes)
-    match /student_programme_allocations/{allocId} {
-      allow read: if isConvener() || isMainAdmin() || resource.data.status == 'PUBLISHED';
-      allow create, update, delete: if isMainAdmin() || isConvener();
-    }
-
-    // Central Programme Management & Student-Wise Allocations (Single Source of Truth)
-    match /central_programmes/{progId} {
-      // Only published programmes are publicly/portal-readable; Admin & Convener can read drafts too
-      allow read: if isConvener() || isMainAdmin() || resource.data.publicationStatus == 'PUBLISHED';
-      allow create, update, delete: if isMainAdmin() || isConvener();
-    }
-
-    // Source Verification Flags & Unmatched Review Queue (Admin & Convener Only)
-    match /central_programme_reviews/{reviewId} {
-      allow read: if isMainAdmin() || isConvener();
-      allow create, update, delete: if isMainAdmin() || isConvener();
-    }
-
-    // Immutable Programme Allocation Audit & Edit History
-    match /central_programme_history/{histId} {
-      allow read: if isMainAdmin() || isConvener();
-      allow create: if isMainAdmin() || isConvener();
+      allow read: if isConvener();
+      allow create: if isConvener() || isAuthenticated() && callerRole() != '';
       allow update, delete: if false;
     }
 
-    // Evaluations & Judge Submissions
-    match /evaluations/{evalId} {
-      allow read: if isAuthenticated() || true;
-      allow create, update: if isAuthenticated();
-      allow delete: if isMainAdmin() || isConvener();
+    match /central_programme_history/{histId} {
+      allow read: if isConvener();
+      allow create: if isConvener();
+      allow update, delete: if false;
     }
 
-    // Official Published Results
-    match /published_results/{resId} {
-      allow read: if true;
-      allow create, update: if isMainAdmin() || isConvener();
-      allow delete: if isMainAdmin();
-    }
-
-    // System Configuration (Scoring Engine & Charter Migration Backup)
     match /system_config/{cfgId} {
-      allow read: if true;
-      allow create, update: if isMainAdmin() || isConvener();
+      allow read: if cfgId in ['connectivity_status', 'scoring_engine', 'allocation_reset_status'] || isConvener();
+      allow create, update: if isConvener();
       allow delete: if isMainAdmin();
     }
 
-    // Public / Default collections
+    // =========================================================================
+    // STRICT DEFAULT DENY FOR ALL OTHER COLLECTIONS / DOCUMENTS
+    // =========================================================================
     match /{document=**} {
-      allow read: if true;
-      allow write: if isMainAdmin();
+      allow read, write: if false;
     }
   }
 }

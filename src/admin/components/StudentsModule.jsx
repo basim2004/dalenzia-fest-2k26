@@ -135,19 +135,19 @@ export default function StudentsModule({ activeSection }) {
     setIsPhoneModalOpen(true);
   };
 
-  const handleSavePhone = (e) => {
+  const handleSavePhone = async (e) => {
     e.preventDefault();
     if (!phoneEditStudent) return;
     try {
-      festivalStore.updateStudentPhone(phoneEditStudent.id, phoneInputValue);
-      showToast(`Phone number updated for ${phoneEditStudent.name}`);
+      await festivalStore.updateStudentPhone(phoneEditStudent.id, phoneInputValue, { role: 'MAIN_ADMIN', name: 'Main Admin' });
+      showToast(`Saved to Firebase: Phone updated for ${phoneEditStudent.name}`);
       setIsPhoneModalOpen(false);
       refreshData();
       if (activeStudentProfile && (activeStudentProfile.id === phoneEditStudent.id || activeStudentProfile.chestNo === phoneEditStudent.chestNo)) {
         setActiveStudentProfile(festivalStore.getStudentById(phoneEditStudent.id));
       }
     } catch (err) {
-      setPhoneError(err.message || 'Failed to update phone number.');
+      setPhoneError(err.message || 'Failed to save phone number to Firebase.');
     }
   };
 
@@ -179,18 +179,18 @@ export default function StudentsModule({ activeSection }) {
   };
 
   // Submit Add Student
-  const handleAddSubmit = (e) => {
+  const handleAddSubmit = async (e) => {
     e.preventDefault();
     setFormError('');
     try {
-      const res = festivalStore.addStudent(formData);
+      const res = await festivalStore.addStudent(formData, { role: 'MAIN_ADMIN', name: 'Main Admin' });
       if (res.success) {
-        showToast(`Student ${res.student.name} (${res.student.chestNo}) enrolled successfully!`);
+        showToast(`Saved to Firebase: Student ${res.student.name} (${res.student.chestNo}) enrolled!`);
         setIsAddModalOpen(false);
         refreshData();
       }
     } catch (err) {
-      setFormError(err.message || 'Failed to enroll student.');
+      setFormError(err.message || 'Failed to save student to Firebase.');
     }
   };
 
@@ -214,18 +214,18 @@ export default function StudentsModule({ activeSection }) {
   };
 
   // Submit Edit Student
-  const handleEditSubmit = (e) => {
+  const handleEditSubmit = async (e) => {
     e.preventDefault();
     setFormError('');
     try {
-      const res = festivalStore.updateStudent(activeStudent.id, formData);
+      const res = await festivalStore.updateStudent(activeStudent.id, formData, { role: 'MAIN_ADMIN', name: 'Main Admin' });
       if (res.success) {
-        showToast(`Student record for ${res.student.name} updated successfully!`);
+        showToast(`Saved to Firebase: Student record for ${res.student.name} updated!`);
         setIsEditModalOpen(false);
         refreshData();
       }
     } catch (err) {
-      setFormError(err.message || 'Failed to update student.');
+      setFormError(err.message || 'Failed to save student update to Firebase.');
     }
   };
 
@@ -252,18 +252,18 @@ export default function StudentsModule({ activeSection }) {
   };
 
   // Confirm Delete
-  const handleDeleteConfirm = () => {
+  const handleDeleteConfirm = async () => {
     setFormError('');
     try {
-      const res = festivalStore.deleteStudent(activeStudent.id, forceDelete);
+      const res = await festivalStore.deleteStudent(activeStudent.id, forceDelete, { role: 'MAIN_ADMIN', name: 'Main Admin' });
       if (res.success) {
-        showToast(`Student record ${activeStudent.name} removed successfully.`);
+        showToast(`Permanently deleted ${activeStudent.name} from Firebase.`);
         setIsDeleteModalOpen(false);
         setSelectedStudentIds(prev => prev.filter(id => id !== activeStudent.id));
         refreshData();
       }
     } catch (err) {
-      setFormError(err.message || 'Failed to remove student record.');
+      setFormError(err.message || 'Failed to delete student from Firebase.');
     }
   };
 

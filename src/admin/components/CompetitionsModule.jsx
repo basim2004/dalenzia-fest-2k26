@@ -322,7 +322,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
   };
 
   // Submit Enroll Participant
-  const handleEnrollSubmit = (e) => {
+  const handleEnrollSubmit = async (e) => {
     e.preventDefault();
     if (!enrollStudentId) {
       setFormError('Please select a student candidate.');
@@ -330,9 +330,11 @@ export default function CompetitionsModule({ activeSection, userSession }) {
     }
     setFormError('');
     try {
-      const res = festivalStore.registerParticipantForCompetition(activeComp.id, enrollStudentId);
+      const actor = userSession || { role: 'MAIN_ADMIN', name: 'Main Admin' };
+      const res = await festivalStore.registerParticipantForCompetition(activeComp.id, enrollStudentId, {}, actor);
       if (res.success) {
-        showToast(`Enrolled ${res.participant.name} (${res.participant.chestNo}) into ${activeComp.title || activeComp.competitionTitle}!`);
+        const pt = res.allocation || res.participant;
+        showToast(`Saved to Firebase: Enrolled ${pt?.studentName || pt?.name} (${pt?.chestNo}) into ${activeComp.title || activeComp.competitionTitle}!`);
         setIsEnrollModalOpen(false);
         refreshData();
         if (isDetailsModalOpen && activeCompDetails) {
@@ -340,22 +342,23 @@ export default function CompetitionsModule({ activeSection, userSession }) {
         }
       }
     } catch (err) {
-      setFormError(err.message || 'Failed to enroll participant.');
+      setFormError(err.message || 'Failed to save participant to Firebase.');
     }
   };
 
   // Handle Remove Participant
-  const handleRemoveParticipant = (comp, studentId) => {
-    if (!window.confirm('Remove candidate from this competition?')) return;
+  const handleRemoveParticipant = async (comp, studentId) => {
+    if (!window.confirm('Permanently remove candidate from this competition?')) return;
     try {
-      festivalStore.removeParticipantFromCompetition(comp.id, studentId);
-      showToast('Participant removed from competition.');
+      const actor = userSession || { role: 'MAIN_ADMIN', name: 'Main Admin' };
+      await festivalStore.removeParticipantFromCompetition(comp.id, studentId, actor);
+      showToast('Participant permanently deleted from Firebase.');
       refreshData();
       if (isDetailsModalOpen && activeCompDetails) {
         setActiveCompDetails(festivalStore.getCompetitionById(activeCompDetails.id));
       }
     } catch (err) {
-      alert(err.message || 'Failed to remove participant.');
+      alert(err.message || 'Failed to remove participant from Firebase.');
     }
   };
 

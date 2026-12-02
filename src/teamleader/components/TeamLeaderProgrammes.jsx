@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
 
-export default function TeamLeaderProgrammes({ teamId }) {
+export default function TeamLeaderProgrammes({ teamId, leaderSession = null }) {
   const [team, setTeam] = useState(() => festivalStore.getTeamById(teamId));
   const [storeData, setStoreData] = useState(() => festivalStore.loadData());
 
@@ -71,7 +71,7 @@ export default function TeamLeaderProgrammes({ teamId }) {
     setRegNotes(prog.registrationDetails?.notes || '');
   };
 
-  const handleConfirmRegistration = (e) => {
+  const handleConfirmRegistration = async (e) => {
     e.preventDefault();
     if (selectedStudentIds.length === 0) {
       showToast('Please select at least one delegate from your squad.', 'error');
@@ -79,27 +79,27 @@ export default function TeamLeaderProgrammes({ teamId }) {
     }
 
     try {
-      festivalStore.registerTeamStudentForProgramme({
+      await festivalStore.registerTeamStudentForProgramme({
         teamId,
         programmeId: selectedProgForReg.id,
         studentIds: selectedStudentIds,
         notes: regNotes
-      });
-      showToast(`Registered delegation for ${selectedProgForReg.title}!`);
+      }, leaderSession);
+      showToast(`Saved to Firebase: Registered delegation for ${selectedProgForReg.title}!`);
       setSelectedProgForReg(null);
     } catch (err) {
-      showToast(err.message, 'error');
+      showToast(err.message || 'Failed to save assignment to Firebase.', 'error');
     }
   };
 
-  const handleCancelRegistration = (progId, progTitle) => {
-    if (!window.confirm(`Are you sure you want to cancel your squad registration for ${progTitle}?`)) return;
+  const handleCancelRegistration = async (progId, progTitle) => {
+    if (!window.confirm(`Are you sure you want to permanently remove your squad registration for ${progTitle}?`)) return;
 
     try {
-      festivalStore.cancelTeamProgrammeRegistration({ teamId, programmeId: progId });
-      showToast(`Delegation registration cancelled for ${progTitle}.`);
+      await festivalStore.cancelTeamProgrammeRegistration({ teamId, programmeId: progId }, leaderSession);
+      showToast(`Permanently deleted registration for ${progTitle} from Firebase.`);
     } catch (err) {
-      showToast(err.message, 'error');
+      showToast(err.message || 'Failed to delete assignment from Firebase.', 'error');
     }
   };
 
