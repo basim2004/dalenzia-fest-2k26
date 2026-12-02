@@ -25,6 +25,7 @@ export default function TeamLeaderCompetitions({ teamId }) {
 
   // Search & Filter
   const [searchQuery, setSearchQuery] = useState('');
+  const [classificationFilter, setClassificationFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
 
@@ -62,18 +63,22 @@ export default function TeamLeaderCompetitions({ teamId }) {
   // Filtered competitions
   const filteredCompetitions = useMemo(() => {
     return competitions.filter(c => {
+      const q = searchQuery.toLowerCase().trim();
       const matchSearch =
-        c.competitionTitle.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        c.competitionCode.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (c.venue || '').toLowerCase().includes(searchQuery.toLowerCase());
+        !q ||
+        (c.competitionTitle || '').toLowerCase().includes(q) ||
+        (c.competitionCode || '').toLowerCase().includes(q) ||
+        (c.venue || '').toLowerCase().includes(q) ||
+        (c.teamParticipants || []).some(p => (p.name || '').toLowerCase().includes(q) || (p.chestNo || '').toLowerCase().includes(q));
+      const matchCls = classificationFilter === 'all' || (c.classification || '').toLowerCase() === classificationFilter.toLowerCase();
       const matchCategory = categoryFilter === 'all' || c.category === categoryFilter;
       const matchStatus =
         statusFilter === 'all' ||
         (statusFilter === 'registered' && c.isRegistered) ||
         (statusFilter === 'available' && c.canRegister && !c.isRegistered);
-      return matchSearch && matchCategory && matchStatus;
+      return matchSearch && matchCls && matchCategory && matchStatus;
     });
-  }, [competitions, searchQuery, categoryFilter, statusFilter]);
+  }, [competitions, searchQuery, classificationFilter, categoryFilter, statusFilter]);
 
   // Category options
   const categories = useMemo(() => {
@@ -176,7 +181,18 @@ export default function TeamLeaderCompetitions({ teamId }) {
           />
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <select
+            value={classificationFilter}
+            onChange={(e) => setClassificationFilter(e.target.value)}
+            className="px-3 py-1.5 rounded-xl border border-stone-200 text-xs font-semibold text-stone-700 focus:outline-none focus:border-[#A91F35]"
+          >
+            <option value="all">All Classifications</option>
+            <option value="Stage">ON STAGE</option>
+            <option value="Off Stage">OFF STAGE</option>
+            <option value="General">GENERAL</option>
+          </select>
+
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
@@ -217,10 +233,15 @@ export default function TeamLeaderCompetitions({ teamId }) {
                 className="p-5 rounded-3xl bg-white border border-stone-200 shadow-xs hover:shadow-md transition-shadow flex flex-col justify-between"
               >
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-black uppercase text-[#A91F35] bg-[#A91F35]/10 px-2 py-0.5 rounded-full">
-                      {comp.category}
-                    </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] font-black uppercase text-[#A91F35] bg-[#A91F35]/10 px-2 py-0.5 rounded-full">
+                        {comp.category}
+                      </span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-100 text-stone-700">
+                        {comp.classification === 'Stage' ? 'ON STAGE' : comp.classification === 'Off Stage' ? 'OFF STAGE' : 'GENERAL'}
+                      </span>
+                    </div>
                     <span
                       className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
                         isReg
@@ -246,11 +267,11 @@ export default function TeamLeaderCompetitions({ teamId }) {
                   <div className="text-xs text-stone-600 space-y-1 bg-[#F7F3E9]/50 p-3 rounded-2xl border border-stone-200/60">
                     <div className="flex items-center gap-1.5">
                       <MapPin className="w-3.5 h-3.5 text-[#A91F35] shrink-0" />
-                      <span className="truncate">{comp.venue}</span>
+                      <span className="truncate">{comp.venue || 'Venue Not Configured'}</span>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <Calendar className="w-3.5 h-3.5 text-[#A91F35] shrink-0" />
-                      <span>{comp.date} {comp.time ? `• ${comp.time}` : ''}</span>
+                      <span>{comp.date ? `${comp.date}${comp.time ? ` • ${comp.time}` : ''}` : 'Not Scheduled'}</span>
                     </div>
                   </div>
 

@@ -209,13 +209,24 @@ export default function TeamLeaderProgrammes({ teamId }) {
                   <div className="text-xs text-stone-600 space-y-1 bg-[#F7F3E9]/50 p-3 rounded-2xl border border-stone-200/60">
                     <div className="flex items-center gap-1.5">
                       <MapPin className="w-3.5 h-3.5 text-[#A91F35] shrink-0" />
-                      <span className="truncate">{prog.venue}</span>
+                      <span className="truncate">{prog.venue || 'Venue Not Configured'}</span>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <Clock className="w-3.5 h-3.5 text-[#A91F35] shrink-0" />
-                      <span>{prog.date} • {prog.time}</span>
+                      <span>{prog.date ? `${prog.date}${prog.time ? ` • ${prog.time}` : ''}` : 'Not Scheduled'}</span>
                     </div>
                   </div>
+                  {(prog.teamParticipants || []).length > 0 && (
+                    <div className="text-[11px] text-stone-700 bg-stone-50 rounded-xl p-2 border border-stone-100">
+                      <span className="font-bold text-stone-500 block mb-1 uppercase text-[9px]">Enrolled Squad Members</span>
+                      {prog.teamParticipants.slice(0, 4).map((pt, idx) => (
+                        <div key={idx} className="truncate">• {pt.chestNo} — {pt.name}</div>
+                      ))}
+                      {prog.teamParticipants.length > 4 && (
+                        <div className="text-[10px] text-[#A91F35] font-bold">+{prog.teamParticipants.length - 4} more</div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="pt-4 mt-4 border-t border-stone-100 flex items-center justify-between">

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Trophy,
@@ -13,28 +13,37 @@ import {
   Users,
   Shield,
   Calendar,
-  Compass
+  Compass,
+  Eye
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
-import StudentProgrammeAllocationTab from '../../components/StudentProgrammeAllocationTab';
 
 export default function ConvenerEvents({ convenerSession = null }) {
-  const [activeTab, setActiveTab] = useState('allocations'); // 'events' | 'allocations'
   const [competitions, setCompetitions] = useState(() => festivalStore.getCompetitions());
   const [stages, setStages] = useState(() => festivalStore.getProgrammeStages());
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedClassification, setSelectedClassification] = useState('all');
   const [selectedCategory, setSelectedCategory] = useState('all');
+  const [rosterComp, setRosterComp] = useState(null);
+
+  useEffect(() => {
+    const unsub = festivalStore.subscribe(() => {
+      setCompetitions([...festivalStore.getCompetitions()]);
+    });
+    return () => unsub();
+  }, []);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingComp, setEditingComp] = useState(null);
   const [formData, setFormData] = useState({
     title: '',
-    category: 'Literary Arena',
+    category: 'Senior',
+    classification: 'Stage',
     type: 'Individual',
-    venue: 'Ibn Khaldun Academic Hall (Stage 03)',
-    date: 'Dec 21, 2026',
-    time: '02:00 PM',
-    maxParticipants: 24,
+    venue: '',
+    date: '',
+    time: '',
+    maxParticipants: '',
     rules: '',
     description: ''
   });
@@ -55,27 +64,30 @@ export default function ConvenerEvents({ convenerSession = null }) {
       const q = searchQuery.toLowerCase().trim();
       const matchesSearch =
         q === '' ||
-        (c.title || c.competitionTitle).toLowerCase().includes(q) ||
-        (c.code || c.competitionCode).toLowerCase().includes(q) ||
-        (c.venue && c.venue.toLowerCase().includes(q));
+        (c.title || c.competitionTitle || '').toLowerCase().includes(q) ||
+        (c.code || c.competitionCode || '').toLowerCase().includes(q) ||
+        (c.venue || '').toLowerCase().includes(q) ||
+        (c.participants || []).some(p => (p.name || '').toLowerCase().includes(q) || (p.chestNo || '').toLowerCase().includes(q));
 
-      const matchesCat = selectedCategory === 'all' || c.category === selectedCategory;
-      return matchesSearch && matchesCat;
+      const matchesCls = selectedClassification === 'all' || (c.classification || '').toLowerCase() === selectedClassification.toLowerCase();
+      const matchesCat = selectedCategory === 'all' || (c.category || '').toLowerCase() === selectedCategory.toLowerCase();
+      return matchesSearch && matchesCls && matchesCat;
     });
-  }, [competitions, searchQuery, selectedCategory]);
+  }, [competitions, searchQuery, selectedClassification, selectedCategory]);
 
   const openCreateModal = () => {
     setEditingComp(null);
     setFormData({
       title: '',
-      category: 'Literary Arena',
+      category: 'Senior',
+      classification: 'Stage',
       type: 'Individual',
-      venue: stages[0]?.name || 'Cordova Grand Stage (Stage 01)',
-      date: 'Dec 21, 2026',
-      time: '02:00 PM',
-      maxParticipants: 24,
-      rules: 'Standard official festival rubric applies.',
-      description: 'Premier competitive festival event for enrolled scholars.'
+      venue: '',
+      date: '',
+      time: '',
+      maxParticipants: '',
+      rules: 'Official Dalenzia Fest 2K26 Charter judging guidelines apply.',
+      description: ''
     });
     setFormError('');
     setIsModalOpen(true);
@@ -85,12 +97,13 @@ export default function ConvenerEvents({ convenerSession = null }) {
     setEditingComp(comp);
     setFormData({
       title: comp.title || comp.competitionTitle,
-      category: comp.category,
+      category: comp.category || 'Senior',
+      classification: comp.classification || 'Stage',
       type: comp.type || 'Individual',
-      venue: comp.venue,
-      date: comp.date,
-      time: comp.time,
-      maxParticipants: comp.maxParticipants || 24,
+      venue: comp.venue || '',
+      date: comp.date || '',
+      time: comp.time || '',
+      maxParticipants: comp.maxParticipants || '',
       rules: comp.rules || '',
       description: comp.description || ''
     });
@@ -120,49 +133,19 @@ export default function ConvenerEvents({ convenerSession = null }) {
   return (
     <div className="space-y-6">
       {/* Top Header Card */}
-      <div className="bg-white rounded-3xl p-5 sm:p-6 border border-stone-200 shadow-xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-serif font-bold text-stone-900">Competition & Event Operations</h2>
-            <p className="text-xs text-stone-500">Official 77 Charter programmes, student-wise allocations, arenas & judge alignment</p>
-          </div>
-          {activeTab === 'events' && (
-            <button
-              onClick={openCreateModal}
-              className="px-4 py-2.5 rounded-2xl bg-[#A91F35] text-white hover:bg-[#8B1A2C] text-xs font-bold shadow-md flex items-center gap-2 self-start sm:self-auto transition-all active:scale-95"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add Competition Event</span>
-            </button>
-          )}
+      <div className="bg-white rounded-3xl p-5 sm:p-6 border border-stone-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-lg font-serif font-bold text-stone-900">Competitions & Event Directory ({competitions.length})</h2>
+          <p className="text-xs text-stone-500">Central official competition directory, participant rosters, arenas & judge alignment</p>
         </div>
-
-        <div className="flex flex-wrap gap-2 pt-2 border-t border-stone-100">
-          <button
-            onClick={() => setActiveTab('allocations')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'allocations' ? 'bg-[#A91F35] text-white shadow-xs' : 'bg-[#F7F3E9] text-stone-700 hover:bg-stone-200'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" />
-            <span>Student-Wise Programme Allocation</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('events')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'events' ? 'bg-[#A91F35] text-white shadow-xs' : 'bg-[#F7F3E9] text-stone-700 hover:bg-stone-200'
-            }`}
-          >
-            <Trophy className="w-3.5 h-3.5" />
-            <span>Competitions & Events Directory ({competitions.length})</span>
-          </button>
-        </div>
+        <button
+          onClick={openCreateModal}
+          className="px-4 py-2.5 rounded-2xl bg-[#A91F35] text-white hover:bg-[#8B1A2C] text-xs font-bold shadow-md flex items-center gap-2 self-start sm:self-auto transition-all active:scale-95"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Add Competition Event</span>
+        </button>
       </div>
-
-      {activeTab === 'allocations' ? (
-        <StudentProgrammeAllocationTab userSession={convenerSession} portalRole="CONVENER" />
-      ) : (
-        <>
 
       {/* Toast Notification */}
       <AnimatePresence>
@@ -189,23 +172,33 @@ export default function ConvenerEvents({ convenerSession = null }) {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search competitions by code, title, or arena..."
+            placeholder="Search competitions by code, title, venue, or student name..."
             className="w-full pl-10 pr-4 py-2 bg-[#F7F3E9]/50 border border-stone-300 rounded-xl text-xs font-medium text-stone-800 placeholder-stone-400 focus:outline-none focus:border-[#A91F35]"
           />
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <select
+            value={selectedClassification}
+            onChange={(e) => setSelectedClassification(e.target.value)}
+            className="px-3 py-2 bg-[#F7F3E9]/50 border border-stone-300 rounded-xl text-xs font-bold text-stone-700 focus:outline-none focus:border-[#A91F35]"
+          >
+            <option value="all">All Classifications</option>
+            <option value="Stage">ON STAGE</option>
+            <option value="Off Stage">OFF STAGE</option>
+            <option value="General">GENERAL</option>
+          </select>
+
           <select
             value={selectedCategory}
             onChange={(e) => setSelectedCategory(e.target.value)}
             className="px-3 py-2 bg-[#F7F3E9]/50 border border-stone-300 rounded-xl text-xs font-bold text-stone-700 focus:outline-none focus:border-[#A91F35]"
           >
-            <option value="all">All Arenas</option>
-            <option value="Literary Arena">Literary Arena</option>
-            <option value="Islamic Heritage">Islamic Heritage</option>
-            <option value="Public Speaking">Public Speaking</option>
-            <option value="Visual Arts">Visual Arts</option>
-            <option value="Media & Cultural">Media & Cultural</option>
+            <option value="all">All Categories</option>
+            <option value="Sub Junior">Sub Junior</option>
+            <option value="Junior">Junior</option>
+            <option value="Senior">Senior</option>
+            <option value="General">General</option>
           </select>
         </div>
       </div>
@@ -219,13 +212,18 @@ export default function ConvenerEvents({ convenerSession = null }) {
           >
             <div className="flex items-start justify-between">
               <div>
-                <span className="px-2 py-0.5 rounded-md bg-[#A91F35]/10 text-[#A91F35] font-mono font-bold text-[10px]">
-                  {comp.code || comp.competitionCode}
-                </span>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="px-2 py-0.5 rounded-md bg-[#A91F35]/10 text-[#A91F35] font-mono font-bold text-[10px]">
+                    {comp.code || comp.competitionCode}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md bg-stone-100 text-stone-700 font-bold text-[10px]">
+                    {comp.classification === 'Stage' ? 'ON STAGE' : comp.classification === 'Off Stage' ? 'OFF STAGE' : 'GENERAL'}
+                  </span>
+                </div>
                 <h3 className="font-bold text-stone-900 text-sm mt-1.5 line-clamp-1">
                   {comp.title || comp.competitionTitle}
                 </h3>
-                <div className="text-[10px] text-stone-400">{comp.category} • {comp.type || 'Individual'}</div>
+                <div className="text-[10px] text-stone-500 font-medium">{comp.category} • {comp.type || 'Individual'}</div>
               </div>
 
               <button
@@ -240,22 +238,28 @@ export default function ConvenerEvents({ convenerSession = null }) {
             <div className="p-3 rounded-2xl bg-[#F7F3E9]/60 border border-stone-200/60 space-y-1.5 text-xs">
               <div className="flex items-center justify-between">
                 <span className="text-stone-500 font-medium">Stage & Venue</span>
-                <span className="font-bold text-stone-800 line-clamp-1">{comp.venue}</span>
+                <span className="font-bold text-stone-800 line-clamp-1">{comp.venue || 'Not Configured'}</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-stone-500 font-medium">Date & Timing</span>
-                <span className="font-mono text-stone-700">{comp.date} ({comp.time})</span>
+                <span className="font-mono text-stone-700">
+                  {comp.date ? `${comp.date}${comp.time ? ` (${comp.time})` : ''}` : 'Not Scheduled'}
+                </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-stone-500 font-medium">Enrolled Candidates</span>
                 <span className="font-mono font-bold text-stone-900">
-                  {comp.participants?.length || comp.registeredCount || 0} / {comp.maxParticipants || 24}
+                  {comp.participants?.length || 0} {comp.maxParticipants ? `/ ${comp.maxParticipants}` : 'Registered'}
                 </span>
+              </div>
+              <div className="flex items-center justify-between text-[10px] text-stone-600">
+                <span>Dazzlers: <strong>{comp.dazzlersCount ?? (comp.participants || []).filter(p => p.teamId === 'team-1').length}</strong></span>
+                <span>Dynamos: <strong>{comp.dynamosCount ?? (comp.participants || []).filter(p => p.teamId === 'team-2').length}</strong></span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-stone-500 font-medium">Assigned Jury</span>
-                <span className="font-mono font-bold text-[#047857]">
-                  {comp.assignedJudgeIds?.length || 0} Judges
+                <span className={`font-mono font-bold ${comp.assignedJudgeIds?.length > 0 ? 'text-[#047857]' : 'text-amber-700'}`}>
+                  {comp.assignedJudgeIds?.length > 0 ? `${comp.assignedJudgeIds.length} Judges` : 'Not Assigned'}
                 </span>
               </div>
             </div>
@@ -264,18 +268,72 @@ export default function ConvenerEvents({ convenerSession = null }) {
               <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
                 comp.isPublished ? 'bg-emerald-50 text-emerald-800' : comp.status === 'Under Verification' ? 'bg-amber-50 text-amber-800' : 'bg-stone-100 text-stone-700'
               }`}>
-                {comp.isPublished ? 'Published Result' : comp.status || 'Active'}
+                {comp.isPublished ? 'Published Result' : comp.status || 'Upcoming'}
               </span>
 
-              {comp.resultPoster && (
-                <span className="text-[10px] font-bold text-[#E6A916]">
-                  Podium Certified
-                </span>
-              )}
+              <button
+                onClick={() => setRosterComp(comp)}
+                className="px-2.5 py-1 rounded-xl bg-stone-900 hover:bg-[#A91F35] text-white text-[10px] font-bold flex items-center gap-1 transition-colors"
+              >
+                <Eye className="w-3 h-3" />
+                View Roster ({comp.participants?.length || 0})
+              </button>
             </div>
           </div>
         ))}
       </div>
+
+      {/* Roster Modal */}
+      {rosterComp && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 shadow-2xl max-w-2xl w-full max-h-[85vh] flex flex-col border border-stone-200">
+            <div className="flex items-start justify-between pb-3 border-b border-stone-100">
+              <div>
+                <span className="text-[10px] font-mono font-bold text-[#A91F35]">{rosterComp.code}</span>
+                <h3 className="font-serif font-bold text-lg text-stone-900">{rosterComp.title}</h3>
+                <p className="text-xs text-stone-500">
+                  {rosterComp.classification} • {rosterComp.category} • {rosterComp.participants?.length || 0} Participant(s)
+                </p>
+              </div>
+              <button onClick={() => setRosterComp(null)} className="p-1.5 rounded-lg text-stone-400 hover:text-stone-800">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="overflow-y-auto py-4 flex-1">
+              {(rosterComp.participants || []).length === 0 ? (
+                <div className="p-8 text-center text-xs text-stone-500 bg-stone-50 rounded-2xl border border-stone-200">
+                  No participants currently registered for this competition.
+                </div>
+              ) : (
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-stone-50 border-b border-stone-200 text-[10px] uppercase text-stone-600 font-bold">
+                      <th className="p-2.5">#</th>
+                      <th className="p-2.5">Reg ID</th>
+                      <th className="p-2.5">Chest No</th>
+                      <th className="p-2.5">Student Name</th>
+                      <th className="p-2.5">Team</th>
+                      <th className="p-2.5">Category</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100">
+                    {rosterComp.participants.map((pt, idx) => (
+                      <tr key={`${pt.studentId}-${idx}`} className="hover:bg-stone-50">
+                        <td className="p-2.5 text-stone-400 font-mono">{idx + 1}</td>
+                        <td className="p-2.5 font-mono text-stone-600">{pt.studentId}</td>
+                        <td className="p-2.5 font-mono font-bold text-[#A91F35]">{pt.chestNo}</td>
+                        <td className="p-2.5 font-bold text-stone-900">{pt.name}</td>
+                        <td className="p-2.5 text-stone-700">{pt.teamName}</td>
+                        <td className="p-2.5 text-stone-600">{pt.category || rosterComp.category}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Edit / Create Event Modal */}
       <AnimatePresence>
@@ -431,8 +489,6 @@ export default function ConvenerEvents({ convenerSession = null }) {
           </div>
         )}
       </AnimatePresence>
-        </>
-      )}
     </div>
   );
 }

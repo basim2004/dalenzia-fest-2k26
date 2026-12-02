@@ -230,8 +230,8 @@ export default function ConvenerAssignments() {
                       </span>
                     </td>
                     <td className="py-3.5 px-4 text-stone-600">
-                      <div>{r.venue}</div>
-                      <div className="text-[10px] text-stone-400">{r.date}</div>
+                      <div>{r.venue || 'Not Configured'}</div>
+                      <div className="text-[10px] text-stone-400">{r.date || 'Not Scheduled'}</div>
                     </td>
                     <td className="py-3.5 px-4 text-stone-500 font-mono text-[10px]">
                       {r.registeredAt}

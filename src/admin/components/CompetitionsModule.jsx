@@ -8,15 +8,13 @@ import {
 } from 'lucide-react';
 import { festivalStore } from '../data/festivalStore';
 import ProgrammeChartDualModal from '../../components/ProgrammeChartDualModal';
-import StudentProgrammeAllocationTab from '../../components/StudentProgrammeAllocationTab';
 
 export default function CompetitionsModule({ activeSection, userSession }) {
   const [isTwoPageChartOpen, setIsTwoPageChartOpen] = useState(false);
-  // Navigation tabs: 'overview' | 'charter' | 'allocations' | 'directory' | 'registration' | 'judges' | 'reports'
+  // Navigation tabs: 'overview' | 'charter' | 'directory' | 'registration' | 'judges' | 'reports'
   const [activeTab, setActiveTab] = useState(() => {
     if (typeof window !== 'undefined') {
       const hash = window.location.hash.toLowerCase();
-      if (hash.includes('allocation')) return 'allocations';
       if (hash.includes('directory') || hash.includes('list')) return 'directory';
       if (hash.includes('registration') || hash.includes('enrolment')) return 'registration';
       if (hash.includes('judge') || hash.includes('rubric')) return 'judges';
@@ -44,14 +42,21 @@ export default function CompetitionsModule({ activeSection, userSession }) {
   const [selectedClassificationFilter, setSelectedClassificationFilter] = useState('all');
   const [selectedTypeFilter, setSelectedTypeFilter] = useState('all');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('all');
+  const [selectedTeamFilter, setSelectedTeamFilter] = useState('all');
   const [selectedStatusFilter, setSelectedStatusFilter] = useState('all');
   const [selectedVenueFilter, setSelectedVenueFilter] = useState('all');
-  const [sortBy, setSortBy] = useState('date');
+  const [sortBy, setSortBy] = useState('order');
   const [sortOrder, setSortOrder] = useState('asc');
+
+  // Registration Monitoring Filters
+  const [regSearchQuery, setRegSearchQuery] = useState('');
+  const [regTeamFilter, setRegTeamFilter] = useState('all');
+  const [regCategoryFilter, setRegCategoryFilter] = useState('all');
+  const [regCompFilter, setRegCompFilter] = useState('all');
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 8;
+  const itemsPerPage = 12;
 
   // Modals state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -131,6 +136,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
       classification: selectedClassificationFilter,
       type: selectedTypeFilter,
       category: selectedCategoryFilter,
+      teamId: selectedTeamFilter,
       status: selectedStatusFilter,
       sortBy,
       sortOrder
@@ -163,7 +169,52 @@ export default function CompetitionsModule({ activeSection, userSession }) {
 
   useEffect(() => {
     refreshData();
-  }, [searchQuery, selectedClassificationFilter, selectedTypeFilter, selectedCategoryFilter, selectedStatusFilter, sortBy, sortOrder]);
+    setCurrentPage(1);
+  }, [searchQuery, selectedClassificationFilter, selectedTypeFilter, selectedCategoryFilter, selectedTeamFilter, selectedStatusFilter, sortBy, sortOrder]);
+
+  useEffect(() => {
+    const unsub = festivalStore.subscribe(() => refreshData());
+    return () => unsub();
+  }, [searchQuery, selectedClassificationFilter, selectedTypeFilter, selectedCategoryFilter, selectedTeamFilter, selectedStatusFilter, sortBy, sortOrder]);
+
+  // All competitions unfiltered for Registration Monitoring dropdown
+  const allRegistryCompetitions = useMemo(() => {
+    return festivalStore.getCompetitions({ sortBy: 'order', sortOrder: 'asc' });
+  }, [competitions]);
+
+  // Filtered competitions & participant lists for Registration Monitoring
+  const monitoredRegistrations = useMemo(() => {
+    const q = regSearchQuery.trim().toLowerCase();
+    return allRegistryCompetitions
+      .filter(c => {
+        if (regCompFilter !== 'all' && c.id !== regCompFilter && c.code !== regCompFilter) return false;
+        if (regCategoryFilter !== 'all' && String(c.category || '').toLowerCase() !== regCategoryFilter.toLowerCase()) return false;
+        return true;
+      })
+      .map(c => {
+        const scopedParticipants = (c.participants || []).filter(pt => {
+          if (regTeamFilter !== 'all' && pt.teamId !== regTeamFilter) return false;
+          if (q) {
+            const hitStu =
+              (pt.name || '').toLowerCase().includes(q) ||
+              (pt.chestNo || '').toLowerCase().includes(q) ||
+              (pt.studentId || '').toLowerCase().includes(q);
+            const hitComp =
+              (c.title || '').toLowerCase().includes(q) ||
+              (c.code || '').toLowerCase().includes(q);
+            return hitStu || hitComp;
+          }
+          return true;
+        });
+        return { ...c, scopedParticipants };
+      })
+      .filter(c => {
+        if (q || regTeamFilter !== 'all') {
+          return c.scopedParticipants.length > 0;
+        }
+        return true;
+      });
+  }, [allRegistryCompetitions, regSearchQuery, regTeamFilter, regCategoryFilter, regCompFilter]);
 
   const showToast = (msg) => {
     setSuccessToast(msg);
@@ -224,11 +275,11 @@ export default function CompetitionsModule({ activeSection, userSession }) {
       classification: comp.classification || (comp.category === 'General' ? 'General' : 'Stage'),
       category: comp.category || 'Senior',
       type: comp.type || 'Individual',
-      venue: comp.venue,
-      date: comp.date,
-      time: comp.time,
-      maxParticipants: comp.maxParticipants || 24,
-      eligibility: comp.eligibility || 'Open',
+      venue: comp.venue || '',
+      date: comp.date || '',
+      time: comp.time || '',
+      maxParticipants: comp.maxParticipants || '',
+      eligibility: comp.eligibility || 'Dazzlers & Dynamos',
       rules: comp.rules || '',
       description: comp.description || '',
       status: comp.status || 'Upcoming',
@@ -255,10 +306,10 @@ export default function CompetitionsModule({ activeSection, userSession }) {
   };
 
   // Open Details Modal
-  const handleOpenDetailsModal = (comp) => {
+  const handleOpenDetailsModal = (comp, subTab = 'basic') => {
     const fullDetails = festivalStore.getCompetitionById(comp.id);
     setActiveCompDetails(fullDetails);
-    setDetailsSubTab('basic');
+    setDetailsSubTab(subTab);
     setIsDetailsModalOpen(true);
   };
 
@@ -389,11 +440,11 @@ export default function CompetitionsModule({ activeSection, userSession }) {
       `"${c.title}"`,
       `"${c.category}"`,
       `"${c.type}"`,
-      `"${c.venue}"`,
-      `"${c.date}"`,
-      `"${c.time}"`,
+      `"${c.venue || 'Not Configured'}"`,
+      `"${c.date || 'Not Scheduled'}"`,
+      `"${c.time || 'Not Scheduled'}"`,
       c.registeredCount,
-      c.maxParticipants,
+      c.maxParticipants || 'Unconfigured',
       c.assignedJudgesCount,
       `"${c.status}"`
     ]);
@@ -459,7 +510,6 @@ export default function CompetitionsModule({ activeSection, userSession }) {
           {[
             { id: 'overview', label: 'Dashboard & Classification Metrics', icon: Trophy },
             { id: 'charter', label: 'Programme Chart & Charter (77)', icon: BookOpen },
-            { id: 'allocations', label: 'Student-Wise Programme Allocation', icon: Users },
             { id: 'directory', label: `Competition Directory (${competitions.length})`, icon: Layers },
             { id: 'registration', label: 'Registration Monitoring', icon: UserCheck },
             { id: 'judges', label: 'Adjudicator & Rubric Sync', icon: Shield },
@@ -564,11 +614,11 @@ export default function CompetitionsModule({ activeSection, userSession }) {
             <div className="bg-white rounded-3xl p-6 border border-stone-200/80 shadow-sm space-y-5">
               <div className="flex items-center justify-between">
                 <div>
-                  <h3 className="text-sm font-bold text-stone-900 uppercase tracking-wide">Active Stage & Venue Allocation</h3>
-                  <p className="text-xs text-stone-600 mt-0.5">Events scheduled across the 5 festival venues</p>
+                  <h3 className="text-sm font-bold text-stone-900 uppercase tracking-wide">Stage & Venue Configuration</h3>
+                  <p className="text-xs text-stone-600 mt-0.5">Live venue assignments across active competitions</p>
                 </div>
                 <span className="px-2.5 py-1 rounded-full bg-stone-100 text-stone-700 text-[10px] font-bold">
-                  5 Stages
+                  {Object.keys(stats.venueBreakdown).length} Group(s)
                 </span>
               </div>
 
@@ -818,13 +868,6 @@ export default function CompetitionsModule({ activeSection, userSession }) {
       )}
 
       {/* ========================================================================= */}
-      {/* TAB: STUDENT-WISE PROGRAMME ALLOCATION */}
-      {/* ========================================================================= */}
-      {activeTab === 'allocations' && (
-        <StudentProgrammeAllocationTab userSession={userSession} portalRole={userSession?.role || 'MAIN_ADMIN'} />
-      )}
-
-      {/* ========================================================================= */}
       {/* TAB 2: COMPETITION DIRECTORY */}
       {/* ========================================================================= */}
       {activeTab === 'directory' && (
@@ -836,7 +879,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
               <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />
               <input
                 type="text"
-                placeholder="Search by competition title, code (LIT-JR-102), classification, category, or venue..."
+                placeholder="Search by competition name, code (PRG-...), category, or student name / chest no..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-stone-50 border border-stone-200 text-xs font-medium text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#A91F35]/20 focus:border-[#A91F35]"
@@ -860,19 +903,21 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                 className="px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-bold text-stone-700 focus:outline-none focus:border-[#A91F35]"
               >
                 {classifications.map((c, i) => (
-                  <option key={i} value={c === 'All Classifications' ? 'all' : c}>{c}</option>
+                  <option key={i} value={c === 'All Classifications' ? 'all' : c}>
+                    {c === 'Stage' ? 'ON STAGE' : c === 'Off Stage' ? 'OFF STAGE' : c === 'General' ? 'GENERAL' : c}
+                  </option>
                 ))}
               </select>
 
-              {/* Type Filter */}
+              {/* Team Filter */}
               <select
-                value={selectedTypeFilter}
-                onChange={(e) => setSelectedTypeFilter(e.target.value)}
+                value={selectedTeamFilter}
+                onChange={(e) => setSelectedTeamFilter(e.target.value)}
                 className="px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-bold text-stone-700 focus:outline-none focus:border-[#A91F35]"
               >
-                <option value="all">All Types</option>
-                <option value="Individual">Individual</option>
-                <option value="Group">Group</option>
+                <option value="all">All Teams</option>
+                <option value="team-1">Dazzlers (DAZ)</option>
+                <option value="team-2">Dynamos (DYN)</option>
               </select>
 
               {/* Category Filter */}
@@ -884,6 +929,17 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                 {categories.map((c, i) => (
                   <option key={i} value={c === 'All Categories' ? 'all' : c}>{c}</option>
                 ))}
+              </select>
+
+              {/* Type Filter */}
+              <select
+                value={selectedTypeFilter}
+                onChange={(e) => setSelectedTypeFilter(e.target.value)}
+                className="px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-bold text-stone-700 focus:outline-none focus:border-[#A91F35]"
+              >
+                <option value="all">All Types</option>
+                <option value="Individual">Individual</option>
+                <option value="Group">Group / General</option>
               </select>
 
               {/* Status Filter */}
@@ -907,10 +963,10 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                 onChange={(e) => setSortBy(e.target.value)}
                 className="px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-bold text-stone-700 focus:outline-none focus:border-[#A91F35]"
               >
-                <option value="date">Sort by Date</option>
-                <option value="title">Sort by Title</option>
+                <option value="order">Sort by Charter Order</option>
                 <option value="code">Sort by Code</option>
-                <option value="totalParticipants">Sort by Candidates</option>
+                <option value="title">Sort by Title</option>
+                <option value="totalParticipants">Sort by Enrolled</option>
               </select>
 
               <button
@@ -929,10 +985,10 @@ export default function CompetitionsModule({ activeSection, userSession }) {
               <thead>
                 <tr className="bg-stone-50 border-b border-stone-200 text-stone-700 font-bold uppercase text-[10px] tracking-wider">
                   <th className="p-3.5">Code</th>
-                  <th className="p-3.5">Competition Title</th>
+                  <th className="p-3.5">Official Competition Name</th>
                   <th className="p-3.5">Classification & Category</th>
                   <th className="p-3.5">Schedule & Stage</th>
-                  <th className="p-3.5">Enrolled / Cap</th>
+                  <th className="p-3.5">Participants & Teams</th>
                   <th className="p-3.5">Adjudicators</th>
                   <th className="p-3.5">Status</th>
                   <th className="p-3.5 text-right">Actions</th>
@@ -949,6 +1005,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                           onClick={() => {
                             setSearchQuery('');
                             setSelectedClassificationFilter('all');
+                            setSelectedTeamFilter('all');
                             setSelectedTypeFilter('all');
                             setSelectedCategoryFilter('all');
                             setSelectedStatusFilter('all');
@@ -973,7 +1030,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                         <td className="p-3.5">
                           <div className="font-bold text-stone-900">{comp.title}</div>
                           <div className="text-[10px] text-stone-500 font-mono mt-0.5">
-                            ID: {comp.competitionId || comp.id} • {comp.eligibility} Division
+                            ID: {comp.competitionId || comp.id} • {comp.eligibility}
                           </div>
                         </td>
                         <td className="p-3.5">
@@ -985,7 +1042,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                                 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                                 : 'bg-amber-50 text-amber-800 border border-amber-200'
                             }`}>
-                              {comp.classification || 'Stage'}
+                              {comp.classification === 'Stage' ? 'ON STAGE' : comp.classification === 'Off Stage' ? 'OFF STAGE' : 'GENERAL'}
                             </span>
                             <div className="flex items-center gap-1.5 text-[11px]">
                               <span className="font-bold text-stone-900">{comp.category}</span>
@@ -995,32 +1052,54 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                           </div>
                         </td>
                         <td className="p-3.5">
-                          <div className="flex flex-col gap-0.5 text-[11px]">
-                            <span className="font-semibold text-stone-900">{comp.venue}</span>
-                            <span className="text-stone-500">{comp.date} • {comp.time}</span>
-                          </div>
+                          {comp.scheduleConfigured ? (
+                            <div className="flex flex-col gap-0.5 text-[11px]">
+                              <span className="font-semibold text-stone-900">{comp.venue || 'Venue Not Configured'}</span>
+                              <span className="text-stone-500">
+                                {comp.date || 'Date TBA'}{comp.time ? ` • ${comp.time}` : ''}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="inline-flex px-2 py-0.5 rounded-md bg-stone-100 text-stone-500 text-[10px] font-semibold">
+                              Not Configured
+                            </span>
+                          )}
                         </td>
                         <td className="p-3.5">
-                          <div className="flex items-center gap-2">
-                            <span className="px-2 py-0.5 rounded font-bold text-[10px] bg-purple-50 text-purple-700">
-                              {comp.registeredCount} / {comp.maxParticipants}
-                            </span>
-                            <button
-                              onClick={() => handleOpenEnrollModal(comp)}
-                              className="p-1 rounded bg-stone-100 hover:bg-stone-200 text-stone-700"
-                              title="Enroll Scholar"
-                            >
-                              <UserPlus className="w-3.5 h-3.5" />
-                            </button>
+                          <div className="flex flex-col gap-1">
+                            <div className="flex items-center gap-2">
+                              <button
+                                onClick={() => handleOpenDetailsModal(comp, 'participants')}
+                                className="px-2 py-0.5 rounded font-bold text-[10px] bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200/70 transition-colors"
+                                title="View Official Participant Roster"
+                              >
+                                {comp.participants?.length || comp.registeredCount} {comp.maxParticipants ? `/ ${comp.maxParticipants}` : 'Enrolled'}
+                              </button>
+                              <button
+                                onClick={() => handleOpenEnrollModal(comp)}
+                                className="p-1 rounded bg-stone-100 hover:bg-stone-200 text-stone-700"
+                                title="Enroll Candidate"
+                              >
+                                <UserPlus className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                            <div className="text-[10px] text-stone-500 font-medium">
+                              DAZ: <strong>{comp.dazzlersCount ?? (comp.participants || []).filter(p => p.teamId === 'team-1').length}</strong> • DYN: <strong>{comp.dynamosCount ?? (comp.participants || []).filter(p => p.teamId === 'team-2').length}</strong>
+                            </div>
                           </div>
                         </td>
                         <td className="p-3.5">
                           {comp.assignedJudgesCount > 0 ? (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                              {comp.assignedJudgesCount} Assigned
-                            </span>
+                            <div className="flex flex-col gap-0.5">
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 self-start">
+                                {comp.assignedJudgesCount} Assigned
+                              </span>
+                              <span className="text-[10px] text-stone-500 truncate max-w-[130px]">
+                                {(comp.assignedJudges || []).map(j => j.name).join(', ')}
+                              </span>
+                            </div>
                           ) : (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 inline-flex items-center gap-1">
                               <AlertTriangle className="w-3 h-3" />
                               Needs Judges
                             </span>
@@ -1127,74 +1206,166 @@ export default function CompetitionsModule({ activeSection, userSession }) {
             <div>
               <h2 className="text-lg font-bold text-stone-900">Competition Registration Monitoring</h2>
               <p className="text-xs text-stone-600 mt-0.5">
-                Monitor enrolled participants, squad allocations, and capacity across all official competitions.
+                Verified participant rosters, Registration / Chest Numbers, and squad breakdowns across all {allRegistryCompetitions.length} official competitions.
               </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="px-3 py-1.5 rounded-xl bg-stone-100 text-stone-800 text-xs font-bold">
+                {monitoredRegistrations.length} Competitions • {monitoredRegistrations.reduce((s, c) => s + c.scopedParticipants.length, 0)} Participations
+              </span>
+              <button
+                onClick={() => window.print()}
+                className="px-3.5 py-2 rounded-xl bg-[#A91F35] text-white hover:bg-[#851627] text-xs font-bold flex items-center gap-1.5 shadow-xs"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Print Participant List
+              </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {competitions.map((comp) => (
-              <div key={comp.id} className="p-5 rounded-3xl border border-stone-200 bg-stone-50/50 space-y-4 flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono font-bold text-xs text-[#A91F35] bg-red-100/60 px-2 py-0.5 rounded">
-                      {comp.code}
-                    </span>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-200 text-stone-800">
-                      {comp.type}
-                    </span>
-                  </div>
-
-                  <h3 className="text-sm font-bold text-stone-900 mt-2 line-clamp-1">{comp.title}</h3>
-                  <p className="text-xs text-stone-500 mt-0.5">{comp.venue}</p>
-
-                  {/* Registered Participants Count Bar */}
-                  <div className="mt-4 space-y-1">
-                    <div className="flex justify-between text-xs font-bold">
-                      <span className="text-stone-700">Enrolled Scholars</span>
-                      <span className="text-stone-900">{comp.registeredCount} / {comp.maxParticipants} slots</span>
-                    </div>
-                    <div className="w-full h-2 rounded-full bg-stone-200 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-[#A91F35]"
-                        style={{ width: `${Math.min(100, Math.round((comp.registeredCount / comp.maxParticipants) * 100))}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Quick Roster Preview */}
-                  <div className="mt-3 pt-3 border-t border-stone-200/60 space-y-1.5">
-                    {comp.participants?.slice(0, 3).map((pt, i) => (
-                      <div key={i} className="flex items-center justify-between text-[11px] text-stone-700">
-                        <span className="font-semibold truncate max-w-[150px]">{pt.name}</span>
-                        <span className="font-mono text-stone-500 text-[10px]">{pt.chestNo} • {pt.teamName}</span>
-                      </div>
-                    ))}
-                    {comp.participants?.length > 3 && (
-                      <div className="text-[10px] text-stone-500 italic">
-                        +{comp.participants.length - 3} more candidate(s)
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="pt-3 border-t border-stone-200 flex items-center justify-between gap-2">
-                  <button
-                    onClick={() => handleOpenEnrollModal(comp)}
-                    className="flex-1 py-1.5 px-3 rounded-xl bg-white border border-stone-300 hover:border-[#A91F35] text-stone-800 text-xs font-bold transition-all"
-                  >
-                    + Enroll Scholar
-                  </button>
-                  <button
-                    onClick={() => handleOpenDetailsModal(comp)}
-                    className="py-1.5 px-3 rounded-xl bg-[#A91F35] text-white text-xs font-bold hover:bg-[#851627] transition-all"
-                  >
-                    View Roster
-                  </button>
-                </div>
-              </div>
-            ))}
+          {/* Search & Filters Toolbar */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="relative">
+              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
+              <input
+                type="text"
+                value={regSearchQuery}
+                onChange={(e) => setRegSearchQuery(e.target.value)}
+                placeholder="Search student name, chest no, reg id..."
+                className="w-full pl-9 pr-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-medium text-stone-900 focus:outline-none focus:border-[#A91F35]"
+              />
+            </div>
+            <select
+              value={regTeamFilter}
+              onChange={(e) => setRegTeamFilter(e.target.value)}
+              className="px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-bold text-stone-700 focus:outline-none focus:border-[#A91F35]"
+            >
+              <option value="all">All Teams (Dazzlers & Dynamos)</option>
+              <option value="team-1">Team 01 — Dazzlers</option>
+              <option value="team-2">Team 02 — Dynamos</option>
+            </select>
+            <select
+              value={regCategoryFilter}
+              onChange={(e) => setRegCategoryFilter(e.target.value)}
+              className="px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-bold text-stone-700 focus:outline-none focus:border-[#A91F35]"
+            >
+              <option value="all">All Categories</option>
+              <option value="Sub Junior">Sub Junior</option>
+              <option value="Junior">Junior</option>
+              <option value="Senior">Senior</option>
+              <option value="General">General</option>
+            </select>
+            <select
+              value={regCompFilter}
+              onChange={(e) => setRegCompFilter(e.target.value)}
+              className="px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-bold text-stone-700 focus:outline-none focus:border-[#A91F35]"
+            >
+              <option value="all">All Competitions ({allRegistryCompetitions.length})</option>
+              {allRegistryCompetitions.map(c => (
+                <option key={c.id} value={c.id}>
+                  [{c.code}] {c.title} ({c.category})
+                </option>
+              ))}
+            </select>
           </div>
+
+          {monitoredRegistrations.length === 0 ? (
+            <div className="p-12 text-center bg-stone-50 rounded-2xl border border-dashed border-stone-200 text-xs text-stone-500">
+              No competition registrations match your selected filters.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {monitoredRegistrations.map((comp) => {
+                const scopedList = comp.scopedParticipants || [];
+                const dazCount = scopedList.filter(p => p.teamId === 'team-1').length;
+                const dynCount = scopedList.filter(p => p.teamId === 'team-2').length;
+                return (
+                  <div key={comp.id} className="p-5 rounded-3xl border border-stone-200 bg-stone-50/50 space-y-4 flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-bold text-xs text-[#A91F35] bg-red-100/60 px-2 py-0.5 rounded">
+                          {comp.code}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                            comp.classification === 'Stage' ? 'bg-rose-100 text-[#A91F35]' : comp.classification === 'Off Stage' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'
+                          }`}>
+                            {comp.classification === 'Stage' ? 'ON STAGE' : comp.classification === 'Off Stage' ? 'OFF STAGE' : 'GENERAL'}
+                          </span>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-200 text-stone-800">
+                            {comp.category}
+                          </span>
+                        </div>
+                      </div>
+
+                      <h3 className="text-sm font-bold text-stone-900 mt-2">{comp.title}</h3>
+                      <p className="text-[11px] text-stone-500 mt-0.5">
+                        {comp.venue ? `${comp.venue}${comp.date ? ` • ${comp.date}` : ''}` : 'Venue & Schedule: Not Configured'}
+                      </p>
+
+                      {/* Registered Participants Count */}
+                      <div className="mt-3 p-3 rounded-2xl bg-white border border-stone-200/80 space-y-1.5">
+                        <div className="flex justify-between text-xs font-bold">
+                          <span className="text-stone-700">Enrolled Participants</span>
+                          <span className="text-[#A91F35]">
+                            {scopedList.length}{comp.maxParticipants ? ` / ${comp.maxParticipants} max` : ''}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] text-stone-600">
+                          <span>Dazzlers: <strong>{dazCount}</strong></span>
+                          <span>Dynamos: <strong>{dynCount}</strong></span>
+                        </div>
+                        {comp.maxParticipants && (
+                          <div className="w-full h-1.5 rounded-full bg-stone-200 overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-[#A91F35]"
+                              style={{ width: `${Math.min(100, Math.round((scopedList.length / comp.maxParticipants) * 100))}%` }}
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Actual Participant Roster Preview */}
+                      <div className="mt-3 pt-3 border-t border-stone-200/60 space-y-1.5">
+                        {scopedList.length === 0 ? (
+                          <div className="text-[11px] text-stone-400 italic">No registered participants listed.</div>
+                        ) : (
+                          scopedList.slice(0, 5).map((pt, i) => (
+                            <div key={`${pt.studentId}-${i}`} className="flex items-center justify-between text-[11px] text-stone-700">
+                              <span className="font-semibold truncate max-w-[145px]">{pt.name}</span>
+                              <span className="font-mono text-stone-500 text-[10px]">
+                                {pt.chestNo} ({pt.studentId}) • {pt.teamName}
+                              </span>
+                            </div>
+                          ))
+                        )}
+                        {scopedList.length > 5 && (
+                          <div className="text-[10px] text-[#A91F35] font-bold">
+                            +{scopedList.length - 5} more participant(s) — click View Roster
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="pt-3 border-t border-stone-200 flex items-center justify-between gap-2">
+                      <button
+                        onClick={() => handleOpenEnrollModal(comp)}
+                        className="flex-1 py-1.5 px-3 rounded-xl bg-white border border-stone-300 hover:border-[#A91F35] text-stone-800 text-xs font-bold transition-all"
+                      >
+                        + Enroll Scholar
+                      </button>
+                      <button
+                        onClick={() => handleOpenDetailsModal(comp, 'participants')}
+                        className="py-1.5 px-3 rounded-xl bg-[#A91F35] text-white text-xs font-bold hover:bg-[#851627] transition-all"
+                      >
+                        View Roster ({scopedList.length})
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -1692,10 +1863,11 @@ export default function CompetitionsModule({ activeSection, userSession }) {
               <div>
                 <label className="block text-stone-700 mb-1">Stage / Venue</label>
                 <select
-                  value={formData.venue}
+                  value={formData.venue || ''}
                   onChange={(e) => setFormData({ ...formData, venue: e.target.value })}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs font-bold focus:ring-2 focus:ring-[#A91F35]/20 focus:border-[#A91F35]"
                 >
+                  <option value="">Not Configured</option>
                   {venues.map((v, i) => (
                     <option key={i} value={v}>{v}</option>
                   ))}
@@ -1706,19 +1878,22 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                 <div>
                   <label className="block text-stone-700 mb-1">Date</label>
                   <select
-                    value={formData.date}
+                    value={formData.date || ''}
                     onChange={(e) => setFormData({ ...formData, date: e.target.value })}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs font-bold focus:ring-2 focus:ring-[#A91F35]/20 focus:border-[#A91F35]"
                   >
+                    <option value="">Not Scheduled</option>
                     <option value="Dec 21, 2026">Dec 21, 2026</option>
                     <option value="Dec 22, 2026">Dec 22, 2026</option>
+                    <option value="Dec 23, 2026">Dec 23, 2026</option>
                   </select>
                 </div>
                 <div>
                   <label className="block text-stone-700 mb-1">Time</label>
                   <input
                     type="text"
-                    value={formData.time}
+                    placeholder="Optional (e.g. 10:00 AM)"
+                    value={formData.time || ''}
                     onChange={(e) => setFormData({ ...formData, time: e.target.value })}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs focus:ring-2 focus:ring-[#A91F35]/20 focus:border-[#A91F35]"
                   />
@@ -1760,7 +1935,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                   <h3 className="text-xl font-bold text-stone-900">{activeCompDetails.title}</h3>
                 </div>
                 <p className="text-xs text-stone-500 mt-1">
-                  ID: {activeCompDetails.competitionId || activeCompDetails.id} • {activeCompDetails.category} • {activeCompDetails.venue}
+                  ID: {activeCompDetails.competitionId || activeCompDetails.id} • {activeCompDetails.classification} • {activeCompDetails.category} • {activeCompDetails.venue || 'Venue Not Configured'}
                 </p>
               </div>
               <button
@@ -1808,7 +1983,9 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                   </div>
                   <div className="p-3 rounded-2xl bg-stone-50 border border-stone-200">
                     <span className="text-[10px] font-bold text-stone-500 uppercase">Date & Time</span>
-                    <div className="font-bold text-stone-900 mt-1">{activeCompDetails.date} {activeCompDetails.time}</div>
+                    <div className="font-bold text-stone-900 mt-1">
+                      {activeCompDetails.date ? `${activeCompDetails.date}${activeCompDetails.time ? ` • ${activeCompDetails.time}` : ''}` : 'Not Scheduled'}
+                    </div>
                   </div>
                   <div className="p-3 rounded-2xl bg-stone-50 border border-stone-200">
                     <span className="text-[10px] font-bold text-stone-500 uppercase">Status</span>
@@ -1831,17 +2008,27 @@ export default function CompetitionsModule({ activeSection, userSession }) {
             {/* Sub-Tab 2: Participants */}
             {detailsSubTab === 'participants' && (
               <div className="space-y-4">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs font-bold text-stone-800">
-                    Enrolled Scholars: {activeCompDetails.participants?.length || 0} / {activeCompDetails.maxParticipants}
+                    Enrolled Scholars: {activeCompDetails.participants?.length || 0}
+                    {activeCompDetails.maxParticipants ? ` / ${activeCompDetails.maxParticipants}` : ''}
                   </div>
-                  <button
-                    onClick={() => handleOpenEnrollModal(activeCompDetails)}
-                    className="px-3 py-1.5 rounded-xl bg-[#A91F35] text-white text-xs font-bold flex items-center gap-1.5"
-                  >
-                    <UserPlus className="w-3.5 h-3.5" />
-                    Enroll Participant
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => window.print()}
+                      className="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold flex items-center gap-1.5"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      Print Roster
+                    </button>
+                    <button
+                      onClick={() => handleOpenEnrollModal(activeCompDetails)}
+                      className="px-3 py-1.5 rounded-xl bg-[#A91F35] text-white text-xs font-bold flex items-center gap-1.5"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      Enroll Participant
+                    </button>
+                  </div>
                 </div>
 
                 {activeCompDetails.participants?.length === 0 ? (
@@ -1853,21 +2040,24 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                     <table className="w-full text-left text-xs">
                       <thead className="bg-stone-50 font-bold uppercase text-[10px] text-stone-600">
                         <tr>
+                          <th className="p-3">#</th>
+                          <th className="p-3">Reg ID</th>
                           <th className="p-3">Chest No</th>
                           <th className="p-3">Candidate Name</th>
-                          <th className="p-3">Team Squad</th>
+                          <th className="p-3">Team</th>
+                          <th className="p-3">Category</th>
                           <th className="p-3 text-right">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-stone-100">
                         {activeCompDetails.participants.map((pt, i) => (
-                          <tr key={i} className="hover:bg-stone-50">
+                          <tr key={`${pt.studentId}-${i}`} className="hover:bg-stone-50">
+                            <td className="p-3 font-mono text-stone-400">{i + 1}</td>
+                            <td className="p-3 font-mono text-stone-600">{pt.studentId}</td>
                             <td className="p-3 font-mono font-bold text-[#A91F35]">{pt.chestNo}</td>
-                            <td className="p-3 font-semibold text-stone-900">
-                              <div>{pt.name}</div>
-                              <div className="text-[10px] text-stone-400 font-mono">ID: {pt.studentId}</div>
-                            </td>
+                            <td className="p-3 font-semibold text-stone-900">{pt.name}</td>
                             <td className="p-3 font-medium text-stone-700">{pt.teamName}</td>
+                            <td className="p-3 text-stone-600">{pt.category || activeCompDetails.category}</td>
                             <td className="p-3 text-right">
                               <button
                                 onClick={() => handleRemoveParticipant(activeCompDetails, pt.studentId)}
@@ -2040,7 +2230,10 @@ export default function CompetitionsModule({ activeSection, userSession }) {
 
               <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 text-[11px] text-stone-600 space-y-1">
                 <div>• Candidate must not already be enrolled in this event.</div>
-                <div>• Capacity limit: {activeComp.registeredCount || 0} / {activeComp.maxParticipants || 24} spots taken.</div>
+                <div>
+                  • Current enrollment: {activeComp.registeredCount || 0} candidate(s)
+                  {activeComp.maxParticipants ? ` (Capacity limit: ${activeComp.maxParticipants} max)` : ''}.
+                </div>
               </div>
 
               <div className="pt-2 flex items-center justify-end gap-3 border-t border-stone-100">

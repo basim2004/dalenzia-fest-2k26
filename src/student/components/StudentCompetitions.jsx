@@ -17,12 +17,16 @@ export default function StudentCompetitions({ studentSession }) {
 
   useEffect(() => {
     if (!studentId) return;
-    try {
-      const data = festivalStore.getStudentCompetitions(studentId);
-      setCompetitions(data);
-    } catch (e) {
-      console.error(e);
-    }
+    const syncComps = () => {
+      try {
+        setCompetitions(festivalStore.getStudentCompetitions(studentId));
+      } catch (e) {
+        console.error(e);
+      }
+    };
+    syncComps();
+    const unsub = festivalStore.subscribe(syncComps);
+    return () => unsub();
   }, [studentId]);
 
   const filteredCompetitions = competitions.filter((comp) => {
@@ -136,7 +140,11 @@ export default function StudentCompetitions({ studentSession }) {
                     {comp.title}
                   </h3>
                   <div className="flex items-center gap-2 text-[11px] text-stone-500 mt-1">
-                    <span className="font-semibold text-stone-700">{comp.category}</span>
+                    <span className="font-semibold text-stone-700">
+                      {comp.classification === 'Stage' ? 'ON STAGE' : comp.classification === 'Off Stage' ? 'OFF STAGE' : 'GENERAL'}
+                    </span>
+                    <span>•</span>
+                    <span>{comp.category}</span>
                     <span>•</span>
                     <span>{comp.type} Entry</span>
                   </div>
@@ -145,15 +153,15 @@ export default function StudentCompetitions({ studentSession }) {
                 <div className="bg-stone-50/80 p-3 rounded-2xl border border-stone-200/60 space-y-1.5 text-xs text-stone-600">
                   <div className="flex items-center gap-2">
                     <Calendar className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-                    <span>{comp.date}</span>
+                    <span>{comp.date || 'Date Not Scheduled'}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <Clock className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-                    <span>{comp.time}</span>
+                    <span>{comp.time || 'Time Not Scheduled'}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <MapPin className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-                    <span className="truncate">{comp.venue}</span>
+                    <span className="truncate">{comp.venue || 'Venue Not Configured'}</span>
                   </div>
                 </div>
               </div>

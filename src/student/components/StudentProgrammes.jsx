@@ -51,7 +51,7 @@ export default function StudentProgrammes({ studentSession }) {
                 }`}
               >
                 <ShieldCheck className="w-3 h-3" />
-                <span>{data?.hasAnyPublished ? 'Published Official Allocations' : 'Awaiting Publication'}</span>
+                <span>{data?.hasAnyPublished ? 'Synced Official Programmes' : 'No Programmes Assigned Yet'}</span>
               </span>
             </div>
             <h2 className="text-lg sm:text-xl font-serif font-black text-stone-900">
@@ -65,7 +65,7 @@ export default function StudentProgrammes({ studentSession }) {
           </div>
 
           <div className="text-left sm:text-right text-[11px] text-stone-500">
-            <div className="font-bold text-stone-800">{totalCount} Published Programme(s)</div>
+            <div className="font-bold text-stone-800">{totalCount} Assigned Programme(s)</div>
             <div>
               {data?.lastUpdatedAt
                 ? `Updated: ${new Date(data.lastUpdatedAt).toLocaleString()}`
@@ -130,7 +130,7 @@ export default function StudentProgrammes({ studentSession }) {
                   {p.instructions && <div className="text-[10px] text-stone-500 mt-1">{p.instructions}</div>}
                 </div>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-black shrink-0">
-                  PUBLISHED
+                  {String(p.publicationStatus || 'Active').toUpperCase()}
                 </span>
               </div>
             ))}
@@ -164,7 +164,7 @@ export default function StudentProgrammes({ studentSession }) {
                   {p.instructions && <div className="text-[10px] text-stone-500 mt-1">{p.instructions}</div>}
                 </div>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-black shrink-0">
-                  PUBLISHED
+                  {String(p.publicationStatus || 'Active').toUpperCase()}
                 </span>
               </div>
             ))}
@@ -198,7 +198,7 @@ export default function StudentProgrammes({ studentSession }) {
                   {p.instructions && <div className="text-[10px] text-stone-500 mt-1">{p.instructions}</div>}
                 </div>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-black shrink-0">
-                  PUBLISHED
+                  {String(p.publicationStatus || 'Active').toUpperCase()}
                 </span>
               </div>
             ))}

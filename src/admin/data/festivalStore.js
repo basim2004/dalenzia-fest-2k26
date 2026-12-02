@@ -888,38 +888,121 @@ class FestivalStore {
       };
     }
 
-    // Migrate active competitions safely: preserve valid configured competitions, normalize Minor -> Sub Junior, update Group quotas
+    // Reconcile active competitions safely: preserve valid configured competitions & all 77 Charter items (never drop PRG-SUB/JUN/SEN/GEN)
     if (Array.isArray(currentData.programmeAssignments)) {
+      const seenCompIds = new Set();
       currentData.programmeAssignments = currentData.programmeAssignments
         .filter(p => {
-          const isLegacyDemo = p.id && (p.id.startsWith('PRG-MIN') || p.id.startsWith('PRG-GEN') || p.id.startsWith('PRG-SUB') || p.id.startsWith('PRG-JUN') || p.id.startsWith('PRG-SEN'));
+          if (!p || !p.id) return false;
+          const isLegacyMinOnly = p.id.startsWith('PRG-MIN') && !charterLookupById.has(p.id);
           const hasEvaluations = (currentData.submittedEvaluations || []).some(e => e.assignmentId === p.id || e.competitionId === p.competitionId);
-          return !isLegacyDemo || hasEvaluations || p.manuallyActivated;
+          if (isLegacyMinOnly && !hasEvaluations && !p.manuallyActivated) return false;
+          if (seenCompIds.has(p.id)) return false;
+          seenCompIds.add(p.id);
+          return true;
         })
         .map(p => {
           const masterMatch = charterLookupById.get(p.id) || charterLookupByCode.get(p.code || p.competitionCode);
-          const normCat = normalizeCategoryName(p.category, { migrateLegacy: true });
-          const normCls = normalizeClassification(p.classification || p.format, normCat);
+          const normCat = masterMatch ? masterMatch.category : normalizeCategoryName(p.category, { migrateLegacy: true });
+          const normCls = masterMatch ? masterMatch.classification : normalizeClassification(p.classification || p.format, normCat);
+          const hasExplicitSchedule = Boolean(p.scheduleManuallyConfigured);
+          const cleanVenue = hasExplicitSchedule ? (p.venue || null) : null;
+          const cleanDate = hasExplicitSchedule ? (p.date || null) : null;
+          const cleanTime = hasExplicitSchedule ? (p.time || null) : null;
           return {
             ...p,
+            competitionId: p.competitionId || p.id,
+            competitionCode: p.competitionCode || p.code || masterMatch?.code,
+            code: p.code || p.competitionCode || masterMatch?.code,
+            competitionTitle: p.competitionTitle || p.title || p.name || masterMatch?.name,
+            title: p.title || p.competitionTitle || p.name || masterMatch?.name,
+            name: p.name || p.title || p.competitionTitle || masterMatch?.name,
             category: normCat,
             classification: normCls,
-            format: normCls,
+            format: normCls === 'Stage' ? 'On Stage' : (normCls === 'Off Stage' ? 'Off Stage' : 'General'),
             type: masterMatch ? masterMatch.type : (normCat === 'General' ? 'Group' : (p.type || 'Individual')),
-            requiredMembers: masterMatch ? masterMatch.requiredMembers : (p.requiredMembers ?? null),
+            requiredMembers: masterMatch ? (masterMatch.requiredMembers ?? null) : (p.requiredMembers ?? null),
+            order: masterMatch ? masterMatch.order : (p.order || 999),
+            source: masterMatch ? masterMatch.source : p.source,
+            venue: cleanVenue,
+            stage: cleanVenue,
+            date: cleanDate,
+            time: cleanTime,
+            maxParticipants: p.capacityManuallyConfigured ? p.maxParticipants : null,
             maxEntriesPerTeam: (masterMatch?.type === 'Group' || normCat === 'General' || (p.type || '').toLowerCase() === 'group') ? 2 : 3
           };
         });
-      currentData.programmes = [...currentData.programmeAssignments];
     } else {
       currentData.programmeAssignments = [];
-      currentData.programmes = [];
     }
 
-    // Defensive safeguard: ensure every assignment has assignedJudgeIds, criteria, and evaluationCriteria
+    // Ensure all 77 official Charter competitions exist inside programmeAssignments without duplicating existing records
+    const existingById = new Map(currentData.programmeAssignments.map(c => [c.id, c]));
+    const existingByCode = new Map(currentData.programmeAssignments.map(c => [String(c.competitionCode || c.code || '').toUpperCase(), c]));
+    OFFICIAL_CHARTER_PROGRAMMES.forEach(cp => {
+      if (!existingById.has(cp.id) && !existingByCode.has(String(cp.code).toUpperCase())) {
+        const record = {
+          id: cp.id,
+          competitionId: cp.id,
+          competitionCode: cp.code,
+          code: cp.code,
+          itemNo: cp.itemNo,
+          title: cp.name,
+          competitionTitle: cp.name,
+          name: cp.name,
+          category: cp.category,
+          categoryCode: cp.category === 'Sub Junior' ? 'SUB' : cp.category === 'Junior' ? 'JUN' : cp.category === 'Senior' ? 'SEN' : 'GEN',
+          classification: cp.classification,
+          format: cp.classification === 'Stage' ? 'On Stage' : (cp.classification === 'Off Stage' ? 'Off Stage' : 'General'),
+          type: cp.type,
+          requiredMembers: cp.requiredMembers ?? null,
+          source: cp.source,
+          order: cp.order,
+          isOfficialCharter: true,
+          eligibility: 'Dazzlers & Dynamos',
+          venue: null,
+          stage: null,
+          stageId: null,
+          date: null,
+          time: null,
+          scheduleManuallyConfigured: false,
+          maxParticipants: null,
+          capacityManuallyConfigured: false,
+          maxEntriesPerTeam: cp.type === 'Group' || cp.classification === 'General' ? 2 : 3,
+          assignedJudgeIds: [],
+          participants: [],
+          generalEntries: [],
+          totalParticipants: 0,
+          registeredCount: 0,
+          evaluationCriteria: Array.isArray(cp.evaluationCriteria) && cp.evaluationCriteria.length > 0
+            ? cp.evaluationCriteria
+            : [
+                { id: 'c1', name: 'Content & Expression / തനിമ & പ്രമേയം', maxMarks: 40 },
+                { id: 'c2', name: 'Presentation & Pronunciation / ശൈലി & ഉച്ചാരണം', maxMarks: 30 },
+                { id: 'c3', name: 'Accuracy & Grammar / കൃത്യത & വ്യാകരണം', maxMarks: 20 },
+                { id: 'c4', name: 'Overall Impression / സവിശേഷ പ്രകടനം', maxMarks: 10 }
+              ],
+          totalMaxMarks: cp.maxMarks || 100,
+          maxMarks: cp.maxMarks || 100,
+          judgingGuideline: cp.judgingGuideline || '',
+          description: `Official DALENZIA FEST 2K26 ${cp.category} ${cp.classification} competition: ${cp.name}.`,
+          rules: cp.judgingGuideline || 'Adjudication follows official Dalenzia Fest 2K26 Charter guidelines.',
+          status: 'Upcoming',
+          isPublished: false,
+          publishedAt: null
+        };
+        currentData.programmeAssignments.push(record);
+        existingById.set(record.id, record);
+        existingByCode.set(String(record.code).toUpperCase(), record);
+      }
+    });
+    currentData.programmeAssignments.sort((a, b) => (a.order || 999) - (b.order || 999) || String(a.code || '').localeCompare(String(b.code || '')));
+    currentData.programmes = [...currentData.programmeAssignments];
+
+    // Defensive safeguard: ensure every assignment has valid arrays without fabricating fake judge assignments
     (currentData.programmeAssignments || []).forEach(a => {
-      if (!Array.isArray(a.assignedJudgeIds) || a.assignedJudgeIds.length === 0) {
-        a.assignedJudgeIds = ['JDG-1001'];
+      if (!Array.isArray(a.assignedJudgeIds)) {
+        a.assignedJudgeIds = [];
       }
       if (!Array.isArray(a.evaluationCriteria) || a.evaluationCriteria.length === 0) {
         a.evaluationCriteria = a.criteria || [
@@ -934,6 +1017,7 @@ class FestivalStore {
       }
       if (!a.totalMaxMarks) a.totalMaxMarks = a.maxMarks || 100;
       if (!Array.isArray(a.participants)) a.participants = [];
+      a.totalParticipants = a.participants.length;
     });
     // Canonical student & team mapping strictly enforcing updated Dalenzia 2K26 rosters (23 Dazzlers + 23 Dynamos = 46 active scholars)
     const CANONICAL_STUDENT_MAP = {};
@@ -975,6 +1059,69 @@ class FestivalStore {
         }
       });
     }
+
+    // Reconcile official Team Programme Book student participations onto the 77 central competitions once (idempotent; preserves manual edits & never fabricates unresolved ambiguities)
+    if (!currentData.programmeAssignmentsBookSeededV1) {
+      const compById = new Map((currentData.programmeAssignments || []).map(c => [c.id, c]));
+      const nameOverrides = currentData.centralProgrammeNameOverrides || {};
+      const defOverrides = currentData.centralProgrammeDefOverrides || {};
+      const matchedKeyToStudent = new Map();
+
+      const enrollBookParticipant = (comp, stu, isGeneral = false) => {
+        if (!comp || !stu) return;
+        if (!Array.isArray(comp.participants)) comp.participants = [];
+        if (comp.participants.some(p => p.studentId === stu.id)) return;
+        comp.participants.push({
+          studentId: stu.id,
+          chestNo: stu.chestNo,
+          name: stu.name,
+          teamId: stu.teamId,
+          teamName: stu.teamName,
+          category: normalizeCategoryName(stu.classCategory, { migrateLegacy: true }),
+          entryIndex: 1,
+          entryType: isGeneral ? 'General' : 'Individual',
+          sourceTag: PROGRAMME_BOOK_SOURCE_META.documentName,
+          registeredAt: '2026-12-01'
+        });
+        comp.totalParticipants = comp.participants.length;
+        comp.registeredCount = comp.participants.length;
+      };
+
+      PDF_INDIVIDUAL_ALLOCATIONS.forEach(entry => {
+        const sMatch = matchPdfStudentToDatabase(entry, currentData.registeredStudents, nameOverrides);
+        if (!sMatch.matched || !sMatch.student) return;
+        const stu = sMatch.student;
+        matchedKeyToStudent.set(`${entry.teamId}::${entry.category}::${entry.pdfName.toLowerCase()}`, stu);
+
+        (entry.onStage || []).forEach(pName => {
+          const pMatch = matchPdfProgrammeToExistingCharter(pName, 'ON_STAGE', entry.category, OFFICIAL_CHARTER_PROGRAMMES, defOverrides);
+          if (pMatch.matched && pMatch.programme) {
+            enrollBookParticipant(compById.get(pMatch.programme.id), stu, false);
+          }
+        });
+
+        (entry.offStage || []).forEach(pName => {
+          const pMatch = matchPdfProgrammeToExistingCharter(pName, 'OFF_STAGE', entry.category, OFFICIAL_CHARTER_PROGRAMMES, defOverrides);
+          if (pMatch.matched && pMatch.programme) {
+            enrollBookParticipant(compById.get(pMatch.programme.id), stu, false);
+          }
+        });
+      });
+
+      PDF_GENERAL_ALLOCATIONS.forEach(gEntry => {
+        const stu = matchedKeyToStudent.get(`${gEntry.teamId}::${gEntry.category}::${gEntry.pdfName.toLowerCase()}`);
+        if (!stu) return;
+        (gEntry.programmes || []).forEach(pName => {
+          const pMatch = matchPdfProgrammeToExistingCharter(pName, 'GENERAL', 'General', OFFICIAL_CHARTER_PROGRAMMES, defOverrides);
+          if (pMatch.matched && pMatch.programme) {
+            enrollBookParticipant(compById.get(pMatch.programme.id), stu, true);
+          }
+        });
+      });
+
+      currentData.programmeAssignmentsBookSeededV1 = true;
+    }
+    currentData.programmes = [...(currentData.programmeAssignments || [])];
 
     // Sync team student rosters and members strictly using unique student IDs
     currentData.teams.forEach(team => {
@@ -4873,7 +5020,7 @@ class FestivalStore {
     });
 
     const pendingRegistrations = competitions.filter(c =>
-      !c.assignedJudgeIds || c.assignedJudgeIds.length === 0 || !c.participants || c.participants.length < 2
+      !c.participants || c.participants.length === 0
     ).length;
 
     // Category breakdown (Sub Junior, Junior, Senior, General)
@@ -4891,10 +5038,10 @@ class FestivalStore {
       else categoryBreakdown.General++;
     });
 
-    // Venue breakdown
+    // Venue breakdown (only when configured)
     const venueBreakdown = {};
     competitions.forEach(c => {
-      const v = c.venue || 'Main Stage';
+      const v = c.venue || 'Not Configured';
       venueBreakdown[v] = (venueBreakdown[v] || 0) + 1;
     });
 
@@ -4930,7 +5077,8 @@ class FestivalStore {
     type = 'all',
     category = 'all',
     status = 'all',
-    sortBy = 'date',
+    teamId = 'all',
+    sortBy = 'order',
     sortOrder = 'asc'
   } = {}) {
     let list = (this.data.programmeAssignments || []).map(c => {
@@ -4938,8 +5086,14 @@ class FestivalStore {
         (this.data.judges || []).find(j => j.id === jid)
       ).filter(Boolean);
 
-      const registeredCount = Array.isArray(c.participants) ? c.participants.length : (c.totalParticipants || 0);
-      const maxParticipants = c.maxParticipants || (c.type === 'Group' || c.type === 'General' ? 16 : 24);
+      const participants = Array.isArray(c.participants) ? c.participants : [];
+      const registeredCount = participants.length;
+      const maxParticipants = c.capacityManuallyConfigured && Number(c.maxParticipants) > 0
+        ? Number(c.maxParticipants)
+        : (typeof c.maxParticipants === 'number' && c.maxParticipants > 0 && c.scheduleManuallyConfigured ? c.maxParticipants : null);
+
+      const dazzlersParticipants = participants.filter(p => p.teamId === 'team-1');
+      const dynamosParticipants = participants.filter(p => p.teamId === 'team-2');
 
       const submittedEvaluationsCount = (this.data.submittedEvaluations || []).filter(se =>
         se.assignmentId === c.id || se.competitionId === c.competitionId
@@ -4951,25 +5105,32 @@ class FestivalStore {
 
       const compClassification = c.classification || (c.type === 'General' || c.category === 'General' ? 'General' : (c.format === 'Off Stage' ? 'Off Stage' : 'Stage'));
       const compCategory = compClassification === 'General' ? 'General' : (c.category || 'Senior');
-      const compType = compClassification === 'General' ? 'General' : (c.type || 'Individual');
+      const compType = compClassification === 'General' ? 'Group' : (c.type || 'Individual');
+      const hasSchedule = Boolean(c.scheduleManuallyConfigured && (c.venue || c.date || c.time));
 
       return {
         id: c.id,
-        competitionId: c.competitionId,
-        code: c.competitionCode,
-        competitionCode: c.competitionCode,
-        title: c.competitionTitle,
-        competitionTitle: c.competitionTitle,
+        competitionId: c.competitionId || c.id,
+        code: c.competitionCode || c.code,
+        competitionCode: c.competitionCode || c.code,
+        title: c.competitionTitle || c.title || c.name,
+        competitionTitle: c.competitionTitle || c.title || c.name,
+        order: c.order || 999,
+        itemNo: c.itemNo || null,
         classification: compClassification,
         format: c.format || (compClassification === 'Stage' ? 'On Stage' : (compClassification === 'Off Stage' ? 'Off Stage' : 'General')),
         category: compCategory,
         type: compType,
-        venue: c.venue || (compClassification === 'Stage' ? 'Cordova Grand Stage (Stage 01)' : 'Academic Halls'),
-        date: c.date || 'Dec 21, 2026',
-        time: c.time || '10:00 AM',
+        requiredMembers: c.requiredMembers ?? null,
+        venue: hasSchedule ? (c.venue || null) : null,
+        date: hasSchedule ? (c.date || null) : null,
+        time: hasSchedule ? (c.time || null) : null,
+        scheduleConfigured: hasSchedule,
         totalParticipants: registeredCount,
         registeredCount,
         maxParticipants,
+        dazzlersCount: dazzlersParticipants.length,
+        dynamosCount: dynamosParticipants.length,
         assignedJudgeIds: c.assignedJudgeIds || [],
         assignedJudgesCount: assignedJudges.length,
         assignedJudges,
@@ -4982,42 +5143,60 @@ class FestivalStore {
         status: c.status || 'Upcoming',
         isPublished: Boolean(c.isPublished),
         publishedAt: c.publishedAt || null,
-        participants: c.participants || [],
-        rules: c.rules || 'Standard official festival rubric and 10-minute timer apply.',
-        description: c.description || 'Premier competitive festival event for enrolled scholars.',
-        eligibility: c.eligibility || 'Open',
-        registrationStartDate: c.registrationStartDate || 'Dec 01, 2026',
-        registrationCloseDate: c.registrationCloseDate || 'Dec 20, 2026',
+        participants,
+        rules: c.rules || 'Official Dalenzia Fest 2K26 Charter judging guidelines apply.',
+        description: c.description || `Official Dalenzia Fest 2K26 ${compCategory} ${compClassification} competition.`,
+        eligibility: c.eligibility || 'Dazzlers & Dynamos',
         submittedEvaluationsCount,
         resultPoster
       };
     });
 
-    // Apply Search
+    // Apply Search (Competition name/code, Classification, Category, Venue, OR Participant name/chestNo)
     if (query && query.trim() !== '') {
       const q = query.trim().toLowerCase();
       list = list.filter(c =>
-        c.title.toLowerCase().includes(q) ||
-        c.code.toLowerCase().includes(q) ||
-        c.classification.toLowerCase().includes(q) ||
-        c.category.toLowerCase().includes(q) ||
-        c.venue.toLowerCase().includes(q)
+        (c.title || '').toLowerCase().includes(q) ||
+        (c.code || '').toLowerCase().includes(q) ||
+        (c.classification || '').toLowerCase().includes(q) ||
+        (c.category || '').toLowerCase().includes(q) ||
+        (c.venue || '').toLowerCase().includes(q) ||
+        (c.participants || []).some(p =>
+          (p.name || '').toLowerCase().includes(q) ||
+          (p.chestNo || '').toLowerCase().includes(q) ||
+          (p.studentId || '').toLowerCase().includes(q)
+        )
       );
     }
 
     // Apply Classification Filter
     if (classification && classification !== 'all') {
-      list = list.filter(c => (c.classification || '').toLowerCase() === classification.toLowerCase());
+      const clsLower = classification.toLowerCase();
+      list = list.filter(c => {
+        const val = (c.classification || '').toLowerCase();
+        if (clsLower === 'on stage' || clsLower === 'on_stage') return val === 'stage';
+        if (clsLower === 'off_stage') return val === 'off stage';
+        return val === clsLower;
+      });
     }
 
     // Apply Type Filter
     if (type && type !== 'all') {
-      list = list.filter(c => c.type.toLowerCase() === type.toLowerCase());
+      list = list.filter(c => (c.type || '').toLowerCase() === type.toLowerCase());
     }
 
     // Apply Category Filter
     if (category && category !== 'all') {
-      list = list.filter(c => c.category.toLowerCase() === category.toLowerCase());
+      const targetCat = normalizeCategoryName(category, { migrateLegacy: true }).toLowerCase();
+      list = list.filter(c => normalizeCategoryName(c.category, { migrateLegacy: true }).toLowerCase() === targetCat);
+    }
+
+    // Apply Team Filter
+    if (teamId && teamId !== 'all') {
+      list = list.map(c => ({
+        ...c,
+        participants: (c.participants || []).filter(p => p.teamId === teamId)
+      })).filter(c => c.participants.length > 0);
     }
 
     // Apply Status Filter
@@ -5025,23 +5204,28 @@ class FestivalStore {
       if (status === 'Published') {
         list = list.filter(c => c.isPublished || c.status === 'Published' || c.status === 'Approved');
       } else if (status === 'Upcoming') {
-        list = list.filter(c => c.status === 'Upcoming' || c.status === 'Registration Open' || c.status === 'Draft' || c.status === 'Assigned');
+        list = list.filter(c => c.status === 'Upcoming' || c.status === 'Registration Open' || c.status === 'Draft' || c.status === 'Assigned' || c.status === 'Scheduled');
       } else if (status === 'Ongoing') {
         list = list.filter(c => c.status === 'Ongoing' || c.status === 'In Progress');
       } else {
-        list = list.filter(c => c.status.toLowerCase() === status.toLowerCase());
+        list = list.filter(c => (c.status || '').toLowerCase() === status.toLowerCase());
       }
     }
 
     // Sort
     list.sort((a, b) => {
+      if (sortBy === 'order') {
+        const diff = (a.order || 999) - (b.order || 999);
+        if (diff !== 0) return sortOrder === 'desc' ? -diff : diff;
+        return String(a.code || '').localeCompare(String(b.code || ''));
+      }
       let valA = a[sortBy] ?? '';
       let valB = b[sortBy] ?? '';
       if (typeof valA === 'string') valA = valA.toLowerCase();
       if (typeof valB === 'string') valB = valB.toLowerCase();
       if (valA < valB) return sortOrder === 'desc' ? 1 : -1;
       if (valA > valB) return sortOrder === 'desc' ? -1 : 1;
-      return 0;
+      return (a.order || 999) - (b.order || 999);
     });
 
     return list;
@@ -5065,30 +5249,34 @@ class FestivalStore {
       rp.competitionId === c.competitionId || rp.competitionCode === c.competitionCode
     ) || null;
 
+    const hasSchedule = Boolean(c.scheduleManuallyConfigured && (c.venue || c.date || c.time));
+
     return {
       id: c.id,
-      competitionId: c.competitionId,
-      code: c.competitionCode,
-      competitionCode: c.competitionCode,
-      title: c.competitionTitle,
-      competitionTitle: c.competitionTitle,
+      competitionId: c.competitionId || c.id,
+      code: c.competitionCode || c.code,
+      competitionCode: c.competitionCode || c.code,
+      title: c.competitionTitle || c.title || c.name,
+      competitionTitle: c.competitionTitle || c.title || c.name,
+      classification: c.classification || (c.category === 'General' ? 'General' : 'Stage'),
       category: c.category || 'General',
       type: c.type || 'Individual',
-      venue: c.venue || 'Cordova Grand Stage (Stage 01)',
-      date: c.date || 'Dec 21, 2026',
-      time: c.time || '10:00 AM',
+      requiredMembers: c.requiredMembers ?? null,
+      venue: hasSchedule ? (c.venue || null) : null,
+      date: hasSchedule ? (c.date || null) : null,
+      time: hasSchedule ? (c.time || null) : null,
+      scheduleConfigured: hasSchedule,
       totalParticipants: Array.isArray(c.participants) ? c.participants.length : (c.totalParticipants || 0),
-      maxParticipants: c.maxParticipants || (c.type === 'Group' ? 16 : 24),
+      registeredCount: Array.isArray(c.participants) ? c.participants.length : 0,
+      maxParticipants: c.capacityManuallyConfigured && Number(c.maxParticipants) > 0 ? Number(c.maxParticipants) : null,
       assignedJudgeIds: c.assignedJudgeIds || [],
       assignedJudges,
       evaluationCriteria: c.evaluationCriteria || [],
       totalMaxMarks: c.totalMaxMarks || 100,
       instructions: c.instructions || '',
-      rules: c.rules || 'Official festival competition rubric applies.',
-      description: c.description || 'Festival competitive arena event.',
-      eligibility: c.eligibility || 'Open',
-      registrationStartDate: c.registrationStartDate || 'Dec 01, 2026',
-      registrationCloseDate: c.registrationCloseDate || 'Dec 20, 2026',
+      rules: c.rules || 'Official Dalenzia Fest 2K26 Charter judging rubric applies.',
+      description: c.description || 'Official Dalenzia Fest 2K26 competition.',
+      eligibility: c.eligibility || 'Dazzlers & Dynamos',
       status: c.status || 'Upcoming',
       isPublished: Boolean(c.isPublished),
       publishedAt: c.publishedAt || null,
@@ -5199,15 +5387,37 @@ class FestivalStore {
     }
     if (updateFields.category) comp.category = updateFields.category;
     if (updateFields.type) comp.type = updateFields.type === 'group' || updateFields.type === 'Group' ? 'Group' : 'Individual';
-    if (updateFields.venue) comp.venue = updateFields.venue;
-    if (updateFields.date) comp.date = updateFields.date;
-    if (updateFields.time) comp.time = updateFields.time;
+    if (updateFields.venue !== undefined) {
+      const cleanV = String(updateFields.venue || '').trim();
+      comp.venue = (cleanV && cleanV !== 'Not Configured') ? cleanV : null;
+      comp.stage = comp.venue;
+    }
+    if (updateFields.date !== undefined) {
+      const cleanD = String(updateFields.date || '').trim();
+      comp.date = (cleanD && cleanD !== 'Not Scheduled' && cleanD !== 'TBA') ? cleanD : null;
+    }
+    if (updateFields.time !== undefined) {
+      const cleanT = String(updateFields.time || '').trim();
+      comp.time = (cleanT && cleanT !== 'Not Scheduled' && cleanT !== 'TBA') ? cleanT : null;
+    }
+    if (updateFields.venue !== undefined || updateFields.date !== undefined || updateFields.time !== undefined) {
+      comp.scheduleManuallyConfigured = Boolean(comp.venue || comp.date || comp.time);
+    }
     if (updateFields.status) comp.status = updateFields.status;
     if (updateFields.rules) comp.rules = updateFields.rules;
     if (updateFields.description) comp.description = updateFields.description;
     if (updateFields.eligibility) comp.eligibility = updateFields.eligibility;
     if (updateFields.instructions) comp.instructions = updateFields.instructions;
-    if (updateFields.maxParticipants) comp.maxParticipants = parseInt(updateFields.maxParticipants, 10);
+    if (updateFields.maxParticipants !== undefined) {
+      const parsedCap = parseInt(updateFields.maxParticipants, 10);
+      if (parsedCap > 0) {
+        comp.maxParticipants = parsedCap;
+        comp.capacityManuallyConfigured = true;
+      } else {
+        comp.maxParticipants = null;
+        comp.capacityManuallyConfigured = false;
+      }
+    }
     if (updateFields.totalMaxMarks) comp.totalMaxMarks = parseInt(updateFields.totalMaxMarks, 10);
 
     if (Array.isArray(updateFields.evaluationCriteria)) {
@@ -5217,6 +5427,9 @@ class FestivalStore {
     if (Array.isArray(updateFields.assignedJudgeIds)) {
       comp.assignedJudgeIds = updateFields.assignedJudgeIds;
     }
+
+    comp.updatedAt = new Date().toISOString();
+    syncCompetitionToFirebase(comp).catch(() => {});
 
     // Sync in resultPosters if published
     (this.data.resultPosters || []).forEach(rp => {
@@ -5296,8 +5509,8 @@ class FestivalStore {
     }
 
     const isGroupEvent = isGroupOrGeneralProgramme(comp);
-    const max = comp.maxParticipants || (isGroupEvent ? ((comp.requiredMembers || 4) * 4) : 24);
-    if (comp.participants.length >= max) {
+    const max = (comp.maxParticipants && Number(comp.maxParticipants) > 0) ? Number(comp.maxParticipants) : null;
+    if (max && comp.participants.length >= max) {
       throw new Error(`Registration limit reached for this event (${max} max participants).`);
     }
 
@@ -10316,15 +10529,29 @@ class FestivalStore {
   }
 
   getTeamProgrammesForRegistration(teamId) {
-    const programmes = this.data.programmes || [];
+    const team = (this.data.teams || []).find(t => t.id === teamId);
+    const teamStudentIds = new Set((team?.students || []).map(s => s.id));
+    const programmes = this.data.programmeAssignments || this.data.programmes || [];
     const registrations = (this.data.programmeTeamRegistrations || []).filter(r => r.teamId === teamId);
 
     return programmes.map(prg => {
+      const centralTeamParticipants = (prg.participants || []).filter(p => p.teamId === teamId || teamStudentIds.has(p.studentId));
       const reg = registrations.find(r => r.programmeId === prg.id || r.programmeId === prg.code);
+      const mergedStudentIds = Array.from(new Set([
+        ...centralTeamParticipants.map(p => p.studentId),
+        ...(reg?.studentIds || [])
+      ])).filter(Boolean);
       return {
         ...prg,
-        isRegistered: Boolean(reg),
-        registrationDetails: reg || null
+        isRegistered: centralTeamParticipants.length > 0 || Boolean(reg),
+        teamParticipants: centralTeamParticipants,
+        registrationDetails: reg || (centralTeamParticipants.length > 0 ? {
+          programmeId: prg.id,
+          teamId,
+          studentIds: mergedStudentIds,
+          status: 'Confirmed',
+          notes: ''
+        } : null)
       };
     });
   }
@@ -10694,7 +10921,7 @@ class FestivalStore {
 
     assignments.forEach(a => {
       const isParticipant = (a.participants || []).some(p =>
-        p.studentId === student.id || p.chestNo === student.chestNo || (p.name && p.name.toLowerCase() === student.name.toLowerCase())
+        p.studentId === student.id || p.chestNo === student.chestNo
       );
 
       if (isParticipant) {
@@ -10702,24 +10929,29 @@ class FestivalStore {
         let status = 'Registered';
         if (isPublished) status = 'Result Published';
         else if (a.status === 'Completed' || a.status === 'Submitted' || a.status === 'Verified' || a.status === 'Approved') status = 'Completed';
-        else if (a.status === 'In Progress' || a.status === 'Evaluating') status = 'In Progress';
+        else if (a.status === 'In Progress' || a.status === 'Evaluating' || a.status === 'Ongoing') status = 'Ongoing';
+        else if (a.status === 'Draft') status = 'Draft';
         else status = 'Upcoming';
+
+        const hasSchedule = Boolean(a.scheduleManuallyConfigured && (a.venue || a.date || a.time));
+        const compCls = a.classification || (a.category === 'General' ? 'General' : (a.format === 'Off Stage' ? 'Off Stage' : 'Stage'));
 
         myComps.push({
           id: a.id,
-          competitionId: a.competitionId,
-          code: a.competitionCode,
-          title: a.competitionTitle,
+          competitionId: a.competitionId || a.id,
+          code: a.competitionCode || a.code,
+          title: a.competitionTitle || a.title || a.name,
+          classification: compCls,
           category: a.category,
           type: a.type || 'Individual',
-          venue: a.venue,
-          date: a.date,
-          time: a.time,
+          venue: hasSchedule ? (a.venue || null) : null,
+          date: hasSchedule ? (a.date || null) : null,
+          time: hasSchedule ? (a.time || null) : null,
           status,
           isPublished,
           instructions: a.instructions,
           rules: a.rules,
-          totalParticipants: a.totalParticipants || (a.participants || []).length
+          totalParticipants: Array.isArray(a.participants) ? a.participants.length : (a.totalParticipants || 0)
         });
       }
     });
@@ -10731,21 +10963,20 @@ class FestivalStore {
     const student = (this.data.registeredStudents || []).find(s => s.id === studentId || s.chestNo === studentId);
     if (!student) return [];
 
-    const registrations = this.data.programmeTeamRegistrations || [];
-    const myRegs = registrations.filter(r =>
-      (r.studentIds || []).includes(student.id) || (r.teamId && r.teamId === student.teamId)
-    );
-
-    const programmes = this.data.programmes || [];
+    const competitions = this.data.programmeAssignments || [];
     const result = [];
 
-    programmes.forEach(p => {
-      const match = myRegs.find(r => r.programmeId === p.id || r.programmeCode === p.code || r.programmeId === p.code);
-      if (match || p.category === 'Inauguration' || p.category === 'Award Ceremony') {
+    competitions.forEach(p => {
+      const isEnrolled = (p.participants || []).some(pt =>
+        pt.studentId === student.id || pt.chestNo === student.chestNo
+      );
+      if (isEnrolled && p.status !== 'Draft') {
         result.push({
           ...p,
-          isExplicitlyRegistered: Boolean(match),
-          registrationRole: match ? 'Official Squad Delegate' : 'Festival Attendee'
+          title: p.competitionTitle || p.title || p.name,
+          code: p.competitionCode || p.code,
+          isExplicitlyRegistered: true,
+          registrationRole: p.classification === 'General' ? 'General Programme Participant' : 'Official Competition Participant'
         });
       }
     });
@@ -14445,20 +14676,48 @@ class FestivalStore {
 
   /**
    * Student Portal Read-Only View:
-   * Strictly scoped to studentId, returning ONLY Published allocations separated into ON_STAGE, OFF_STAGE, GENERAL.
+   * Strictly scoped to studentId, reading directly from the unified central programmeAssignments
+   * separated cleanly into ON_STAGE, OFF_STAGE, GENERAL.
    */
   getPublishedStudentCentralProgrammes(studentId) {
     const stu = (this.data.registeredStudents || []).find(s => s.id === studentId || s.chestNo === studentId);
     if (!stu) return { student: null, onStage: [], offStage: [], general: [], hasAnyPublished: false, lastUpdatedAt: null };
 
-    const rows = this.getStudentWiseCentralAllocations({ teamId: stu.teamId, publishedOnly: true });
-    const mine = rows.find(r => r.studentId === stu.id) || { onStage: [], offStage: [], general: [], isExplicitNilOnStage: false };
+    const assignments = (this.data.programmeAssignments || []).filter(a => a.status !== 'Draft');
+    const onStage = [];
+    const offStage = [];
+    const general = [];
 
-    const allTimestamps = [...mine.onStage, ...mine.offStage, ...mine.general]
+    assignments.forEach(a => {
+      const matchPt = (a.participants || []).find(p => p.studentId === stu.id || p.chestNo === stu.chestNo);
+      if (!matchPt) return;
+
+      const compCls = a.classification || (a.category === 'General' ? 'General' : (a.format === 'Off Stage' ? 'Off Stage' : 'Stage'));
+      const progType = compCls === 'General' ? 'GENERAL' : (compCls === 'Off Stage' ? 'OFF_STAGE' : 'ON_STAGE');
+      const item = {
+        allocationId: `${stu.id}-${a.id}`,
+        programmeId: a.id,
+        programmeCode: a.competitionCode || a.code,
+        officialName: a.competitionTitle || a.title || a.name,
+        programmeType: progType,
+        applicableCategory: a.category,
+        publicationStatus: a.status || 'Scheduled',
+        instructions: a.instructions || '',
+        updatedAt: a.updatedAt || matchPt.registeredAt || null,
+        publishedAt: a.publishedAt || null
+      };
+      if (progType === 'ON_STAGE') onStage.push(item);
+      else if (progType === 'OFF_STAGE') offStage.push(item);
+      else general.push(item);
+    });
+
+    const allTimestamps = [...onStage, ...offStage, ...general]
       .map(x => x.publishedAt || x.updatedAt)
       .filter(Boolean)
       .sort()
       .reverse();
+
+    const isExplicitNilOnStage = stu.id === 'STU-1036' && onStage.length === 0;
 
     return {
       student: {
@@ -14469,11 +14728,11 @@ class FestivalStore {
         teamName: stu.teamName,
         category: normalizeCategoryName(stu.classCategory, { migrateLegacy: true })
       },
-      onStage: mine.onStage,
-      offStage: mine.offStage,
-      general: mine.general,
-      isExplicitNilOnStage: mine.isExplicitNilOnStage,
-      hasAnyPublished: mine.onStage.length + mine.offStage.length + mine.general.length > 0,
+      onStage,
+      offStage,
+      general,
+      isExplicitNilOnStage,
+      hasAnyPublished: onStage.length + offStage.length + general.length > 0,
       lastUpdatedAt: allTimestamps[0] || null
     };
   }
