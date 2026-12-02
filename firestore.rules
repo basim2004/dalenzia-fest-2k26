@@ -79,6 +79,12 @@ service cloud.firestore {
       allow create, update, delete: if isMainAdmin() || isConvener() || isAuthenticated();
     }
 
+    // Central Student-Wise Programme Allocations (Links Existing Students <-> Existing 77 Programmes)
+    match /student_programme_allocations/{allocId} {
+      allow read: if isConvener() || isMainAdmin() || resource.data.status == 'PUBLISHED';
+      allow create, update, delete: if isMainAdmin() || isConvener();
+    }
+
     // Central Programme Management & Student-Wise Allocations (Single Source of Truth)
     match /central_programmes/{progId} {
       // Only published programmes are publicly/portal-readable; Admin & Convener can read drafts too

@@ -16,8 +16,10 @@ import {
   Compass
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
+import StudentProgrammeAllocationTab from '../../components/StudentProgrammeAllocationTab';
 
-export default function ConvenerEvents() {
+export default function ConvenerEvents({ convenerSession = null }) {
+  const [activeTab, setActiveTab] = useState('allocations'); // 'events' | 'allocations'
   const [competitions, setCompetitions] = useState(() => festivalStore.getCompetitions());
   const [stages, setStages] = useState(() => festivalStore.getProgrammeStages());
   const [searchQuery, setSearchQuery] = useState('');
@@ -118,19 +120,49 @@ export default function ConvenerEvents() {
   return (
     <div className="space-y-6">
       {/* Top Header Card */}
-      <div className="bg-white rounded-3xl p-5 sm:p-6 border border-stone-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-serif font-bold text-stone-900">Competition & Event Operations</h2>
-          <p className="text-xs text-stone-500">Event syllabus guidelines, stage arenas, participant rosters and judge alignment</p>
+      <div className="bg-white rounded-3xl p-5 sm:p-6 border border-stone-200 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-serif font-bold text-stone-900">Competition & Event Operations</h2>
+            <p className="text-xs text-stone-500">Official 77 Charter programmes, student-wise allocations, arenas & judge alignment</p>
+          </div>
+          {activeTab === 'events' && (
+            <button
+              onClick={openCreateModal}
+              className="px-4 py-2.5 rounded-2xl bg-[#A91F35] text-white hover:bg-[#8B1A2C] text-xs font-bold shadow-md flex items-center gap-2 self-start sm:self-auto transition-all active:scale-95"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add Competition Event</span>
+            </button>
+          )}
         </div>
-        <button
-          onClick={openCreateModal}
-          className="px-4 py-2.5 rounded-2xl bg-[#A91F35] text-white hover:bg-[#8B1A2C] text-xs font-bold shadow-md flex items-center gap-2 self-start sm:self-auto transition-all active:scale-95"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Add Competition Event</span>
-        </button>
+
+        <div className="flex flex-wrap gap-2 pt-2 border-t border-stone-100">
+          <button
+            onClick={() => setActiveTab('allocations')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'allocations' ? 'bg-[#A91F35] text-white shadow-xs' : 'bg-[#F7F3E9] text-stone-700 hover:bg-stone-200'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>Student-Wise Programme Allocation</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('events')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'events' ? 'bg-[#A91F35] text-white shadow-xs' : 'bg-[#F7F3E9] text-stone-700 hover:bg-stone-200'
+            }`}
+          >
+            <Trophy className="w-3.5 h-3.5" />
+            <span>Competitions & Events Directory ({competitions.length})</span>
+          </button>
+        </div>
       </div>
+
+      {activeTab === 'allocations' ? (
+        <StudentProgrammeAllocationTab userSession={convenerSession} portalRole="CONVENER" />
+      ) : (
+        <>
 
       {/* Toast Notification */}
       <AnimatePresence>
@@ -399,6 +431,8 @@ export default function ConvenerEvents() {
           </div>
         )}
       </AnimatePresence>
+        </>
+      )}
     </div>
   );
 }

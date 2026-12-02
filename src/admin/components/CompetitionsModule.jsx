@@ -8,13 +8,15 @@ import {
 } from 'lucide-react';
 import { festivalStore } from '../data/festivalStore';
 import ProgrammeChartDualModal from '../../components/ProgrammeChartDualModal';
+import StudentProgrammeAllocationTab from '../../components/StudentProgrammeAllocationTab';
 
-export default function CompetitionsModule({ activeSection }) {
+export default function CompetitionsModule({ activeSection, userSession }) {
   const [isTwoPageChartOpen, setIsTwoPageChartOpen] = useState(false);
-  // Navigation tabs: 'overview' | 'directory' | 'registration' | 'judges' | 'reports'
+  // Navigation tabs: 'overview' | 'charter' | 'allocations' | 'directory' | 'registration' | 'judges' | 'reports'
   const [activeTab, setActiveTab] = useState(() => {
     if (typeof window !== 'undefined') {
       const hash = window.location.hash.toLowerCase();
+      if (hash.includes('allocation')) return 'allocations';
       if (hash.includes('directory') || hash.includes('list')) return 'directory';
       if (hash.includes('registration') || hash.includes('enrolment')) return 'registration';
       if (hash.includes('judge') || hash.includes('rubric')) return 'judges';
@@ -457,6 +459,7 @@ export default function CompetitionsModule({ activeSection }) {
           {[
             { id: 'overview', label: 'Dashboard & Classification Metrics', icon: Trophy },
             { id: 'charter', label: 'Programme Chart & Charter (77)', icon: BookOpen },
+            { id: 'allocations', label: 'Student-Wise Programme Allocation', icon: Users },
             { id: 'directory', label: `Competition Directory (${competitions.length})`, icon: Layers },
             { id: 'registration', label: 'Registration Monitoring', icon: UserCheck },
             { id: 'judges', label: 'Adjudicator & Rubric Sync', icon: Shield },
@@ -812,6 +815,13 @@ export default function CompetitionsModule({ activeSection }) {
             </div>
           )}
         </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* TAB: STUDENT-WISE PROGRAMME ALLOCATION */}
+      {/* ========================================================================= */}
+      {activeTab === 'allocations' && (
+        <StudentProgrammeAllocationTab userSession={userSession} portalRole={userSession?.role || 'MAIN_ADMIN'} />
       )}
 
       {/* ========================================================================= */}

@@ -29,6 +29,7 @@ export const COLLECTIONS = {
   REGISTRATIONS: "registrations",
   STUDENTS: "students",
   PROGRAMMES: "programmes",
+  STUDENT_PROGRAMME_ALLOCATIONS: "student_programme_allocations",
   CENTRAL_PROGRAMMES: "central_programmes",
   CENTRAL_PROGRAMME_REVIEWS: "central_programme_reviews",
   CENTRAL_PROGRAMME_HISTORY: "central_programme_history",
@@ -629,6 +630,56 @@ export async function syncCentralProgrammeBackupToFirebase(backupPayload) {
     return { success: true };
   } catch (error) {
     return { success: false, error: error.message };
+  }
+}
+
+// ============================================================================
+// STUDENT-WISE PROGRAMME ALLOCATIONS (LINKED TO EXISTING 77 PROGRAMMES)
+// ============================================================================
+
+export async function syncStudentProgrammeAllocationToFirebase(allocRecord) {
+  try {
+    if (isIsolatedTestEnv() || !db || !allocRecord?.id) {
+      return { success: false, error: "Skipped or missing allocation ID" };
+    }
+    const docRef = doc(db, COLLECTIONS.STUDENT_PROGRAMME_ALLOCATIONS, String(allocRecord.id));
+    await setDoc(docRef, {
+      ...allocRecord,
+      syncedAt: serverTimestamp()
+    }, { merge: true });
+    return { success: true, id: allocRecord.id };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+}
+
+export async function deleteStudentProgrammeAllocationFromFirebase(allocId) {
+  try {
+    if (isIsolatedTestEnv() || !db || !allocId) {
+      return { success: false };
+    }
+    const { deleteDoc } = await import("firebase/firestore");
+    const docRef = doc(db, COLLECTIONS.STUDENT_PROGRAMME_ALLOCATIONS, String(allocId));
+    await deleteDoc(docRef);
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+}
+
+export function subscribeToStudentProgrammeAllocations(onUpdate, onError) {
+  if (isIsolatedTestEnv() || !db) return () => {};
+  try {
+    const colRef = collection(db, COLLECTIONS.STUDENT_PROGRAMME_ALLOCATIONS);
+    return onSnapshot(colRef, (snapshot) => {
+      const list = [];
+      snapshot.forEach((d) => list.push({ id: d.id, ...d.data() }));
+      if (onUpdate) onUpdate(list);
+    }, (err) => {
+      if (onError) onError(err);
+    });
+  } catch (error) {
+    return () => {};
   }
 }
 

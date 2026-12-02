@@ -9,7 +9,6 @@ import StudentsModule from './components/StudentsModule';
 import CompetitionsModule from './components/CompetitionsModule';
 import ScoringCalculatorModule from './components/ScoringCalculatorModule';
 import ProgrammesModule from './components/ProgrammesModule';
-import CentralProgrammeManagement from '../components/CentralProgrammeManagement';
 import GuestsModule from './components/GuestsModule';
 import ScheduleModule from './components/ScheduleModule';
 import GalleryModule from './components/GalleryModule';
@@ -192,7 +191,7 @@ export default function AdminPortal({ onNavigatePublic }) {
       ) : activeModule === 'students' || activeModule.startsWith('students') ? (
         <StudentsModule activeSection={activeModule} />
       ) : activeModule === 'competitions' || activeModule.startsWith('competitions') ? (
-        <CompetitionsModule activeSection={activeModule} />
+        <CompetitionsModule activeSection={activeModule} userSession={userSession} />
       ) : activeModule === 'results' || activeModule.startsWith('results') ? (
         <ScoringCalculatorModule activeSection={activeModule} />
       ) : activeModule === 'programme_guests' || activeModule.startsWith('programme_guests') ? (
@@ -207,10 +206,8 @@ export default function AdminPortal({ onNavigatePublic }) {
         <AnnouncementsModule activeSection={activeModule} />
       ) : activeModule === 'reports' || activeModule.startsWith('reports') ? (
         <ReportsModule activeSection={activeModule} />
-      ) : activeModule === 'programme' ? (
-        <CentralProgrammeManagement userSession={userSession} portalRole={userSession?.role || 'MAIN_ADMIN'} />
-      ) : activeModule.startsWith('programme') ? (
-        <CompetitionsModule activeSection={activeModule} />
+      ) : activeModule === 'programme' || activeModule.startsWith('programme') ? (
+        <CompetitionsModule activeSection={activeModule} userSession={userSession} />
       ) : activeModule === 'settings' || activeModule.startsWith('settings') ? (
         <SystemSettingsModule activeSection={activeModule} />
       ) : (

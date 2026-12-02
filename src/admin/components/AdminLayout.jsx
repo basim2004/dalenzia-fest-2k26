@@ -53,7 +53,6 @@ export default function AdminLayout({
     { id: 'registration', name: 'Registration Desk', icon: ClipboardCheck, highlight: true },
     { id: 'teams', name: 'Teams', icon: Users },
     { id: 'students', name: 'Students', icon: UserCheck },
-    { id: 'programme', name: 'Programme Management', icon: Layers, highlight: true },
     { id: 'competitions', name: 'Competitions', icon: Trophy },
     {
       id: 'judges',

@@ -874,14 +874,104 @@ export function matchPdfStudentToDatabase(pdfEntry, dbStudents = [], confirmedNa
   };
 }
 
+function normalizeProgrammeTitle(val) {
+  return String(val || '')
+    .replace(/\([^)]*[\u0D00-\u0D7F][^)]*\)/g, '') // strip Malayalam parenthetical translations like (ഭക്തിഗാനം)
+    .replace(/['’]/g, '')
+    .replace(/mushaira/gi, 'mushaara') // standardize Dynamos spelling "Mushaira Alfiya" to Charter "Musha'ara Alfiya" (leaves "Aliya" unmatched for Page 18 review)
+    .replace(/[–—-]/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Match a PDF programme entry directly to an EXISTING programme definition in the 77 Charter / Competition records.
+ * NEVER creates duplicate programme definitions.
+ * Preserves Page 18 ambiguities (e.g. Mushaira Aliya vs Musha'ara Alfiya, Tharees vs Thadrees, Sub Junior Ibarath Reading)
+ * for Admin/Convener manual confirmation.
+ */
+export function matchPdfProgrammeToExistingCharter(
+  pdfProgName,
+  programmeType, // 'ON_STAGE' | 'OFF_STAGE' | 'GENERAL'
+  category,
+  existingProgrammes = [],
+  confirmedProgrammeOverrides = {}
+) {
+  const normType = programmeType === 'GENERAL' ? 'General' : programmeType === 'OFF_STAGE' ? 'Off Stage' : 'Stage';
+  const normCat = programmeType === 'GENERAL' ? 'General' : normalizeCategoryName(category, { migrateLegacy: true });
+  const overrideKey = `${normType}::${normCat}::${pdfProgName}`;
+
+  // 1. Check explicit Admin/Convener manual confirmation override
+  if (confirmedProgrammeOverrides && confirmedProgrammeOverrides[overrideKey]) {
+    const overrideProg = existingProgrammes.find(p => p.id === confirmedProgrammeOverrides[overrideKey]);
+    if (overrideProg) {
+      return {
+        matched: true,
+        matchType: 'MANUAL_CONFIRMED',
+        programme: overrideProg,
+        reason: `Manually confirmed mapping "${pdfProgName}" -> ${overrideProg.name} (${overrideProg.id})`
+      };
+    }
+  }
+
+  const targetNorm = normalizeProgrammeTitle(pdfProgName);
+  const scoped = existingProgrammes.filter(p => {
+    const pCls = p.classification || (p.category === 'General' ? 'General' : 'Stage');
+    const pCat = normalizeCategoryName(p.category, { migrateLegacy: true });
+    return pCls === normType && pCat === normCat;
+  });
+
+  // 2. Exact / normalized match (handles "Devotional Song" -> "Devotional Song (ഭക്തിഗാനം)" & "Mushaira Alfiya" -> "Musha'ara Alfiya")
+  const exact = scoped.find(p => normalizeProgrammeTitle(p.name || p.title) === targetNorm);
+  if (exact) {
+    return {
+      matched: true,
+      matchType: 'EXACT_EXISTING_DEFINITION',
+      programme: exact,
+      reason: `Matched existing definition ${exact.name} (${exact.id})`
+    };
+  }
+
+  // Known Page 18 naming differences & missing category variants -> flag for Manual Review
+  let suggested = [];
+  let reason = `Programme "${pdfProgName}" (${normType} · ${normCat}) has no exact match in the 77 existing Charter definitions.`;
+
+  if (normCat === 'Senior' && pdfProgName === 'Mushaira Aliya') {
+    suggested = scoped.filter(p => p.id === 'PRG-SEN-STG-05');
+    reason = `Page 18 naming difference: Dazzlers lists "Mushaira Aliya" while Charter/Dynamos has "Musha'ara Alfiya" (PRG-SEN-STG-05). Pending manual confirmation.`;
+  } else if (normCat === 'Senior' && pdfProgName === 'Tharees') {
+    suggested = scoped.filter(p => p.id === 'PRG-SEN-STG-09');
+    reason = `Page 18 naming difference: Dazzlers lists "Tharees" while Charter/Dynamos has "Thadrees" (PRG-SEN-STG-09). Pending manual confirmation.`;
+  } else if (normCat === 'Sub Junior' && pdfProgName === 'Ibarath Reading') {
+    suggested = existingProgrammes.filter(p => p.id === 'PRG-JUN-STG-09');
+    reason = `PDF lists "Ibarath Reading" under Sub Junior ON STAGE, whereas the 77 existing Charter definitions only define Ibarath Reading under Junior (PRG-JUN-STG-09). Pending manual confirmation.`;
+  }
+
+  return {
+    matched: false,
+    matchType: 'UNMATCHED_PROGRAMME',
+    programme: null,
+    suggestedProgrammes: suggested,
+    overrideKey,
+    reason
+  };
+}
+
 /**
  * Build a complete dry-run Import Preview & Matching Verification Report
- * before writing anything to the central database / Firebase.
+ * against BOTH existing registered students AND existing 77 official programme definitions.
  */
-export function buildProgrammeBookImportPreview(dbStudents = [], confirmedNameOverrides = {}) {
+export function buildProgrammeBookImportPreview(
+  dbStudents = [],
+  confirmedNameOverrides = {},
+  existingProgrammes = [],
+  confirmedProgrammeOverrides = {}
+) {
   const matchedStudents = [];
   const unmatchedRecords = [];
   const duplicateFirstNameChecks = [];
+  const unmatchedProgrammeMap = new Map();
 
   // Track first-name occurrences across the PDF to verify zero cross-team collisions
   const firstNameBuckets = new Map();
@@ -951,41 +1041,59 @@ export function buildProgrammeBookImportPreview(dbStudents = [], confirmedNameOv
     }
   });
 
-  // Aggregate unique programmes that will be generated (strictly typed: ON_STAGE, OFF_STAGE, GENERAL)
+  // Aggregate programme resolution against EXISTING Charter Programme definitions
   const programmeMap = new Map();
-  const addProgPreview = (name, type, category, teamId, teamName, studentMatch) => {
-    // Preserve team-specific naming differences from Page 18 (Mushaira Aliya vs Alfiya, Tharees vs Thadrees)
-    const isTeamSpecificName =
-      name === 'Mushaira Aliya' ||
-      name === 'Mushaira Alfiya' ||
-      name === 'Tharees' ||
-      name === 'Thadrees';
+  const trackProgMatch = (name, type, category, studentEntry, studentMatch) => {
+    const pMatch = existingProgrammes.length > 0
+      ? matchPdfProgrammeToExistingCharter(name, type, category, existingProgrammes, confirmedProgrammeOverrides)
+      : { matched: true, programme: { id: `${type}::${category}::${name}`, name } };
 
-    const scopeKey = type === 'GENERAL' ? 'BOTH' : (isTeamSpecificName ? teamId : 'BOTH');
-    const key = `${type}::${category}::${scopeKey}::${name}`;
+    const key = pMatch.matched
+      ? `EXISTING::${pMatch.programme.id}`
+      : `UNMATCHED::${type}::${category}::${name}`;
 
     if (!programmeMap.has(key)) {
       programmeMap.set(key, {
         key,
-        officialName: name,
+        existingProgrammeId: pMatch.matched ? pMatch.programme.id : null,
+        officialName: pMatch.matched ? (pMatch.programme.name || name) : name,
+        pdfName: name,
         programmeType: type,
         applicableCategory: category,
-        teamScope: scopeKey,
-        teamLabel: scopeKey === 'team-1' ? 'Dazzlers' : scopeKey === 'team-2' ? 'Dynamos' : 'All Teams',
-        isTeamSpecificNaming: isTeamSpecificName,
+        matchedToExistingDefinition: pMatch.matched,
         assignedCount: 0,
-        unmatchedCount: 0
+        unmatchedStudentCount: 0
       });
     }
     const item = programmeMap.get(key);
     if (studentMatch.matched) item.assignedCount += 1;
-    else item.unmatchedCount += 1;
+    else item.unmatchedStudentCount += 1;
+
+    if (!pMatch.matched) {
+      if (!unmatchedProgrammeMap.has(pMatch.overrideKey)) {
+        unmatchedProgrammeMap.set(pMatch.overrideKey, {
+          overrideKey: pMatch.overrideKey,
+          pdfName: name,
+          programmeType: type,
+          category,
+          reason: pMatch.reason,
+          suggestedProgrammes: (pMatch.suggestedProgrammes || []).map(sp => ({ id: sp.id, code: sp.code, name: sp.name, category: sp.category })),
+          affectedStudents: []
+        });
+      }
+      unmatchedProgrammeMap.get(pMatch.overrideKey).affectedStudents.push({
+        pdfName: studentEntry.pdfName,
+        teamName: studentEntry.teamName,
+        category: studentEntry.category,
+        studentId: studentMatch.student?.id || 'PENDING_REVIEW'
+      });
+    }
   };
 
   PDF_INDIVIDUAL_ALLOCATIONS.forEach(entry => {
     const m = matchPdfStudentToDatabase(entry, dbStudents, confirmedNameOverrides);
-    entry.onStage.forEach(pName => addProgPreview(pName, 'ON_STAGE', entry.category, entry.teamId, entry.teamName, m));
-    entry.offStage.forEach(pName => addProgPreview(pName, 'OFF_STAGE', entry.category, entry.teamId, entry.teamName, m));
+    entry.onStage.forEach(pName => trackProgMatch(pName, 'ON_STAGE', entry.category, entry, m));
+    entry.offStage.forEach(pName => trackProgMatch(pName, 'OFF_STAGE', entry.category, entry, m));
   });
 
   PDF_GENERAL_ALLOCATIONS.forEach(gEntry => {
@@ -995,10 +1103,11 @@ export function buildProgrammeBookImportPreview(dbStudents = [], confirmedNameOv
       normalizeCategoryName(i.category) === normalizeCategoryName(gEntry.category)
     );
     const m = matchPdfStudentToDatabase(indRec || gEntry, dbStudents, confirmedNameOverrides);
-    gEntry.programmes.forEach(pName => addProgPreview(pName, 'GENERAL', 'General', gEntry.teamId, gEntry.teamName, m));
+    gEntry.programmes.forEach(pName => trackProgMatch(pName, 'GENERAL', 'General', gEntry, m));
   });
 
   const programmesSummary = Array.from(programmeMap.values());
+  const unmatchedProgrammes = Array.from(unmatchedProgrammeMap.values());
 
   return {
     sourceDocument: PROGRAMME_BOOK_SOURCE_META.documentName,
@@ -1008,7 +1117,9 @@ export function buildProgrammeBookImportPreview(dbStudents = [], confirmedNameOv
       dbStudentsAvailable: dbStudents.length,
       matchedCount: matchedStudents.length,
       unmatchedCount: unmatchedRecords.length,
+      unmatchedProgrammesCount: unmatchedProgrammes.length,
       flaggedNotesCount: PDF_VERIFICATION_FLAGS.length,
+      totalExistingDefinitionsMatched: programmesSummary.filter(p => p.matchedToExistingDefinition).length,
       totalProgrammesDetected: programmesSummary.length,
       onStageProgrammesCount: programmesSummary.filter(p => p.programmeType === 'ON_STAGE').length,
       offStageProgrammesCount: programmesSummary.filter(p => p.programmeType === 'OFF_STAGE').length,
@@ -1019,6 +1130,7 @@ export function buildProgrammeBookImportPreview(dbStudents = [], confirmedNameOv
     },
     matchedStudents,
     unmatchedRecords,
+    unmatchedProgrammes,
     duplicateFirstNameChecks,
     flaggedNotes: PDF_VERIFICATION_FLAGS,
     programmesSummary
