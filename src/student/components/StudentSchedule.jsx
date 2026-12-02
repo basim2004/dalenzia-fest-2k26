@@ -2,9 +2,10 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import {
   CalendarDays, Clock, MapPin, Trophy, Calendar,
-  CheckCircle2, Sparkles, Filter, ChevronRight
+  CheckCircle2, Sparkles, Filter, ChevronRight, Download
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
+import { generateProgrammeSchedulePdf } from '../../services/dalenziaPdfReportService';
 
 export default function StudentSchedule({ studentSession }) {
   const [schedule, setSchedule] = useState([]);
@@ -58,8 +59,28 @@ export default function StudentSchedule({ studentSession }) {
           </p>
         </div>
 
-        {/* 3-Day Filter Tabs */}
-        <div className="flex flex-wrap rounded-xl bg-stone-100 p-1 border border-stone-200 text-xs font-bold w-full sm:w-auto gap-1">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <button
+            onClick={() => generateProgrammeSchedulePdf({
+              scheduleItems: schedule.map(s => ({
+                ...s,
+                programmeTitle: s.title || s.programmeTitle,
+                startTime: s.startTime || s.time,
+                venue: s.venue || s.stage
+              })),
+              dayFilter: selectedDay,
+              generatedBy: `STUDENT SCHEDULE (${studentSession?.chestNo || studentId || ''})`,
+              download: true,
+              filename: `DALENZIA_2K26_Student_${studentSession?.chestNo || 'My'}_Schedule.pdf`
+            })}
+            className="px-3.5 py-2 rounded-xl bg-[#A91F35] hover:bg-[#8e172a] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 text-[#E6A916]" />
+            <span>Schedule PDF</span>
+          </button>
+
+          {/* 3-Day Filter Tabs */}
+          <div className="flex flex-wrap rounded-xl bg-stone-100 p-1 border border-stone-200 text-xs font-bold gap-1">
           <button
             onClick={() => setSelectedDay('all')}
             className={`px-3 py-1.5 rounded-lg transition-all ${
@@ -92,6 +113,7 @@ export default function StudentSchedule({ studentSession }) {
           >
             Day 03 (Dec 23)
           </button>
+          </div>
         </div>
       </div>
 

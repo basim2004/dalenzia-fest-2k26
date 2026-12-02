@@ -36,6 +36,8 @@ import { festivalStore } from '../admin/data/festivalStore';
 import ConvenerHelpdesk from '../components/ConvenerHelpdesk';
 import { unifiedLogin, unifiedChangePassword } from '../services/unifiedAuthService';
 import UnifiedPasswordModal from '../components/auth/UnifiedPasswordModal';
+import { generateDalenziaPortalReportPdf } from '../services/dalenziaPdfReportService';
+import PdfPreviewModal from '../components/PdfPreviewModal';
 
 export default function JudgePortal({ onNavigatePublic }) {
   // Authentication state for individual judge
@@ -85,9 +87,47 @@ export default function JudgePortal({ onNavigatePublic }) {
   const [selectedStudentToAdd, setSelectedStudentToAdd] = useState('');
 
   const [previewPoster, setPreviewPoster] = useState(null);
+  const [pdfModalOpen, setPdfModalOpen] = useState(false);
+  const [pdfResult, setPdfResult] = useState(null);
+  const [pdfGenerating, setPdfGenerating] = useState(false);
 
   const refreshState = () => {
     setStoreData({ ...festivalStore.loadData() });
+  };
+
+  const handleJudgePdf = async (type, download = false) => {
+    setPdfGenerating(true);
+    try {
+      const assignedWinners = mySubmittedEvaluations.map(ev => ({
+        competitionCode: ev.competitionCode || '-',
+        competitionTitle: ev.competitionTitle || '-',
+        category: ev.category || '-',
+        position: ev.position || '-',
+        name: ev.studentName || '-',
+        chestNo: ev.chestNo || '-',
+        teamName: ev.teamName || '-',
+        score: ev.totalScore ?? ev.score ?? '-',
+        points: ev.pointsAwarded ?? 0
+      }));
+      const res = await generateDalenziaPortalReportPdf({
+        reportType: type,
+        role: 'JUDGE',
+        data: {
+          judge: currentJudge,
+          assignedCompetitions: myAssignedProgrammes,
+          submittedEvaluations: mySubmittedEvaluations,
+          winnersList: assignedWinners
+        },
+        download,
+        filename: `DALENZIA_2K26_Judge_${currentJudge.id}_${type}.pdf`
+      });
+      if (!download) {
+        setPdfResult(res);
+        setPdfModalOpen(true);
+      }
+    } finally {
+      setPdfGenerating(false);
+    }
   };
 
   const showToast = (msg) => {
@@ -906,18 +946,36 @@ export default function JudgePortal({ onNavigatePublic }) {
           {/* ========================================================================= */}
           {activeTab === 'programmes' && (
             <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-stone-200 space-y-5">
-              <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 pb-3">
                 <div>
                   <h3 className="text-base font-bold text-[#A91F35] font-serif">My Assigned Competitions & Rubrics</h3>
                   <p className="text-xs text-stone-500">Official evaluation rules, scoring breakdown and candidate rosters</p>
                 </div>
-                <button
-                  onClick={() => setShowCreateCompModal(true)}
-                  className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] flex items-center gap-1.5 shadow-sm"
-                >
-                  <Plus className="w-3.5 h-3.5 text-[#E6A916]" />
-                  <span>+ Create Competition</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={() => handleJudgePdf('judge_marksheet', false)}
+                    disabled={pdfGenerating}
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#F7F3E9] text-[#A91F35] hover:bg-stone-200 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Preview Mark Sheet PDF</span>
+                  </button>
+                  <button
+                    onClick={() => handleJudgePdf('judge_marksheet', true)}
+                    disabled={pdfGenerating}
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#E6A916] text-[#1c1917] hover:bg-[#eab229] flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download PDF</span>
+                  </button>
+                  <button
+                    onClick={() => setShowCreateCompModal(true)}
+                    className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] flex items-center gap-1.5 shadow-sm"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-[#E6A916]" />
+                    <span>+ Create Competition</span>
+                  </button>
+                </div>
               </div>
 
               {myAssignedProgrammes.length === 0 ? (
@@ -1408,18 +1466,36 @@ export default function JudgePortal({ onNavigatePublic }) {
           {/* ========================================================================= */}
           {activeTab === 'submitted' && (
             <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-stone-200 space-y-5">
-              <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 pb-3">
                 <div>
                   <h3 className="text-base font-bold text-[#A91F35] font-serif">My Submitted Evaluation Sheets</h3>
                   <p className="text-xs text-stone-500">Archived official submissions and secretariat verification status</p>
                 </div>
-                <button
-                  onClick={() => setShowCreateCompModal(true)}
-                  className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] flex items-center gap-1.5 shadow-sm"
-                >
-                  <Plus className="w-3.5 h-3.5 text-[#E6A916]" />
-                  <span>+ Create Competition</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={() => handleJudgePdf('judge_results', false)}
+                    disabled={pdfGenerating}
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#F7F3E9] text-[#A91F35] hover:bg-stone-200 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Preview Summary PDF</span>
+                  </button>
+                  <button
+                    onClick={() => handleJudgePdf('judge_results', true)}
+                    disabled={pdfGenerating}
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#E6A916] text-[#1c1917] hover:bg-[#eab229] flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download PDF</span>
+                  </button>
+                  <button
+                    onClick={() => setShowCreateCompModal(true)}
+                    className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] flex items-center gap-1.5 shadow-sm"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-[#E6A916]" />
+                    <span>+ Create Competition</span>
+                  </button>
+                </div>
               </div>
 
               {mySubmittedEvaluations.length === 0 ? (
@@ -1858,6 +1934,12 @@ export default function JudgePortal({ onNavigatePublic }) {
           </div>
         </div>
       )}
+      <PdfPreviewModal
+        isOpen={pdfModalOpen}
+        onClose={() => setPdfModalOpen(false)}
+        pdfResult={pdfResult}
+        title={`Adjudicator ${currentJudge.name} — Official Vector PDF`}
+      />
     </div>
   );
 }

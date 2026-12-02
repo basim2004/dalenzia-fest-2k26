@@ -1304,15 +1304,19 @@ class FestivalStore {
     }
     this._recomputeStandingsIntoData(currentData);
 
-    // Ensure official 7 festival schedule events exist
+    // Ensure official 7 festival schedule events exist without fabricated endTime/stage/venue when unconfigured
     if (!currentData.programmeSchedules || !Array.isArray(currentData.programmeSchedules) || currentData.programmeSchedules.length === 0) {
       currentData.programmeSchedules = JSON.parse(JSON.stringify(OFFICIAL_CONFIRMED_FESTIVAL_EVENTS));
     } else {
-      // Ensure all 7 confirmed festival events are present
       OFFICIAL_CONFIRMED_FESTIVAL_EVENTS.forEach(evt => {
-        const exists = currentData.programmeSchedules.some(s => s.id === evt.id || (s.date === evt.date && s.title === evt.title));
-        if (!exists) {
+        const idx = currentData.programmeSchedules.findIndex(s => s.id === evt.id || (s.date === evt.date && s.title === evt.title));
+        if (idx === -1) {
           currentData.programmeSchedules.push({ ...evt });
+        } else if (!currentData.programmeSchedules[idx].scheduleManuallyEdited) {
+          currentData.programmeSchedules[idx] = {
+            ...currentData.programmeSchedules[idx],
+            ...evt
+          };
         }
       });
     }
@@ -3929,17 +3933,24 @@ class FestivalStore {
       assignedGuestIds = []
     } = candidate;
 
-    // 1. Time Range Validation
+    // 1. Time Range Validation (End Time is optional when not yet officially configured)
     const startMin = this._parseTimeToMinutes(startTime);
-    const endMin = this._parseTimeToMinutes(endTime);
+    const hasEndTime = endTime !== null && endTime !== undefined && String(endTime).trim() !== '';
+    const endMin = hasEndTime ? this._parseTimeToMinutes(endTime) : null;
 
-    if (startMin === null || endMin === null) {
+    if (startMin === null) {
       conflicts.push({
         type: 'INVALID_TIME_RANGE',
         severity: 'error',
-        message: 'Both Start Time and End Time must be valid (e.g., "09:00 AM", "11:00 AM").'
+        message: 'Start Time must be valid (e.g., "09:00 AM").'
       });
-    } else if (endMin <= startMin) {
+    } else if (hasEndTime && endMin === null) {
+      conflicts.push({
+        type: 'INVALID_TIME_RANGE',
+        severity: 'error',
+        message: 'End Time must be valid when provided (e.g., "11:00 AM").'
+      });
+    } else if (hasEndTime && endMin <= startMin) {
       conflicts.push({
         type: 'INVALID_TIME_RANGE',
         severity: 'error',
@@ -4061,16 +4072,20 @@ class FestivalStore {
 
       const enriched = {
         ...s,
-        programmeTitle: s.programmeTitle || (prog ? prog.title : 'Festival Session'),
-        malayalamTitle: prog ? prog.malayalamTitle : '',
-        category: prog ? prog.category : 'General',
-        categoryCode: prog ? prog.categoryCode : 'GEN',
-        desc: prog ? prog.desc : '',
-        icon: prog ? prog.icon : 'calendar',
-        posterUrl: prog ? prog.posterUrl : '/assets/dalenzia_fest_logo.png',
+        programmeTitle: s.programmeTitle || s.title || (prog ? prog.title : 'Festival Session'),
+        title: s.title || s.programmeTitle || (prog ? prog.title : 'Festival Session'),
+        malayalamTitle: (prog && prog.malayalamTitle) || s.malayalamTitle || '',
+        category: s.category || (prog ? prog.category : 'General'),
+        categoryCode: s.categoryCode || (prog ? prog.categoryCode : 'GEN'),
+        desc: s.desc || (prog ? prog.desc : '') || '',
+        icon: (prog && prog.icon) || s.icon || 'calendar',
+        posterUrl: (prog && prog.posterUrl) || '/assets/dalenzia_fest_logo.png',
+        stage: s.stage || null,
+        venue: s.venue || s.stage || null,
+        timeRange: s.endTime ? `${s.startTime} – ${s.endTime}` : (s.startTime || s.time || null),
         guests,
         guestCount: guests.length,
-        stageInfo: stageInfo || { name: s.stage, color: '#A91F35' }
+        stageInfo: s.stage ? (stageInfo || { name: s.stage, color: '#A91F35' }) : null
       };
 
       if (!includePrivate) {
@@ -4130,13 +4145,14 @@ class FestivalStore {
       list = list.filter(s => s.status === status);
     }
 
-    // Sort
+    // Sort cleanly across Day 01 (Dec 21), Day 02 (Dec 22), Day 03 (Dec 23) and chronological startTime
     list.sort((a, b) => {
       if (sortBy === 'time') {
-        const dateOrder = (String(a.date).includes('21') ? 1 : 2) - (String(b.date).includes('21') ? 1 : 2);
+        const dayOrder = (d) => (String(d).includes('21') ? 1 : String(d).includes('22') ? 2 : 3);
+        const dateOrder = dayOrder(a.date) - dayOrder(b.date);
         if (dateOrder !== 0) return dateOrder;
-        const startA = this._parseTimeToMinutes(a.startTime) || 0;
-        const startB = this._parseTimeToMinutes(b.startTime) || 0;
+        const startA = this._parseTimeToMinutes(a.startTime || a.time) ?? 9999;
+        const startB = this._parseTimeToMinutes(b.startTime || b.time) ?? 9999;
         return startA - startB;
       }
       if (sortBy === 'name') {
@@ -4298,13 +4314,18 @@ class FestivalStore {
     }
 
     if (updateData.date) schedule.date = updateData.date.trim();
-    if (updateData.startTime) schedule.startTime = updateData.startTime.trim();
-    if (updateData.endTime) schedule.endTime = updateData.endTime.trim();
-    if (updateData.startTime || updateData.endTime) {
-      schedule.timeRange = `${schedule.startTime} – ${schedule.endTime}`;
+    if (updateData.startTime !== undefined) schedule.startTime = updateData.startTime ? updateData.startTime.trim() : null;
+    if (updateData.endTime !== undefined) schedule.endTime = updateData.endTime ? updateData.endTime.trim() : null;
+    if (updateData.startTime !== undefined || updateData.endTime !== undefined) {
+      schedule.timeRange = schedule.endTime ? `${schedule.startTime} – ${schedule.endTime}` : (schedule.startTime || schedule.time || null);
     }
-    if (updateData.stage) schedule.stage = updateData.stage.trim();
-    if (updateData.stageId) schedule.stageId = updateData.stageId.trim();
+    if (updateData.stage !== undefined || updateData.venue !== undefined) {
+      const nextStage = updateData.stage !== undefined ? updateData.stage : updateData.venue;
+      const cleanStage = nextStage ? String(nextStage).trim() : null;
+      schedule.stage = cleanStage;
+      schedule.venue = cleanStage;
+    }
+    if (updateData.stageId !== undefined) schedule.stageId = updateData.stageId ? String(updateData.stageId).trim() : null;
     if (updateData.coordinatorName !== undefined) schedule.coordinatorName = updateData.coordinatorName.trim();
     if (updateData.coordinatorPhone !== undefined) schedule.coordinatorPhone = updateData.coordinatorPhone.trim();
     if (updateData.notes !== undefined) schedule.notes = updateData.notes.trim();
@@ -4315,6 +4336,7 @@ class FestivalStore {
       schedule.assignedGuestIds = Array.from(new Set(updateData.assignedGuestIds));
     }
 
+    schedule.scheduleManuallyEdited = true;
     schedule.updatedAt = new Date().toISOString();
 
     // Bi-directionally sync to parent programme
@@ -4346,6 +4368,7 @@ class FestivalStore {
 
     schedule.status = 'Cancelled';
     schedule.cancellationReason = reason || 'Session cancelled by festival secretariat.';
+    schedule.scheduleManuallyEdited = true;
     schedule.updatedAt = new Date().toISOString();
 
     const prog = (this.data.programmes || []).find(p => p.id === schedule.programmeId);
@@ -4377,6 +4400,7 @@ class FestivalStore {
     if (!schedule) throw new Error('Schedule entry not found.');
 
     schedule.isArchived = true;
+    schedule.scheduleManuallyEdited = true;
     schedule.updatedAt = new Date().toISOString();
 
     this.addAuditLog('SCHEDULE_ENTRY_ARCHIVED', `Archived schedule entry for ${schedule.programmeTitle} (${schedule.id}) by ${adminUser}`);
@@ -4396,11 +4420,52 @@ class FestivalStore {
     return { success: true };
   }
 
-  getPublicProgrammeSchedule({ date = null } = {}) {
-    let list = this.getProgrammeSchedules({
+  getPublicProgrammeSchedule({ date = null, includeScheduledCompetitions = true } = {}) {
+    const festivalEvents = this.getProgrammeSchedules({
       includeArchived: false,
       includePrivate: false
-    }).filter(s => s.isPublished && s.status !== 'Cancelled');
+    })
+      .filter(s => s.isPublished !== false && s.status !== 'Cancelled')
+      .map(s => ({
+        ...s,
+        entrySource: 'festival_event',
+        day: s.day || (String(s.date).includes('21') ? 'Day 01' : String(s.date).includes('22') ? 'Day 02' : 'Day 03'),
+        startTime: s.startTime || s.time || null,
+        endTime: s.endTime || null,
+        timeRange: s.endTime ? `${s.startTime} – ${s.endTime}` : (s.startTime || s.time || null),
+        venue: s.venue || s.stage || null
+      }));
+
+    // Merge only officially scheduled competitions (never invent dates/times/venues)
+    const scheduledCompetitions = includeScheduledCompetitions
+      ? (this.data.programmeAssignments || [])
+          .filter(c => c.scheduleManuallyConfigured && c.date && c.time && c.status !== 'Draft' && c.status !== 'Cancelled')
+          .map(c => ({
+            id: c.id,
+            programmeId: c.competitionId || c.id,
+            code: c.competitionCode || c.code,
+            programmeCode: c.competitionCode || c.code,
+            title: c.competitionTitle || c.title || c.name,
+            programmeTitle: c.competitionTitle || c.title || c.name,
+            malayalamTitle: c.malayalamTitle || '',
+            category: c.category || 'Competition',
+            classification: c.classification || 'Stage',
+            type: c.type || 'Individual',
+            day: String(c.date).includes('21') ? 'Day 01' : String(c.date).includes('22') ? 'Day 02' : 'Day 03',
+            date: c.date,
+            startTime: c.startTime || c.time,
+            endTime: c.endTime || null,
+            timeRange: c.endTime ? `${c.startTime || c.time} – ${c.endTime}` : (c.startTime || c.time),
+            stage: c.venue || c.stage || null,
+            venue: c.venue || c.stage || null,
+            status: c.status || 'Scheduled',
+            desc: c.description || '',
+            entrySource: 'competition',
+            isPublished: true
+          }))
+      : [];
+
+    let list = [...festivalEvents, ...scheduledCompetitions];
 
     if (date) {
       if (date === 'day1' || String(date).includes('21')) {
@@ -4413,6 +4478,13 @@ class FestivalStore {
         list = list.filter(s => s.date === date);
       }
     }
+
+    const dayOrder = (d) => (String(d).includes('21') ? 1 : String(d).includes('22') ? 2 : 3);
+    list.sort((a, b) => {
+      const doDiff = dayOrder(a.date) - dayOrder(b.date);
+      if (doDiff !== 0) return doDiff;
+      return (this._parseTimeToMinutes(a.startTime || a.time) ?? 9999) - (this._parseTimeToMinutes(b.startTime || b.time) ?? 9999);
+    });
 
     return list;
   }

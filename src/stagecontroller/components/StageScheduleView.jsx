@@ -10,9 +10,11 @@ import {
   Sparkles,
   ArrowRight,
   CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  Download
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
+import { generateProgrammeSchedulePdf } from '../../services/dalenziaPdfReportService';
 
 export default function StageScheduleView({ stageId, stageInfo, onNavigate }) {
   const [scheduleItems, setScheduleItems] = useState([]);
@@ -62,7 +64,24 @@ export default function StageScheduleView({ stageId, stageInfo, onNavigate }) {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => generateProgrammeSchedulePdf({
+              scheduleItems: scheduleItems.map(i => ({
+                ...i,
+                programmeTitle: i.title || i.programmeTitle,
+                startTime: i.startTime || i.time,
+                venue: i.venue || i.stage || stageName
+              })),
+              generatedBy: `STAGE CONTROLLER (${resolvedStageId})`,
+              download: true,
+              filename: `DALENZIA_2K26_Stage_${resolvedStageId}_Schedule.pdf`
+            })}
+            className="px-3.5 py-2 rounded-xl bg-[#A91F35] hover:bg-[#851627] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 text-[#E6A916]" />
+            <span>Stage Schedule PDF</span>
+          </button>
           <span className="text-xs font-bold text-stone-600 bg-[#F7F3E9] px-3.5 py-1.5 rounded-xl border border-stone-200">
             Stage ID: <strong className="text-[#A91F35] font-mono">{resolvedStageId}</strong>
           </span>

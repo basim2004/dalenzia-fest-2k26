@@ -37,6 +37,8 @@ import {
   Info
 } from 'lucide-react';
 import { festivalStore } from '../data/festivalStore';
+import { generateDalenziaPortalReportPdf, generateProgrammeSchedulePdf } from '../../services/dalenziaPdfReportService';
+import PdfPreviewModal from '../../components/PdfPreviewModal';
 
 export default function ReportsModule({ activeSection }) {
   const [activeTab, setActiveTab] = useState('overview');
@@ -51,9 +53,10 @@ export default function ReportsModule({ activeSection }) {
   const [selectedDate, setSelectedDate] = useState('all');
   const [studentResultFilter, setStudentResultFilter] = useState('all');
 
-  // Print & Modal State
-  const [printModalOpen, setPrintModalOpen] = useState(false);
-  const [printReportType, setPrintReportType] = useState('overview');
+  // Genuine Vector PDF State
+  const [pdfModalOpen, setPdfModalOpen] = useState(false);
+  const [pdfResult, setPdfResult] = useState(null);
+  const [pdfGenerating, setPdfGenerating] = useState(false);
   const [exportNotice, setExportNotice] = useState(null);
 
   // Load Data
@@ -238,10 +241,43 @@ export default function ReportsModule({ activeSection }) {
     setTimeout(() => setExportNotice(null), 3000);
   };
 
-  const handlePrint = (reportType) => {
-    setPrintReportType(reportType);
-    setPrintModalOpen(true);
+  const handleGeneratePdf = async (reportType, { download = false } = {}) => {
+    setPdfGenerating(true);
+    try {
+      const targetType = reportType === 'overview' ? 'teams' : (reportType === 'activity' ? 'attendance' : reportType);
+      const selectedTeamObj = allTeams.find(t => t.id === selectedTeam);
+      const res = await generateDalenziaPortalReportPdf({
+        reportType: targetType,
+        role: 'MAIN_ADMIN',
+        filters: {
+          teamName: selectedTeam !== 'all' ? (selectedTeamObj?.name || selectedTeam) : undefined,
+          category: selectedCategory,
+          search: searchQuery
+        },
+        data: {
+          teams: teamReports,
+          students: studentReports,
+          competitions: competitionReports,
+          judges: judgeReports,
+          winnersList: resultsData.winnersList || [],
+          callingRecords: festivalStore.getStageReports(null).callingRecords || [],
+          scheduleItems: festivalStore.getPublicProgrammeSchedule()
+        },
+        download
+      });
+      if (!download) {
+        setPdfResult(res);
+        setPdfModalOpen(true);
+      } else {
+        setExportNotice(`Downloaded ${res.filename} (${res.pageCount} pages).`);
+        setTimeout(() => setExportNotice(null), 3500);
+      }
+    } finally {
+      setPdfGenerating(false);
+    }
   };
+
+  const handlePrint = (reportType) => handleGeneratePdf(reportType, { download: false });
 
   return (
     <div className="space-y-6">
@@ -282,11 +318,21 @@ export default function ReportsModule({ activeSection }) {
             </button>
 
             <button
-              onClick={() => handlePrint(activeTab)}
-              className="px-4 py-2 rounded-xl bg-[#E6A916] text-[#A91F35] hover:bg-[#f0b52b] text-xs font-black shadow-md flex items-center gap-2 transition-all active:scale-95"
+              onClick={() => handleGeneratePdf(activeTab, { download: false })}
+              disabled={pdfGenerating}
+              className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold flex items-center gap-2 transition-all active:scale-95 cursor-pointer disabled:opacity-60"
             >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Print PDF Report</span>
+              <Eye className="w-3.5 h-3.5 text-[#E6A916]" />
+              <span>Preview PDF</span>
+            </button>
+
+            <button
+              onClick={() => handleGeneratePdf(activeTab, { download: true })}
+              disabled={pdfGenerating}
+              className="px-4 py-2 rounded-xl bg-[#E6A916] text-[#A91F35] hover:bg-[#f0b52b] text-xs font-black shadow-md flex items-center gap-2 transition-all active:scale-95 cursor-pointer disabled:opacity-60"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{pdfGenerating ? 'Generating...' : 'Download PDF Report'}</span>
             </button>
 
             <div className="relative group">
@@ -1318,137 +1364,13 @@ export default function ReportsModule({ activeSection }) {
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* 5. DEDICATED PRINTABLE PDF MODAL (HIGH INSTITUTIONAL ACCURACY)            */}
-      {/* ========================================================================= */}
-      {printModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-stone-300">
-            {/* Modal Header */}
-            <div className="p-4 sm:p-5 bg-gradient-to-r from-[#A91F35] to-[#7f1425] text-white flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <Printer className="w-5 h-5 text-[#E6A916]" />
-                <div>
-                  <h3 className="font-serif font-black text-base">Print Official Festival Report</h3>
-                  <p className="text-[11px] text-stone-200">Format: Standard Institutional A4 • Print Preview</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => window.print()}
-                  className="px-4 py-1.5 rounded-xl bg-[#E6A916] text-[#A91F35] text-xs font-black hover:bg-[#f0b52b] transition-all flex items-center gap-1.5"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>Send to Printer</span>
-                </button>
-                <button
-                  onClick={() => setPrintModalOpen(false)}
-                  className="p-1.5 rounded-lg text-white/80 hover:bg-white/10"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Printable Document Body */}
-            <div className="p-8 overflow-y-auto flex-1 bg-white text-stone-900 space-y-6 font-sans">
-              {/* Official Header */}
-              <div className="border-b-2 border-[#A91F35] pb-5 flex items-center justify-between">
-                <div className="flex items-center gap-4">
-                  <img
-                    src="/assets/dalenzia_fest_logo.png"
-                    alt="Dalenzia Fest Logo"
-                    className="h-16 w-auto object-contain"
-                  />
-                  <div>
-                    <h1 className="text-xl font-serif font-black text-[#A91F35] tracking-tight">
-                      DALENZIA FEST 2K26 – NUEVA ERA
-                    </h1>
-                    <div className="text-xs font-bold text-stone-700">Central Control Centre • Official Secretariat Audit</div>
-                    <div className="text-[10px] text-stone-500">Dalailussunna Dars, Ayiroor, Malappuram, Kerala 679580</div>
-                  </div>
-                </div>
-                <div className="text-right text-[11px] text-stone-600 font-mono">
-                  <div>Date: {new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</div>
-                  <div>Report: <strong>{printReportType.toUpperCase()}</strong></div>
-                  <div>Ref: FEST-REP-2K26</div>
-                </div>
-              </div>
-
-              {/* Report Summary Cards */}
-              <div className="grid grid-cols-4 gap-4 p-4 bg-[#F7F3E9] rounded-2xl border border-stone-200">
-                <div>
-                  <div className="text-[10px] text-stone-500 uppercase font-bold">Total Students</div>
-                  <div className="text-lg font-black font-mono text-[#A91F35]">{overviewData.festivalOverview.totalStudents}</div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-stone-500 uppercase font-bold">Total Teams</div>
-                  <div className="text-lg font-black font-mono text-stone-900">{overviewData.festivalOverview.totalTeams}</div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-stone-500 uppercase font-bold">Competitions</div>
-                  <div className="text-lg font-black font-mono text-stone-900">{overviewData.festivalOverview.totalCompetitions}</div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-stone-500 uppercase font-bold">Championship Score</div>
-                  <div className="text-lg font-black font-mono text-[#E6A916]">{overviewData.teamOverview.totalTeamPoints.toLocaleString()}</div>
-                </div>
-              </div>
-
-              {/* Tabular Output in Print Preview */}
-              <div className="space-y-2">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-stone-500">
-                  {printReportType === 'teams' ? 'Championship Team Rankings' : printReportType === 'students' ? 'Student Roster & Awards' : printReportType === 'results' ? 'Official Laureates' : 'Festival Summary Roster'}
-                </h3>
-
-                <table className="w-full text-left border-collapse text-xs border border-stone-200">
-                  <thead>
-                    <tr className="bg-stone-100 border-b border-stone-200 text-stone-700 font-bold uppercase text-[9px]">
-                      <th className="p-2 border-r border-stone-200">Rank / ID</th>
-                      <th className="p-2 border-r border-stone-200">Name / Title</th>
-                      <th className="p-2 border-r border-stone-200">Squad / Venue</th>
-                      <th className="p-2 border-r border-stone-200 text-center">Laurels</th>
-                      <th className="p-2 text-right">Points</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-stone-200">
-                    {teamReports.slice(0, 12).map((t, i) => (
-                      <tr key={i} className="hover:bg-stone-50">
-                        <td className="p-2 border-r border-stone-200 font-mono font-bold">#{t.currentRank} ({t.teamCode})</td>
-                        <td className="p-2 border-r border-stone-200 font-bold">{t.teamName}</td>
-                        <td className="p-2 border-r border-stone-200">{t.subname || 'Ayiroor'}</td>
-                        <td className="p-2 border-r border-stone-200 text-center font-mono">
-                          {t.firstPositions}G • {t.secondPositions}S • {t.thirdPositions}B
-                        </td>
-                        <td className="p-2 text-right font-mono font-bold text-[#A91F35]">{t.totalPoints.toLocaleString()}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Secretariat Sign-off */}
-              <div className="pt-12 border-t border-stone-200 grid grid-cols-3 gap-6 text-center text-xs">
-                <div>
-                  <div className="h-10 border-b border-stone-300 mx-auto w-36 mb-1" />
-                  <div className="font-bold text-stone-800">Fest Controller</div>
-                  <div className="text-[10px] text-stone-400">Dalenzia Fest Secretariat</div>
-                </div>
-                <div>
-                  <div className="h-10 border-b border-stone-300 mx-auto w-36 mb-1" />
-                  <div className="font-bold text-stone-800">Chief Adjudicator</div>
-                  <div className="text-[10px] text-stone-400">Jury & Evaluation Board</div>
-                </div>
-                <div>
-                  <div className="h-10 border-b border-stone-300 mx-auto w-36 mb-1" />
-                  <div className="font-bold text-stone-800">Principal & Rector</div>
-                  <div className="text-[10px] text-stone-400">Dalailussunna Dars, Ayiroor</div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* GENUINE VECTOR PDF PREVIEW MODAL */}
+      <PdfPreviewModal
+        isOpen={pdfModalOpen}
+        onClose={() => setPdfModalOpen(false)}
+        pdfResult={pdfResult}
+        title="Main Admin — Official Vector PDF Report Preview"
+      />
     </div>
   );
 }

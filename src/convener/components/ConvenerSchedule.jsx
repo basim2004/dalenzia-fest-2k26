@@ -14,9 +14,11 @@ import {
   Compass,
   Calendar,
   Sparkles,
-  Filter
+  Filter,
+  Download
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
+import { generateProgrammeSchedulePdf } from '../../services/dalenziaPdfReportService';
 
 export default function ConvenerSchedule() {
   const [schedules, setSchedules] = useState(() => festivalStore.getProgrammeSchedules());
@@ -168,13 +170,26 @@ export default function ConvenerSchedule() {
           <h2 className="text-lg font-serif font-bold text-stone-900">Master Stage Schedule & Conflict Engine</h2>
           <p className="text-xs text-stone-500">Coordinate timelines across 5 festival stages with real-time overlap detection</p>
         </div>
-        <button
-          onClick={openCreateModal}
-          className="px-4 py-2.5 rounded-2xl bg-[#A91F35] text-white hover:bg-[#8B1A2C] text-xs font-bold shadow-md flex items-center gap-2 self-start sm:self-auto transition-all active:scale-95"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Schedule New Session</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            onClick={() => generateProgrammeSchedulePdf({
+              scheduleItems: festivalStore.getPublicProgrammeSchedule(),
+              generatedBy: 'CONVENER PORTAL',
+              download: true
+            })}
+            className="px-4 py-2.5 rounded-2xl bg-white border border-stone-200 text-stone-700 hover:bg-stone-50 text-xs font-bold shadow-xs flex items-center gap-2 transition-all active:scale-95"
+          >
+            <Download className="w-4 h-4 text-[#A91F35]" />
+            <span>Download Schedule PDF</span>
+          </button>
+          <button
+            onClick={openCreateModal}
+            className="px-4 py-2.5 rounded-2xl bg-[#A91F35] text-white hover:bg-[#8B1A2C] text-xs font-bold shadow-md flex items-center gap-2 transition-all active:scale-95"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Schedule New Session</span>
+          </button>
+        </div>
       </div>
 
       {/* Toast Notification */}

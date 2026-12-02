@@ -1,23 +1,29 @@
 import React, { useState, useMemo } from 'react';
-import { 
-  FileText, 
-  Download, 
-  Printer, 
-  Search, 
-  Filter, 
-  CheckCircle2, 
-  AlertOctagon, 
-  Clock, 
+import {
+  FileText,
+  Download,
+  Printer,
+  Search,
+  Filter,
+  CheckCircle2,
+  AlertOctagon,
+  Clock,
   Calendar,
   Sparkles,
-  Users
+  Users,
+  Eye
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
+import { generateDalenziaPortalReportPdf } from '../../services/dalenziaPdfReportService';
+import PdfPreviewModal from '../../components/PdfPreviewModal';
 
 export default function StageReports({ stageId, stageInfo }) {
   const [reportType, setReportType] = useState('draw_order'); // 'draw_order' | 'calling_log' | 'absentees'
   const [competitions, setCompetitions] = useState(() => festivalStore.getStageCompetitions(stageId));
   const [selectedCompId, setSelectedCompId] = useState(() => competitions[0]?.id || 'ALL');
+  const [pdfModalOpen, setPdfModalOpen] = useState(false);
+  const [pdfResult, setPdfResult] = useState(null);
+  const [pdfGenerating, setPdfGenerating] = useState(false);
 
   const selectedComp = useMemo(() => {
     if (selectedCompId === 'ALL') return null;
@@ -82,9 +88,36 @@ export default function StageReports({ stageId, stageInfo }) {
     document.body.removeChild(link);
   };
 
-  const handlePrint = () => {
-    window.print();
+  const handleStagePdf = async (download = false) => {
+    setPdfGenerating(true);
+    try {
+      const callingList =
+        reportType === 'draw_order'
+          ? (reportData.drawRecords || [])
+          : reportType === 'absentees'
+          ? (reportData.callingRecords || []).filter(r => r.status === 'Absent' || r.status === 'Skipped')
+          : (reportData.callingRecords || []);
+      const res = await generateDalenziaPortalReportPdf({
+        reportType: reportType === 'calling_log' ? 'stage_calling' : 'stage_attendance',
+        role: 'STAGE_CONTROLLER',
+        filters: { competitionTitle: selectedComp?.title || selectedComp?.competitionTitle },
+        data: {
+          stage: stageInfo || { id: stageId, name: stageId },
+          callingRecords: callingList
+        },
+        download,
+        filename: `DALENZIA_2K26_Stage_${stageId}_${reportType}.pdf`
+      });
+      if (!download) {
+        setPdfResult(res);
+        setPdfModalOpen(true);
+      }
+    } finally {
+      setPdfGenerating(false);
+    }
   };
+
+  const handlePrint = () => handleStagePdf(false);
 
   return (
     <div className="space-y-6">
@@ -103,21 +136,31 @@ export default function StageReports({ stageId, stageInfo }) {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 w-full md:w-auto">
+        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
           <button
             onClick={handleExportCSV}
-            className="flex-1 md:flex-none flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold transition-all"
+            className="px-3.5 py-2.5 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Export CSV</span>
+            <span>CSV</span>
           </button>
 
           <button
-            onClick={handlePrint}
-            className="flex-1 md:flex-none flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-stone-900 hover:bg-black text-white text-xs font-bold shadow-md transition-all"
+            onClick={() => handleStagePdf(false)}
+            disabled={pdfGenerating}
+            className="px-4 py-2.5 rounded-2xl bg-[#F7F3E9] hover:bg-stone-200 text-[#A91F35] text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
           >
-            <Printer className="w-3.5 h-3.5 text-[#E6A916]" />
-            <span>Print Dossier</span>
+            <Eye className="w-3.5 h-3.5" />
+            <span>Preview PDF</span>
+          </button>
+
+          <button
+            onClick={() => handleStagePdf(true)}
+            disabled={pdfGenerating}
+            className="px-4 py-2.5 rounded-2xl bg-[#A91F35] hover:bg-[#851627] text-white text-xs font-bold shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 text-[#E6A916]" />
+            <span>Download PDF</span>
           </button>
         </div>
       </div>
@@ -352,6 +395,12 @@ export default function StageReports({ stageId, stageInfo }) {
           </div>
         </div>
       </div>
+      <PdfPreviewModal
+        isOpen={pdfModalOpen}
+        onClose={() => setPdfModalOpen(false)}
+        pdfResult={pdfResult}
+        title={`Stage ${stageId} — Operational PDF Report Preview`}
+      />
     </div>
   );
 }

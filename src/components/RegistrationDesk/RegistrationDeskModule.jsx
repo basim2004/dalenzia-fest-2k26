@@ -37,12 +37,17 @@ import {
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
 import RegistrationTicketCard from './RegistrationTicketCard';
+import { generateDalenziaPortalReportPdf } from '../../services/dalenziaPdfReportService';
+import PdfPreviewModal from '../PdfPreviewModal';
 
 export default function RegistrationDeskModule({ userSession, portalRole = 'admin' }) {
   // Real-time store state
   const [registrations, setRegistrations] = useState(() => festivalStore.getRegistrations());
   const [stats, setStats] = useState(() => festivalStore.getRegistrationStats());
   const [auditLogs, setAuditLogs] = useState(() => festivalStore.getRegistrationAuditLogs());
+  const [pdfModalOpen, setPdfModalOpen] = useState(false);
+  const [pdfResult, setPdfResult] = useState(null);
+  const [pdfGenerating, setPdfGenerating] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState(() => new Date().toLocaleTimeString());
 
   // Search and Filters
@@ -281,6 +286,30 @@ export default function RegistrationDeskModule({ userSession, portalRole = 'admi
     document.body.removeChild(link);
   };
 
+  const handleRegistrationPdf = async (type = 'registrations', download = false) => {
+    setPdfGenerating(true);
+    try {
+      const res = await generateDalenziaPortalReportPdf({
+        reportType: type,
+        role: 'REGISTRATION_DESK',
+        data: {
+          registrations: filteredRegistrations,
+          students: festivalStore.getStudents()
+        },
+        download,
+        filename: type === 'id_verification'
+          ? 'DALENZIA_2K26_ID_Card_Verification_Report.pdf'
+          : 'DALENZIA_2K26_Registration_Desk_Report.pdf'
+      });
+      if (!download) {
+        setPdfResult(res);
+        setPdfModalOpen(true);
+      }
+    } finally {
+      setPdfGenerating(false);
+    }
+  };
+
   // View Authentic Student ID Pass
   const handleViewStudentPass = (studentId) => {
     try {
@@ -375,6 +404,26 @@ export default function RegistrationDeskModule({ userSession, portalRole = 'admi
             >
               <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
               <span className="hidden sm:inline">CSV Export</span>
+            </button>
+
+            <button
+              onClick={() => handleRegistrationPdf('registrations', false)}
+              disabled={pdfGenerating}
+              className="px-3.5 py-2.5 rounded-2xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs flex items-center gap-1.5 border border-white/25 transition-all cursor-pointer"
+              title="Preview Registered Participant List PDF"
+            >
+              <Eye className="w-4 h-4 text-[#E6A916]" />
+              <span className="hidden sm:inline">Registrations PDF</span>
+            </button>
+
+            <button
+              onClick={() => handleRegistrationPdf('id_verification', true)}
+              disabled={pdfGenerating}
+              className="px-3.5 py-2.5 rounded-2xl bg-[#E6A916] hover:bg-[#dfaa22] text-[#1c1917] font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
+              title="Download ID Card & Verification Status PDF"
+            >
+              <Download className="w-4 h-4" />
+              <span>ID Status PDF</span>
             </button>
 
             <button
@@ -1421,6 +1470,12 @@ export default function RegistrationDeskModule({ userSession, portalRole = 'admi
           </div>
         )}
       </AnimatePresence>
+      <PdfPreviewModal
+        isOpen={pdfModalOpen}
+        onClose={() => setPdfModalOpen(false)}
+        pdfResult={pdfResult}
+        title="Registration Desk — Official Vector PDF Report"
+      />
     </div>
   );
 }

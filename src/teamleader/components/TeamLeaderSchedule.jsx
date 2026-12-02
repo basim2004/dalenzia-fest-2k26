@@ -11,9 +11,11 @@ import {
   Calendar,
   Trophy,
   CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  Download
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
+import { generateProgrammeSchedulePdf } from '../../services/dalenziaPdfReportService';
 
 export default function TeamLeaderSchedule({ teamId }) {
   const [scheduleData, setScheduleData] = useState(() => festivalStore.getTeamLeaderSchedule(teamId));
@@ -92,7 +94,24 @@ export default function TeamLeaderSchedule({ teamId }) {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => generateProgrammeSchedulePdf({
+              scheduleItems: allItems.map(i => ({
+                ...i,
+                programmeTitle: i.title || i.programmeTitle,
+                startTime: i.startTime || i.time,
+                venue: i.venue || i.stage
+              })),
+              generatedBy: `TEAM LEADER (${team?.name || teamId})`,
+              download: true,
+              filename: `DALENZIA_2K26_${String(team?.name || 'Team').replace(/[^a-z0-9]+/gi, '_')}_Schedule.pdf`
+            })}
+            className="px-3.5 py-2 rounded-xl bg-[#A91F35] hover:bg-[#851627] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 text-[#E6A916]" />
+            <span>Schedule PDF</span>
+          </button>
           <span className="text-xs font-bold text-stone-600 bg-stone-100 px-3 py-1.5 rounded-xl border border-stone-200">
             Team: <strong className="text-[#A91F35]">{team?.name || 'Assigned Squad'}</strong>
           </span>

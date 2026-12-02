@@ -1,863 +1,907 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import AmbientGoldParticles from '../components/AmbientGoldParticles';
 import {
   Calendar,
   Clock,
   MapPin,
   ChevronRight,
-  ArrowRight,
   Home,
-  CheckCircle2,
-  Sparkles as SparklesIcon,
   Download,
-  Filter,
+  FileText,
+  Eye,
+  X,
+  Search,
+  LayoutGrid,
+  List as ListIcon,
+  Award,
+  Music,
   Users,
   Trophy,
-  Music,
-  BookOpen,
-  Mic,
-  Scissors,
-  Award,
-  Radio,
-  FileText,
-  Printer,
-  X,
-  ExternalLink,
-  Layers,
-  ArrowUpRight
+  Sparkles,
+  CheckCircle2,
+  ArrowRight
 } from 'lucide-react';
 import { festivalStore } from '../admin/data/festivalStore';
-import OfficialFestivalDateVenue from '../components/OfficialFestivalDateVenue';
+import { generateProgrammeSchedulePdf } from '../services/dalenziaPdfReportService';
+import PdfPreviewModal from '../components/PdfPreviewModal';
 
-// Official 7 Confirmed Festival Events from Dalenzia Charter
-const SCHEDULE_DATA = {
-  day1: {
-    dayId: 'day1',
-    dayLabel: 'Day 01',
-    dateLabel: 'Monday · December 21, 2026',
+const FESTIVAL_DAYS = [
+  {
+    id: 'day1',
+    shortLabel: 'DAY 01',
+    dayNum: '21',
     dateShort: 'Dec 21, 2026',
-    themeHighlight: 'Grand Inauguration Ceremony',
-    programmes: [
-      {
-        id: 'EVT-D1-01',
-        time: '07:00 PM – 09:30 PM',
-        title: 'Inauguration',
-        malayalam: 'ഉദ്ഘാടന സമ്മേളനം',
-        category: 'ceremony',
-        categoryLabel: 'Inauguration',
-        venue: 'Main Stage',
-        status: 'Confirmed',
-        desc: 'Official Grand Inauguration Ceremony of Dalenzia Fest 2K26.',
-        guest: 'Dignitary Council',
-        icon: Award
-      }
-    ]
+    fullLabel: 'DAY 01 – DECEMBER 21, 2026',
+    weekday: 'Monday',
+    highlight: 'Grand Inauguration'
   },
-  day2: {
-    dayId: 'day2',
-    dayLabel: 'Day 02',
-    dateLabel: 'Tuesday · December 22, 2026',
+  {
+    id: 'day2',
+    shortLabel: 'DAY 02',
+    dayNum: '22',
     dateShort: 'Dec 22, 2026',
-    themeHighlight: 'Cultural Programmes, Alumni Gathering & Burda Majlis',
-    programmes: [
-      {
-        id: 'EVT-D2-01',
-        time: '09:00 AM – 01:00 PM',
-        title: 'Cultural Programmes',
-        malayalam: 'സാംസ്കാരിക പരിപാടികൾ',
-        category: 'cultural',
-        categoryLabel: 'Cultural Programmes',
-        venue: 'Main Stage',
-        status: 'Confirmed',
-        desc: 'Day 02 Morning Cultural Programmes & Presentations.',
-        guest: 'Cultural Secretariat',
-        icon: Music
-      },
-      {
-        id: 'EVT-D2-02',
-        time: '04:00 PM – 06:30 PM',
-        title: 'Alumni Gathering',
-        malayalam: 'പൂർവ്വ വിദ്യാർത്ഥി സംഗമം',
-        category: 'sessions',
-        categoryLabel: 'Alumni Gathering',
-        venue: 'Main Stage',
-        status: 'Confirmed',
-        desc: 'Grand Dalenzia Alumni Gathering & Reunion.',
-        guest: 'Alumni Association',
-        icon: Users
-      },
-      {
-        id: 'EVT-D2-03',
-        time: '07:00 PM – 10:00 PM',
-        title: 'Burda Majlis',
-        malayalam: 'ബുർദ മജ്‌ലിസ്',
-        category: 'cultural',
-        categoryLabel: 'Burda Majlis',
-        venue: 'Main Stage',
-        status: 'Confirmed',
-        desc: 'Spiritual Burda Majlis & Devotional Gathering.',
-        guest: 'Sadath & Ulama Council',
-        icon: Mic
-      }
-    ]
+    fullLabel: 'DAY 02 – DECEMBER 22, 2026',
+    weekday: 'Tuesday',
+    highlight: 'Cultural Programmes, Alumni & Burda Majlis'
   },
-  day3: {
-    dayId: 'day3',
-    dayLabel: 'Day 03',
-    dateLabel: 'Wednesday · December 23, 2026',
+  {
+    id: 'day3',
+    shortLabel: 'DAY 03',
+    dayNum: '23',
     dateShort: 'Dec 23, 2026',
-    themeHighlight: "Cultural Programmes, Parents' Meeting & Closing Ceremony",
-    programmes: [
-      {
-        id: 'EVT-D3-01',
-        time: '09:00 AM – 01:00 PM',
-        title: 'Cultural Programmes',
-        malayalam: 'സാംസ്കാരിക പരിപാടികൾ',
-        category: 'cultural',
-        categoryLabel: 'Cultural Programmes',
-        venue: 'Main Stage',
-        status: 'Confirmed',
-        desc: 'Day 03 Cultural Showcase & Sessions.',
-        guest: 'Cultural Board',
-        icon: Music
-      },
-      {
-        id: 'EVT-D3-02',
-        time: '04:00 PM – 06:30 PM',
-        title: "Parents' Meeting",
-        malayalam: 'രക്ഷാകർതൃ സംഗമം',
-        category: 'sessions',
-        categoryLabel: "Parents' Meeting",
-        venue: 'Main Stage',
-        status: 'Confirmed',
-        desc: 'Official Parents & Guardians Conclave.',
-        guest: 'Institution Directorate',
-        icon: Users
-      },
-      {
-        id: 'EVT-D3-03',
-        time: '08:00 PM – 10:30 PM',
-        title: 'Closing Ceremony',
-        malayalam: 'സമാപന സമ്മേളനം',
-        category: 'ceremony',
-        categoryLabel: 'Closing Ceremony',
-        venue: 'Main Stage',
-        status: 'Confirmed',
-        desc: 'Grand Closing Ceremony, Valedictory Session & Trophy Awards.',
-        guest: 'Executive Secretariat & Patrons',
-        icon: Trophy
-      }
-    ]
+    fullLabel: 'DAY 03 – DECEMBER 23, 2026',
+    weekday: 'Wednesday',
+    highlight: "Cultural, Parents' Meeting & Closing Ceremony"
+  }
+];
+
+const CATEGORY_STYLES = {
+  ceremony: {
+    label: 'Ceremony',
+    cardBg: 'bg-rose-50/90 hover:bg-rose-50 border-[#A91F35]/25',
+    accentBar: 'bg-[#A91F35]',
+    pill: 'bg-[#A91F35] text-white',
+    timeText: 'text-[#A91F35]',
+    barColor: 'bg-[#A91F35]',
+    icon: Award
+  },
+  cultural: {
+    label: 'Cultural',
+    cardBg: 'bg-amber-50/90 hover:bg-amber-50 border-[#E6A916]/45',
+    accentBar: 'bg-[#E6A916]',
+    pill: 'bg-[#E6A916] text-[#1c1917]',
+    timeText: 'text-[#9a6b05]',
+    barColor: 'bg-[#E6A916]',
+    icon: Music
+  },
+  sessions: {
+    label: 'Sessions',
+    cardBg: 'bg-[#F7F3E9] hover:bg-[#f2ecdc] border-stone-300',
+    accentBar: 'bg-[#7A1324]',
+    pill: 'bg-[#7A1324] text-white',
+    timeText: 'text-[#7A1324]',
+    barColor: 'bg-[#7A1324]',
+    icon: Users
+  },
+  competition: {
+    label: 'Competition',
+    cardBg: 'bg-emerald-50/80 hover:bg-emerald-50 border-emerald-300/70',
+    accentBar: 'bg-emerald-700',
+    pill: 'bg-emerald-700 text-white',
+    timeText: 'text-emerald-800',
+    barColor: 'bg-emerald-700',
+    icon: Trophy
   }
 };
 
-const CATEGORIES = [
-  { id: 'all', name: 'All Programmes' },
-  { id: 'ceremony', name: 'Ceremonies' },
-  { id: 'cultural', name: 'Cultural Events' },
-  { id: 'sessions', name: 'Conclaves & Gatherings' },
-  { id: 'competitions', name: 'Official Competitions' }
-];
+function resolveCategoryBucket(item) {
+  if (item.entrySource === 'competition') return 'competition';
+  const raw = String(item.category || item.title || '').toLowerCase();
+  if (raw.includes('ceremony') || raw.includes('inaug') || raw.includes('closing')) return 'ceremony';
+  if (raw.includes('session') || raw.includes('alumni') || raw.includes('parent') || raw.includes('meeting') || raw.includes('conclave')) return 'sessions';
+  return 'cultural';
+}
 
-const GRAND_VENUES = [
-  {
-    name: 'Main Stage',
-    malayalam: 'പ്രധാന വേദി',
-    role: 'Central Festival Stage',
-    desc: "Official ceremonial and cultural stage for Inauguration, Cultural Programmes, Alumni Gathering, Burda Majlis, Parents' Meeting, and Closing Ceremony.",
-    capacity: 'Main Campus Auditorium'
-  },
-  {
-    name: 'Academic Off-Stage Halls',
-    malayalam: 'അക്കാദമിക് വേദികൾ',
-    role: 'Competitions & Evaluations',
-    desc: 'Designated academic halls for official Stage and Off-Stage contests according to the Festival Charter.',
-    capacity: 'Academic Blocks'
-  }
-];
+function resolveDayId(item) {
+  const d = String(item.date || item.day || '').toLowerCase();
+  if (d.includes('21') || d.includes('01')) return 'day1';
+  if (d.includes('22') || d.includes('02')) return 'day2';
+  if (d.includes('23') || d.includes('03')) return 'day3';
+  return 'day1';
+}
+
+function parseMinutes(timeStr) {
+  const m = String(timeStr || '').match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+  if (!m) return 540;
+  let hh = parseInt(m[1], 10);
+  const mm = parseInt(m[2], 10);
+  const mer = m[3].toUpperCase();
+  if (mer === 'PM' && hh !== 12) hh += 12;
+  if (mer === 'AM' && hh === 12) hh = 0;
+  return hh * 60 + mm;
+}
 
 export default function SchedulePage({ onNavigateHome, onNavigateEvents, onNavigateGuests }) {
-  const [activeDay, setActiveDay] = useState('day1');
+  const [scheduleItems, setScheduleItems] = useState(() => festivalStore.getPublicProgrammeSchedule());
+  const [activeDay, setActiveDay] = useState('all'); // 'all' | 'day1' | 'day2' | 'day3'
+  const [viewMode, setViewMode] = useState('calendar'); // 'calendar' | 'list'
   const [selectedCategory, setSelectedCategory] = useState('all');
-  const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedProgramme, setSelectedProgramme] = useState(null);
 
-  const [storeSchedules, setStoreSchedules] = useState(() => {
-    try {
-      const pub = festivalStore.getPublicProgrammeSchedule();
-      return pub && pub.length > 0 ? pub : null;
-    } catch (e) {
-      return null;
-    }
-  });
-
-  useEffect(() => {
-    if (typeof festivalStore.subscribe === 'function') {
-      const unsub = festivalStore.subscribe(() => {
-        try {
-          const pub = festivalStore.getPublicProgrammeSchedule();
-          if (pub && pub.length > 0) setStoreSchedules(pub);
-        } catch (e) {
-          console.error(e);
-        }
-      });
-      return unsub;
-    }
-  }, []);
+  // Genuine PDF Preview & Generation state
+  const [pdfPreviewOpen, setPdfPreviewOpen] = useState(false);
+  const [pdfPreviewResult, setPdfPreviewResult] = useState(null);
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  const currentDayData = useMemo(() => {
-    const base = SCHEDULE_DATA[activeDay];
-    if (!storeSchedules || storeSchedules.length === 0) return base;
+  useEffect(() => {
+    const syncSchedule = () => {
+      setScheduleItems([...festivalStore.getPublicProgrammeSchedule()]);
+    };
+    syncSchedule();
+    const unsub = festivalStore.subscribe(syncSchedule);
+    return () => unsub();
+  }, []);
 
-    const dayFilter = activeDay === 'day1' ? '21' : activeDay === 'day2' ? '22' : '23';
-    const dayStoreList = storeSchedules.filter(s => String(s.date).includes(dayFilter));
-    if (dayStoreList.length === 0) return base;
+  // Keep selected item synced with live updates
+  useEffect(() => {
+    if (!selectedProgramme) return;
+    const fresh = scheduleItems.find(s => s.id === selectedProgramme.id);
+    if (fresh) {
+      setSelectedProgramme(fresh);
+    }
+  }, [scheduleItems]);
 
-    const mappedProgrammes = dayStoreList.map((s) => {
-      let cat = 'competitions';
-      const c = (s.category || '').toLowerCase();
-      if (c.includes('inaug') || c.includes('closing') || c.includes('ceremony')) cat = 'ceremony';
-      else if (c.includes('guest') || c.includes('conclave') || c.includes('session')) cat = 'sessions';
-      else if (c.includes('cultural') || c.includes('art')) cat = 'cultural';
-      else if (c.includes('admin') || c.includes('recess')) cat = 'administrative';
-
+  const enrichedItems = useMemo(() => {
+    return scheduleItems.map(item => {
+      const bucket = resolveCategoryBucket(item);
+      const dayId = resolveDayId(item);
+      const startLabel = item.startTime || item.time || '';
+      const timeDisplay = item.endTime ? `${startLabel} – ${item.endTime}` : startLabel;
+      const sortMin = parseMinutes(startLabel);
       return {
-        id: s.id,
-        time: s.timeRange,
-        title: s.programmeTitle,
-        malayalam: s.malayalamTitle || '',
-        category: cat,
-        categoryLabel: s.category || 'General',
-        venue: s.stage,
-        status: s.status,
-        desc: s.desc || '',
-        guest: s.guests && s.guests.length > 0 ? s.guests.map(g => g.name).join(', ') : '',
-        icon: cat === 'ceremony' ? Award : cat === 'sessions' ? Mic : Trophy
+        ...item,
+        bucket,
+        dayId,
+        startLabel,
+        timeDisplay,
+        sortMin,
+        style: CATEGORY_STYLES[bucket] || CATEGORY_STYLES.cultural
       };
     });
+  }, [scheduleItems]);
 
-    return {
-      ...base,
-      programmes: mappedProgrammes
-    };
-  }, [activeDay, storeSchedules]);
+  const hasScheduledCompetitions = useMemo(
+    () => enrichedItems.some(i => i.bucket === 'competition'),
+    [enrichedItems]
+  );
 
-  // Filter programmes based on category
-  const filteredProgrammes = useMemo(() => {
-    if (selectedCategory === 'all') return currentDayData.programmes;
-    return currentDayData.programmes.filter((p) => p.category === selectedCategory);
-  }, [currentDayData, selectedCategory]);
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return enrichedItems.filter(item => {
+      if (activeDay !== 'all' && item.dayId !== activeDay) return false;
+      if (selectedCategory !== 'all' && item.bucket !== selectedCategory) return false;
+      if (q) {
+        const hitTitle = (item.programmeTitle || item.title || '').toLowerCase().includes(q);
+        const hitCat = (item.category || '').toLowerCase().includes(q);
+        const hitVenue = (item.venue || item.stage || '').toLowerCase().includes(q);
+        const hitMal = (item.malayalamTitle || '').toLowerCase().includes(q);
+        return hitTitle || hitCat || hitVenue || hitMal;
+      }
+      return true;
+    });
+  }, [enrichedItems, activeDay, selectedCategory, searchQuery]);
 
-  const scrollToTimeline = () => {
-    const el = document.querySelector('#programme-timeline');
-    if (el) el.scrollIntoView({ behavior: 'smooth' });
+  // Distinct sorted time rows for Calendar Matrix
+  const timeSlots = useMemo(() => {
+    const map = new Map();
+    filteredItems.forEach(item => {
+      if (!map.has(item.startLabel)) {
+        map.set(item.startLabel, { label: item.startLabel, min: item.sortMin });
+      }
+    });
+    return Array.from(map.values()).sort((a, b) => a.min - b.min);
+  }, [filteredItems]);
+
+  const categoryBreakdown = useMemo(() => {
+    const total = enrichedItems.length || 1;
+    const keys = ['ceremony', 'cultural', 'sessions', ...(hasScheduledCompetitions ? ['competition'] : [])];
+    return keys.map(k => {
+      const count = enrichedItems.filter(i => i.bucket === k).length;
+      return {
+        key: k,
+        label: CATEGORY_STYLES[k].label,
+        barColor: CATEGORY_STYLES[k].barColor,
+        count,
+        pct: Math.round((count / total) * 100)
+      };
+    });
+  }, [enrichedItems, hasScheduledCompetitions]);
+
+  const visibleDays = useMemo(() => {
+    return activeDay === 'all' ? FESTIVAL_DAYS : FESTIVAL_DAYS.filter(d => d.id === activeDay);
+  }, [activeDay]);
+
+  const handleOpenPdfPreview = async () => {
+    setIsGeneratingPdf(true);
+    try {
+      const res = await generateProgrammeSchedulePdf({
+        scheduleItems: festivalStore.getPublicProgrammeSchedule(),
+        dayFilter: activeDay,
+        categoryFilter: 'all',
+        generatedBy: 'OFFICIAL NOTICE BOARD',
+        download: false,
+        filename: 'DALENZIA_2K26_Programme_Schedule.pdf'
+      });
+      setPdfPreviewResult(res);
+      setPdfPreviewOpen(true);
+    } finally {
+      setIsGeneratingPdf(false);
+    }
   };
 
-  const handlePrintSchedule = () => {
-    window.print();
+  const handleDownloadPdfDirect = async () => {
+    setIsGeneratingPdf(true);
+    try {
+      await generateProgrammeSchedulePdf({
+        scheduleItems: festivalStore.getPublicProgrammeSchedule(),
+        dayFilter: activeDay,
+        categoryFilter: 'all',
+        generatedBy: 'OFFICIAL NOTICE BOARD',
+        download: true,
+        filename: 'DALENZIA_2K26_Programme_Schedule.pdf'
+      });
+    } finally {
+      setIsGeneratingPdf(false);
+    }
+  };
+
+  // Helper: render single Festie-style colour-coded programme card
+  const renderProgrammeCard = (item, compact = false) => {
+    const Icon = item.style.icon;
+    const isSelected = selectedProgramme?.id === item.id;
+    const venueLabel = item.venue || item.stage;
+
+    return (
+      <button
+        key={item.id}
+        type="button"
+        onClick={() => setSelectedProgramme(item)}
+        className={`w-full text-left rounded-2xl border transition-all relative overflow-hidden cursor-pointer group ${
+          item.style.cardBg
+        } ${
+          isSelected
+            ? 'ring-2 ring-[#A91F35] shadow-md'
+            : 'hover:shadow-md'
+        } ${compact ? 'p-3' : 'p-4'}`}
+      >
+        {/* Left colour accent rail */}
+        <div className={`absolute left-0 top-0 bottom-0 w-1.5 ${item.style.accentBar}`} />
+
+        <div className="pl-2 space-y-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className={`inline-flex items-center gap-1 text-[11px] font-mono font-black ${item.style.timeText}`}>
+              <Clock className="w-3 h-3 shrink-0" />
+              <span>{item.timeDisplay || 'TBA'}</span>
+            </span>
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${item.style.pill}`}>
+              {item.category || item.style.label}
+            </span>
+          </div>
+
+          <div>
+            <h4 className="font-serif font-bold text-stone-900 text-sm sm:text-base leading-snug group-hover:text-[#A91F35] transition-colors">
+              {item.programmeTitle || item.title}
+            </h4>
+            {item.malayalamTitle && (
+              <div className="text-[11px] text-stone-600 font-medium mt-0.5">
+                {item.malayalamTitle}
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-1 text-[11px] text-stone-600">
+            <div className="flex items-center gap-1.5 min-w-0">
+              {venueLabel ? (
+                <>
+                  <MapPin className="w-3.5 h-3.5 text-[#A91F35] shrink-0" />
+                  <span className="truncate font-semibold">{venueLabel}</span>
+                </>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-stone-500">
+                  <Icon className="w-3 h-3 text-[#A91F35]/70" />
+                  <span>Confirmed Schedule</span>
+                </span>
+              )}
+            </div>
+            <span className="text-[10px] font-bold text-[#A91F35] opacity-80 group-hover:opacity-100 flex items-center gap-0.5 shrink-0">
+              Details <ChevronRight className="w-3 h-3" />
+            </span>
+          </div>
+        </div>
+      </button>
+    );
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F3E9] text-[#1c1917] selection:bg-[#A91F35] selection:text-white font-sans overflow-x-hidden">
-      
-      {/* SECTION 01: SCHEDULE HERO */}
-      <section className="relative bg-[#F7F3E9] overflow-hidden pt-6 pb-16 select-none border-b border-[#A91F35]/15 space-y-8">
-        
-        {/* Golden Ambient Particle Atmosphere */}
-        <AmbientGoldParticles count={65} />
-
-        {/* Top Breadcrumb */}
-        <div className="relative z-10 max-w-7xl mx-auto px-4 md:px-8 w-full flex items-center justify-between">
-          <nav className="flex items-center gap-2 text-xs font-semibold text-stone-600">
+    <div className="min-h-screen bg-[#F7F3E9] text-[#1c1917] font-sans selection:bg-[#A91F35] selection:text-white overflow-x-hidden">
+      {/* ===================================================================== */}
+      {/* TOP FESTIVAL SCHEDULE NOTICE BOARD BANNER                             */}
+      {/* ===================================================================== */}
+      <section className="bg-gradient-to-br from-[#A91F35] via-[#8F192C] to-[#6E1120] text-white border-b-4 border-[#E6A916]">
+        <div className="max-w-7xl mx-auto px-4 md:px-8 py-6 sm:py-8 space-y-5">
+          {/* Breadcrumb */}
+          <nav className="flex items-center gap-2 text-xs font-semibold text-white/80">
             <button
               onClick={onNavigateHome}
-              className="flex items-center gap-1 hover:text-[#A91F35] transition-colors cursor-pointer"
+              className="flex items-center gap-1 hover:text-[#E6A916] transition-colors cursor-pointer"
             >
-              <Home className="w-3.5 h-3.5 text-[#A91F35]" />
+              <Home className="w-3.5 h-3.5 text-[#E6A916]" />
               <span>Home</span>
             </button>
-            <ChevronRight className="w-3 h-3 text-stone-400" />
+            <ChevronRight className="w-3 h-3 text-white/40" />
             <button
               onClick={onNavigateEvents}
-              className="hover:text-[#A91F35] transition-colors cursor-pointer"
+              className="hover:text-[#E6A916] transition-colors cursor-pointer"
             >
-              Events
+              Competitions
             </button>
-            <ChevronRight className="w-3 h-3 text-stone-400" />
-            <span className="text-[#A91F35] font-bold">Programme Schedule</span>
+            <ChevronRight className="w-3 h-3 text-white/40" />
+            <span className="text-[#E6A916] font-bold">Programme Schedule</span>
           </nav>
-        </div>
 
-        {/* Hero Headline & Information Section - Centred Layout */}
-        <div className="relative z-10 max-w-7xl mx-auto px-4 md:px-8 w-full pt-2">
-          
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7 }}
-            className="max-w-4xl mx-auto space-y-6 text-center flex flex-col items-center"
-          >
-            {/* Official Timetable Badge */}
-            <div className="inline-flex items-center gap-2 px-4 py-1.5 bg-[#A91F35] text-white rounded-full text-xs font-extrabold tracking-widest uppercase shadow-sm">
-              <Calendar className="w-3.5 h-3.5 text-[#E6A916]" />
-              <span>DALENZIA FEST 2K26 · OFFICIAL TIMETABLE</span>
+          {/* Header Row */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-bold uppercase tracking-wider text-[#E6A916]">
+                <Calendar className="w-3.5 h-3.5" />
+                <span>DALENZIA FEST 2K26 – NUEVA ERA • DECEMBER 21–23, 2026</span>
+              </div>
+              <h1 className="text-2xl sm:text-4xl font-serif font-black tracking-tight text-white">
+                Official Programme Schedule
+              </h1>
+              <p className="text-xs sm:text-sm text-amber-50/90 max-w-2xl leading-relaxed">
+                Interactive Notice Board &amp; Festival Calendar synced directly with the Central Secretariat. Switch days, filter by category, click any programme card for details, or download the genuine vector A4 PDF timetable.
+              </p>
             </div>
 
-            {/* Centred Hero Heading */}
-            <h1 className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-serif font-bold text-[#1c1917] tracking-tight leading-[1.12]">
-              THE FESTIVAL <br />
-              <span className="text-[#A91F35] italic">TIMELINE</span> <br />
-              <span className="text-[#E6A916]">Three Days. One Era.</span>
-            </h1>
-
-            {/* Centred Description Paragraph */}
-            <p className="text-sm md:text-base text-[#1c1917]/80 leading-relaxed font-normal max-w-2xl mx-auto">
-              Three Days. Countless Moments. One NUEVA ERA. Explore the complete three-day schedule detailing session hours, stage venues, competitive rounds, and presidential ceremonies across Ayiroor.
-            </p>
-
-            {/* Official Date & Venue Info */}
-            <div className="pt-2 pb-1">
-              <OfficialFestivalDateVenue align="center" size="sm" />
-            </div>
-
-            {/* Action Buttons Centred */}
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            {/* PDF Actions */}
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
               <button
-                onClick={scrollToTimeline}
-                className="inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-[#A91F35] text-white hover:bg-[#8e172a] text-xs md:text-sm font-bold shadow-lg transition-all active:scale-95 group cursor-pointer"
+                type="button"
+                onClick={handleOpenPdfPreview}
+                disabled={isGeneratingPdf}
+                className="px-4 py-2.5 rounded-2xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold flex items-center gap-2 transition-all cursor-pointer disabled:opacity-60"
               >
-                <span>View Full Timeline</span>
-                <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                <Eye className="w-4 h-4 text-[#E6A916]" />
+                <span>Preview Schedule PDF</span>
               </button>
-
               <button
-                onClick={() => setIsPdfModalOpen(true)}
-                className="inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-[#E6A916] text-[#A91F35] hover:bg-[#ffd166] text-xs md:text-sm font-extrabold shadow-md transition-all active:scale-95 cursor-pointer"
+                type="button"
+                onClick={handleDownloadPdfDirect}
+                disabled={isGeneratingPdf}
+                className="px-5 py-2.5 rounded-2xl bg-[#E6A916] hover:bg-[#f1b626] text-[#1c1917] text-xs font-black shadow-lg flex items-center gap-2 transition-all cursor-pointer disabled:opacity-60"
               >
                 <Download className="w-4 h-4" />
-                <span>Download Schedule (PDF)</span>
+                <span>{isGeneratingPdf ? 'Generating PDF...' : 'Download Programme Schedule PDF'}</span>
               </button>
             </div>
-          </motion.div>
-
+          </div>
         </div>
       </section>
 
-      {/* SECTION 02 & 05: NOW & NEXT CONCLAVE MONITOR */}
-      <section className="py-12 bg-white relative overflow-hidden border-b border-[#A91F35]/15">
-        <div className="max-w-7xl mx-auto px-4 md:px-8">
-          
-          <div className="rounded-3xl bg-gradient-to-br from-[#A91F35] to-[#7f1325] text-white p-6 md:p-8 shadow-xl border border-[#E6A916]/40 flex flex-col md:flex-row items-center justify-between gap-6">
-            
-            <div className="flex items-start gap-4">
-              <div className="w-12 h-12 rounded-2xl bg-[#E6A916] text-[#A91F35] flex items-center justify-center flex-shrink-0 shadow-md">
-                <Radio className="w-6 h-6 animate-pulse" />
-              </div>
-              <div className="space-y-1 text-left">
-                <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-full bg-white/20 text-[#E6A916] text-[10px] font-extrabold uppercase tracking-wider">
-                    TIMEZONE: ASIA/KOLKATA (IST)
-                  </span>
-                  <span className="text-[11px] text-white/80 font-mono">
-                    Official Countdown Status
-                  </span>
-                </div>
-                <h3 className="text-xl md:text-2xl font-serif font-bold text-white tracking-tight">
-                  Next Up: Inaugural Grand Conclave
-                </h3>
-                <p className="text-xs text-white/80 max-w-xl">
-                  Opening session commences Monday, Dec 21, 2026 at 09:30 AM at Cordova Grand Stage with Dr. Ahmed Faris and distinguished Hadith scholars.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
-              <div className="px-4 py-2 rounded-xl bg-white/10 backdrop-blur-sm border border-white/20 text-center w-full sm:w-auto">
-                <span className="text-[10px] text-[#E6A916] font-extrabold uppercase block">VENUE</span>
-                <span className="text-xs font-bold text-white">Cordova Stage</span>
-              </div>
-              <div className="px-4 py-2 rounded-xl bg-white/10 backdrop-blur-sm border border-white/20 text-center w-full sm:w-auto">
-                <span className="text-[10px] text-[#E6A916] font-extrabold uppercase block">DATE</span>
-                <span className="text-xs font-bold text-white">Dec 21 · 09:30 AM</span>
-              </div>
-            </div>
-
-          </div>
-
-        </div>
-      </section>
-
-      {/* SECTION 03 & 04: DAY SELECTOR & INTERACTIVE TIMELINE */}
-      <section id="programme-timeline" className="py-16 md:py-24 bg-[#F7F3E9] relative overflow-hidden border-b border-[#A91F35]/15">
-        
-        {/* Background Mandala Watermark */}
-        <div className="absolute top-1/4 -right-32 w-[500px] h-[500px] opacity-5 pointer-events-none">
-          <img src="/assets/mandala.png" alt="" className="w-full h-full object-contain animate-spin-slow" />
-        </div>
-
-        <div className="relative z-10 max-w-5xl mx-auto px-4 md:px-8 space-y-12">
-          
-          {/* Section Heading */}
-          <div className="text-center max-w-2xl mx-auto space-y-3">
-            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-widest text-[#A91F35]">
-              <SparklesIcon className="w-3.5 h-3.5 text-[#E6A916]" />
-              CHRONOLOGICAL FLOW
-            </span>
-            <h2 className="text-3xl md:text-5xl font-serif font-bold text-[#1c1917] tracking-tight">
-              Interactive Programme Timeline
-            </h2>
-            <p className="text-xs md:text-sm text-stone-600 font-medium">
-              Explore the official 3-day schedule across 21, 22, 23 DECEMBER 2026 to view the sequence of competitive arenas, keynote addresses, and evening cultural conclaves.
-            </p>
-          </div>
-
-          {/* Interactive Three-Day Selector Tabs */}
-          <div className="flex justify-center">
-            <div className="bg-white p-2 rounded-3xl shadow-lg border border-[#A91F35]/15 flex items-center gap-2 max-w-lg w-full">
+      {/* ===================================================================== */}
+      {/* FESTIE-INSPIRED INTERACTIVE SCHEDULE WORKSPACE                        */}
+      {/* ===================================================================== */}
+      <section className="max-w-7xl mx-auto px-4 md:px-8 py-6 sm:py-8">
+        <div className="bg-white rounded-3xl border border-stone-200/90 shadow-lg overflow-hidden">
+          {/* Top Workspace Control Bar (Inspired by Festie.app & Eventime references) */}
+          <div className="p-4 sm:p-5 border-b border-stone-200 bg-white flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            {/* Category Filter Chips */}
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 lg:pb-0">
               {[
-                { id: 'day1', label: 'DAY 01', date: 'DEC 21, 2026' },
-                { id: 'day2', label: 'DAY 02', date: 'DEC 22, 2026' },
-                { id: 'day3', label: 'DAY 03', date: 'DEC 23, 2026' }
-              ].map((tab) => {
-                const isActive = activeDay === tab.id;
+                { id: 'all', label: `All Programmes (${enrichedItems.length})` },
+                { id: 'ceremony', label: 'Ceremonies' },
+                { id: 'cultural', label: 'Cultural' },
+                { id: 'sessions', label: 'Conclaves & Meetings' },
+                ...(hasScheduledCompetitions ? [{ id: 'competition', label: 'Scheduled Competitions' }] : [])
+              ].map(chip => {
+                const active = selectedCategory === chip.id;
                 return (
                   <button
-                    key={tab.id}
-                    onClick={() => setActiveDay(tab.id)}
-                    className={`flex-1 py-3 px-4 rounded-2xl transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 ${
-                      isActive
-                        ? 'bg-[#A91F35] text-white shadow-md scale-[1.02]'
-                        : 'text-stone-700 hover:text-[#A91F35] hover:bg-[#F7F3E9]'
+                    key={chip.id}
+                    type="button"
+                    onClick={() => setSelectedCategory(chip.id)}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+                      active
+                        ? 'bg-[#A91F35] text-white shadow-xs'
+                        : 'bg-[#F7F3E9] text-stone-700 hover:bg-stone-200/80'
                     }`}
                   >
-                    <span className="text-sm font-serif font-bold tracking-wide">
-                      {tab.label}
-                    </span>
-                    <span
-                      className={`text-[10px] font-mono font-bold tracking-wider ${
-                        isActive ? 'text-[#E6A916]' : 'text-stone-500'
-                      }`}
-                    >
-                      {tab.date}
-                    </span>
+                    {chip.label}
                   </button>
                 );
               })}
             </div>
-          </div>
 
-          {/* Active Day Header Banner */}
-          <div className="bg-white rounded-2xl p-4 md:p-5 border border-[#A91F35]/15 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
-            <div>
-              <span className="text-xs font-bold text-[#A91F35] uppercase tracking-wider block">
-                {currentDayData.dayLabel} SCHEDULE
-              </span>
-              <h3 className="text-lg md:text-xl font-serif font-bold text-[#1c1917]">
-                {currentDayData.dateLabel}
-              </h3>
-              <p className="text-xs text-stone-500 font-medium mt-0.5">
-                {currentDayData.themeHighlight}
-              </p>
-            </div>
+            {/* Search + Calendar / List Switcher */}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="relative flex-1 sm:w-56">
+                <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search schedule..."
+                  className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-stone-50 border border-stone-200 text-xs font-medium text-stone-800 focus:outline-none focus:border-[#A91F35]"
+                />
+              </div>
 
-            <button
-              onClick={() => setIsPdfModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#E6A916]/20 text-[#A91F35] hover:bg-[#E6A916]/30 text-xs font-bold transition-all"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Print {currentDayData.dayLabel} PDF</span>
-            </button>
-          </div>
-
-          {/* Category Filter Pills */}
-          <div className="flex items-center justify-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-            {CATEGORIES.map((cat) => {
-              const isActive = selectedCategory === cat.id;
-              return (
+              <div className="inline-flex rounded-xl bg-[#F7F3E9] p-1 border border-stone-200 text-xs font-bold">
                 <button
-                  key={cat.id}
-                  onClick={() => setSelectedCategory(cat.id)}
-                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                    isActive
-                      ? 'bg-[#A91F35] text-white shadow-sm scale-105'
-                      : 'bg-white text-stone-700 hover:bg-[#A91F35]/10 hover:text-[#A91F35] border border-stone-200'
+                  type="button"
+                  onClick={() => setViewMode('calendar')}
+                  className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${
+                    viewMode === 'calendar' ? 'bg-white text-[#A91F35] shadow-xs' : 'text-stone-600'
                   }`}
                 >
-                  <span>{cat.name}</span>
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  <span>Calendar</span>
                 </button>
-              );
-            })}
-          </div>
-
-          {/* Vertical Timeline */}
-          <div className="relative pl-6 md:pl-10 border-l-2 border-[#A91F35]/25 space-y-8 text-left">
-            {filteredProgrammes.map((prog, idx) => {
-              const Icon = prog.icon || Clock;
-
-              return (
-                <motion.div
-                  key={prog.id}
-                  initial={{ opacity: 0, x: -15 }}
-                  whileInView={{ opacity: 1, x: 0 }}
-                  viewport={{ once: true }}
-                  transition={{ duration: 0.4, delay: idx * 0.06 }}
-                  className="relative group"
+                <button
+                  type="button"
+                  onClick={() => setViewMode('list')}
+                  className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${
+                    viewMode === 'list' ? 'bg-white text-[#A91F35] shadow-xs' : 'text-stone-600'
+                  }`}
                 >
-                  {/* Timeline Node Bullet */}
-                  <div className="absolute -left-[31px] md:-left-[47px] top-6 w-5 h-5 rounded-full bg-[#E6A916] border-4 border-[#A91F35] group-hover:scale-125 transition-transform shadow-md" />
+                  <ListIcon className="w-3.5 h-3.5" />
+                  <span>List</span>
+                </button>
+              </div>
+            </div>
+          </div>
 
-                  {/* Schedule Card */}
-                  <div className="bg-white rounded-3xl p-6 md:p-8 shadow-md border border-[#A91F35]/15 hover:border-[#A91F35]/40 hover:shadow-xl transition-all space-y-4">
-                    
-                    {/* Top Row: Time & Category */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-3">
-                      <div className="flex items-center gap-2">
-                        <span className="w-8 h-8 rounded-xl bg-[#A91F35]/10 text-[#A91F35] flex items-center justify-center">
-                          <Icon className="w-4 h-4" />
-                        </span>
-                        <span className="font-mono text-sm md:text-base font-bold text-[#A91F35]">
-                          {prog.time}
-                        </span>
-                      </div>
+          {/* Main 3-Column Notice Board Shell (Sidebar + Calendar/List Canvas + Inspector) */}
+          <div className="grid grid-cols-1 lg:grid-cols-12">
+            {/* LEFT SIDEBAR: Mini Festival Calendar + Day Navigation + Breakdown */}
+            <aside className="lg:col-span-3 border-b lg:border-b-0 lg:border-r border-stone-200 bg-[#FAF7F0] p-4 sm:p-5 space-y-5">
+              {/* Mini December 2026 Calendar Widget (Eventime reference) */}
+              <div className="bg-white rounded-2xl p-4 border border-stone-200 shadow-2xs space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-serif font-bold text-sm text-stone-900">December 2026</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveDay('all')}
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer ${
+                      activeDay === 'all' ? 'bg-[#A91F35] text-white' : 'bg-[#F7F3E9] text-[#A91F35]'
+                    }`}
+                  >
+                    All 3 Days
+                  </button>
+                </div>
 
-                      <div className="flex items-center gap-2">
-                        <span className="px-2.5 py-0.5 rounded-full bg-[#E6A916]/20 text-[#A91F35] text-[10px] font-extrabold uppercase">
-                          {prog.categoryLabel}
-                        </span>
-                        <span className="px-2.5 py-0.5 rounded-full bg-stone-100 text-stone-600 text-[10px] font-semibold">
-                          {prog.status}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Title & Description */}
-                    <div className="space-y-1.5">
-                      <h4 className="text-xl md:text-2xl font-serif font-bold text-[#1c1917] group-hover:text-[#A91F35] transition-colors">
-                        {prog.title}
-                      </h4>
-                      <span className="text-xs text-[#A91F35] font-semibold block">
-                        {prog.malayalam}
-                      </span>
-                      <p className="text-xs md:text-sm text-stone-600 leading-relaxed font-normal pt-1">
-                        {prog.desc}
-                      </p>
-                    </div>
-
-                    {/* Bottom Metadata: Venue & Guests */}
-                    <div className="pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-3 text-xs text-stone-500">
-                      <div className="flex items-center gap-1.5 text-stone-700 font-semibold">
-                        <MapPin className="w-3.5 h-3.5 text-[#A91F35]" />
-                        <span>{prog.venue}</span>
-                      </div>
-
-                      {prog.guest && (
-                        <div className="flex items-center gap-1 text-[#A91F35] font-semibold">
-                          <Users className="w-3.5 h-3.5" />
-                          <span>{prog.guest}</span>
+                <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-stone-400">
+                  {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((w, i) => (
+                    <div key={i}>{w}</div>
+                  ))}
+                </div>
+                <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold">
+                  {[
+                    { d: 14 }, { d: 15 }, { d: 16 }, { d: 17 }, { d: 18 }, { d: 19 }, { d: 20 },
+                    { d: 21, fest: 'day1' }, { d: 22, fest: 'day2' }, { d: 23, fest: 'day3' },
+                    { d: 24 }, { d: 25 }, { d: 26 }, { d: 27 }
+                  ].map((cell, i) => {
+                    if (!cell.fest) {
+                      return (
+                        <div key={i} className="py-1 text-stone-400">
+                          {cell.d}
                         </div>
-                      )}
-                    </div>
-
-                  </div>
-
-                </motion.div>
-              );
-            })}
-          </div>
-
-        </div>
-      </section>
-
-      {/* SECTION 06: VERIFIED GRAND VENUES & STAGE DIRECTORY */}
-      <section className="py-16 md:py-24 bg-white relative overflow-hidden border-b border-[#A91F35]/15">
-        <div className="max-w-7xl mx-auto px-4 md:px-8 space-y-12">
-          
-          {/* Header */}
-          <div className="text-center max-w-2xl mx-auto space-y-3">
-            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-widest text-[#A91F35]">
-              <MapPin className="w-3.5 h-3.5 text-[#E6A916]" />
-              FESTIVAL GROUNDS
-            </span>
-            <h2 className="text-3xl md:text-5xl font-serif font-bold text-[#1c1917] tracking-tight">
-              Grand Stages &amp; Venues
-            </h2>
-            <p className="text-xs md:text-sm text-stone-600 font-medium">
-              Dalailussunna Dars, Perumpadappu, Ayiroor, Malappuram 679580, Kerala.
-            </p>
-          </div>
-
-          {/* Venues Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            {GRAND_VENUES.map((v, idx) => (
-              <motion.div
-                key={v.name}
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.5, delay: idx * 0.08 }}
-                className="rounded-3xl bg-[#F7F3E9]/60 hover:bg-white p-6 shadow-md border border-[#A91F35]/15 hover:border-[#A91F35]/40 hover:shadow-xl transition-all space-y-4 flex flex-col justify-between text-left group"
-              >
-                <div className="space-y-3">
-                  <div className="w-10 h-10 rounded-xl bg-[#A91F35] text-[#E6A916] flex items-center justify-center font-bold">
-                    <MapPin className="w-5 h-5" />
-                  </div>
-
-                  <div>
-                    <h3 className="text-lg font-serif font-bold text-[#1c1917] group-hover:text-[#A91F35] transition-colors">
-                      {v.name}
-                    </h3>
-                    <span className="text-xs text-[#A91F35] font-semibold block">
-                      {v.malayalam}
-                    </span>
-                    <span className="text-[11px] text-[#E6A916] font-bold uppercase tracking-wider block mt-0.5">
-                      {v.role}
-                    </span>
-                  </div>
-
-                  <p className="text-xs text-stone-600 leading-relaxed">
-                    {v.desc}
-                  </p>
-                </div>
-
-                <div className="pt-2 border-t border-stone-200 text-[11px] font-bold text-stone-500">
-                  <span>{v.capacity}</span>
-                </div>
-              </motion.div>
-            ))}
-          </div>
-
-        </div>
-      </section>
-
-      {/* SECTION 07: PROMINENT DOWNLOAD SCHEDULE BUTTON & MODAL */}
-      <section className="py-16 bg-[#F7F3E9] relative overflow-hidden border-b border-[#A91F35]/15">
-        <div className="max-w-4xl mx-auto px-4 md:px-8 text-center space-y-6">
-          <div className="w-16 h-16 rounded-3xl bg-[#A91F35] text-[#E6A916] flex items-center justify-center mx-auto shadow-xl">
-            <Download className="w-8 h-8" />
-          </div>
-
-          <div className="space-y-2">
-            <h3 className="text-2xl md:text-4xl font-serif font-bold text-[#1c1917]">
-              Download the Official Programme Brochure
-            </h3>
-            <p className="text-xs md:text-sm text-stone-600 max-w-lg mx-auto">
-              Get the approved print-friendly PDF schedule containing detailed timings, room allotments, and guidelines for both festival days.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
-            <button
-              onClick={() => setIsPdfModalOpen(true)}
-              className="inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-[#A91F35] text-white hover:bg-[#8e172a] font-extrabold text-xs md:text-sm shadow-xl transition-all active:scale-95 cursor-pointer"
-            >
-              <Download className="w-4 h-4 text-[#E6A916]" />
-              <span>DOWNLOAD PROGRAMME SCHEDULE (PDF)</span>
-            </button>
-
-            <button
-              onClick={handlePrintSchedule}
-              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full bg-white text-[#A91F35] hover:bg-stone-50 font-bold text-xs md:text-sm border border-[#A91F35]/20 shadow-md transition-all cursor-pointer"
-            >
-              <Printer className="w-4 h-4" />
-              <span>Print View</span>
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* SECTION 08: CLOSING SECTION & CTA */}
-      <section className="py-20 md:py-28 bg-[#A91F35] text-white relative overflow-hidden select-none">
-        {/* Background Mandala Watermark */}
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[700px] opacity-10 pointer-events-none">
-          <img src="/assets/mandala.png" alt="" className="w-full h-full object-contain animate-spin-slow" />
-        </div>
-
-        <div className="relative z-10 max-w-4xl mx-auto px-4 md:px-8 text-center space-y-8">
-          
-          <div className="space-y-3">
-            <span className="text-xs font-extrabold uppercase tracking-widest text-[#E6A916] block">
-              FESTIVAL EPILOGUE
-            </span>
-            <h2 className="text-3xl md:text-5xl font-serif font-bold text-white tracking-tight leading-tight">
-              EVERY MOMENT HAS A STORY. <br />
-              <span className="text-[#E6A916]">EVERY MOMENT IS PART OF NUEVA ERA.</span>
-            </h2>
-            <p className="text-xs md:text-sm text-white/80 max-w-lg mx-auto font-medium">
-              Join thousands of scholars, families, and thinkers across two unforgettable days of wisdom, expression, and cultural pride at Dalailussunna Dars, Ayiroor.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
-            <button
-              onClick={onNavigateEvents}
-              className="inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-[#E6A916] text-[#A91F35] font-extrabold text-xs md:text-sm shadow-xl hover:bg-[#ffd166] active:scale-95 transition-all group cursor-pointer"
-            >
-              <span>EXPLORE FESTIVAL EVENTS</span>
-              <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-            </button>
-
-            <button
-              onClick={onNavigateHome}
-              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full bg-white/15 hover:bg-white/25 text-white font-bold text-xs md:text-sm transition-all cursor-pointer"
-            >
-              <Home className="w-4 h-4" />
-              <span>Return to Homepage</span>
-            </button>
-          </div>
-
-        </div>
-      </section>
-
-      {/* PRINT-FRIENDLY PDF SCHEDULE MODAL */}
-      <AnimatePresence>
-        {isPdfModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            {/* Backdrop */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setIsPdfModalOpen(false)}
-              className="absolute inset-0 bg-black/70 backdrop-blur-sm"
-            />
-
-            {/* Modal Dialog */}
-            <motion.div
-              initial={{ opacity: 0, scale: 0.94, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.94, y: 20 }}
-              transition={{ type: 'spring', damping: 25, stiffness: 260 }}
-              className="relative z-10 w-full max-w-3xl bg-white rounded-3xl overflow-hidden shadow-2xl border border-[#A91F35]/20 flex flex-col max-h-[90vh]"
-            >
-              {/* Header Banner */}
-              <div className="bg-[#A91F35] text-white p-6 flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="h-9 bg-white p-1 rounded-lg">
-                    <img
-                      src="/assets/dalenzia_fest_logo.png"
-                      alt="Dalenzia Fest"
-                      className="h-full w-auto object-contain"
-                    />
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-serif font-bold text-white">
-                      Official Programme Timetable (PDF Preview)
-                    </h3>
-                    <p className="text-xs text-[#E6A916]">
-                      Dalenzia Fest 2K26 · 21, 22, 23 DECEMBER 2026 · Ayiroor, Malappuram
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={handlePrintSchedule}
-                    className="p-2 rounded-full bg-white/15 hover:bg-white/25 text-white transition-colors cursor-pointer"
-                    title="Print Document"
-                  >
-                    <Printer className="w-5 h-5" />
-                  </button>
-                  <button
-                    onClick={() => setIsPdfModalOpen(false)}
-                    className="p-2 rounded-full bg-white/15 hover:bg-white/25 text-white transition-colors cursor-pointer"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
+                      );
+                    }
+                    const isPicked = activeDay === cell.fest;
+                    const isAll = activeDay === 'all';
+                    return (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => setActiveDay(cell.fest)}
+                        className={`py-1 rounded-full font-black transition-all cursor-pointer ${
+                          isPicked
+                            ? 'bg-[#A91F35] text-white shadow-xs scale-105'
+                            : isAll
+                            ? 'bg-[#E6A916]/25 text-[#A91F35] hover:bg-[#A91F35] hover:text-white'
+                            : 'bg-stone-100 text-stone-700 hover:bg-[#A91F35]/15'
+                        }`}
+                        title={`Jump to December ${cell.d}, 2026`}
+                      >
+                        {cell.d}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
-              {/* Printable Content Body */}
-              <div className="p-6 md:p-8 overflow-y-auto space-y-8 text-left font-sans">
-                
-                {/* Notice */}
-                <div className="bg-[#F7F3E9] p-4 rounded-2xl border border-stone-200 text-xs text-stone-700 flex items-center justify-between">
-                  <span>Authorized by Dalailussunna Dars Festival Secretariat, Ayiroor.</span>
-                  <span className="font-mono text-[#A91F35] font-bold">Document Version 2.0</span>
+              {/* Day Navigation Tabs */}
+              <div className="space-y-2">
+                <div className="text-[10px] font-black uppercase tracking-wider text-stone-500 px-1">
+                  Festival Day Navigation
                 </div>
+                {FESTIVAL_DAYS.map(day => {
+                  const count = enrichedItems.filter(i => i.dayId === day.id).length;
+                  const isActive = activeDay === day.id;
+                  return (
+                    <button
+                      key={day.id}
+                      type="button"
+                      onClick={() => setActiveDay(isActive ? 'all' : day.id)}
+                      className={`w-full text-left p-3 rounded-2xl border transition-all cursor-pointer ${
+                        isActive
+                          ? 'bg-[#A91F35] text-white border-[#A91F35] shadow-sm'
+                          : 'bg-white hover:bg-[#F7F3E9] text-stone-800 border-stone-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className={`text-[10px] font-black uppercase tracking-wider ${isActive ? 'text-[#E6A916]' : 'text-[#A91F35]'}`}>
+                          {day.shortLabel}
+                        </span>
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isActive ? 'bg-white/15 text-white' : 'bg-[#F7F3E9] text-stone-700'}`}>
+                          {count} Event{count === 1 ? '' : 's'}
+                        </span>
+                      </div>
+                      <div className="font-serif font-bold text-xs mt-1">
+                        {day.weekday}, {day.dateShort}
+                      </div>
+                      <div className={`text-[10px] mt-0.5 truncate ${isActive ? 'text-amber-100/90' : 'text-stone-500'}`}>
+                        {day.highlight}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
 
-                {/* Day 01 Table */}
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between border-b-2 border-[#A91F35] pb-1">
-                    <h4 className="text-base font-serif font-bold text-[#A91F35]">
-                      DAY 01 – MONDAY, DECEMBER 21, 2026
-                    </h4>
-                    <span className="text-xs text-stone-500 font-semibold">Cordova &amp; Al-Azhar Stages</span>
-                  </div>
-
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead>
-                      <tr className="bg-stone-100 text-stone-700">
-                        <th className="p-2.5 font-bold">Time</th>
-                        <th className="p-2.5 font-bold">Programme</th>
-                        <th className="p-2.5 font-bold">Venue</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-stone-200">
-                      {SCHEDULE_DATA.day1.programmes.map((p) => (
-                        <tr key={p.id} className="hover:bg-stone-50">
-                          <td className="p-2.5 font-mono font-bold text-[#A91F35] whitespace-nowrap">{p.time}</td>
-                          <td className="p-2.5 font-semibold text-stone-900">{p.title}</td>
-                          <td className="p-2.5 text-stone-600">{p.venue}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+              {/* Breakdown Bars */}
+              <div className="bg-white rounded-2xl p-4 border border-stone-200 space-y-3">
+                <div className="text-[10px] font-black uppercase tracking-wider text-stone-500">
+                  Programme Breakdown
                 </div>
-
-                {/* Day 02 Table */}
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between border-b-2 border-[#A91F35] pb-1">
-                    <h4 className="text-base font-serif font-bold text-[#A91F35]">
-                      DAY 02 – TUESDAY, DECEMBER 22, 2026
-                    </h4>
-                    <span className="text-xs text-stone-500 font-semibold">Cordova, Granada &amp; Digital Lab</span>
-                  </div>
-
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead>
-                      <tr className="bg-stone-100 text-stone-700">
-                        <th className="p-2.5 font-bold">Time</th>
-                        <th className="p-2.5 font-bold">Programme</th>
-                        <th className="p-2.5 font-bold">Venue</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-stone-200">
-                      {SCHEDULE_DATA.day2.programmes.map((p) => (
-                        <tr key={p.id} className="hover:bg-stone-50">
-                          <td className="p-2.5 font-mono font-bold text-[#A91F35] whitespace-nowrap">{p.time}</td>
-                          <td className="p-2.5 font-semibold text-stone-900">{p.title}</td>
-                          <td className="p-2.5 text-stone-600">{p.venue}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="space-y-2.5">
+                  {categoryBreakdown.map(b => (
+                    <div key={b.key} className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-semibold">
+                        <span className="text-stone-700">{b.label}</span>
+                        <span className="font-mono font-bold text-stone-900">{b.count}</span>
+                      </div>
+                      <div className="w-full h-1.5 rounded-full bg-stone-100 overflow-hidden">
+                        <div className={`h-full rounded-full ${b.barColor}`} style={{ width: `${b.pct}%` }} />
+                      </div>
+                    </div>
+                  ))}
                 </div>
+              </div>
+            </aside>
 
-                {/* Actions inside modal */}
-                <div className="pt-4 border-t border-stone-200 flex items-center justify-between">
-                  <span className="text-xs text-stone-500">
-                    21, 22, 23 DEC 2026 • Masjidul Liwah, Ayiroor
-                  </span>
-
+            {/* CENTER PANEL: CALENDAR MATRIX / LIST VIEW */}
+            <main className={`${selectedProgramme ? 'lg:col-span-6' : 'lg:col-span-9'} p-4 sm:p-6 bg-white space-y-5`}>
+              {/* Mobile/Tablet Quick Day Pills */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-100">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
-                    onClick={handlePrintSchedule}
-                    className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#A91F35] text-white hover:bg-[#8e172a] text-xs font-bold transition-all"
+                    type="button"
+                    onClick={() => setActiveDay('all')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-all ${
+                      activeDay === 'all' ? 'bg-[#A91F35] text-white' : 'bg-[#F7F3E9] text-stone-700 hover:bg-stone-200'
+                    }`}
                   >
-                    <Printer className="w-4 h-4" />
-                    <span>Print Document / Save as PDF</span>
+                    All 3 Days ({filteredItems.length})
+                  </button>
+                  {FESTIVAL_DAYS.map(d => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => setActiveDay(d.id)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-all ${
+                        activeDay === d.id ? 'bg-[#A91F35] text-white' : 'bg-[#F7F3E9] text-stone-700 hover:bg-stone-200'
+                      }`}
+                    >
+                      {d.shortLabel} ({d.dayNum} Dec)
+                    </button>
+                  ))}
+                </div>
+
+                <div className="text-[11px] font-semibold text-stone-500">
+                  Click any programme card for details
+                </div>
+              </div>
+
+              {filteredItems.length === 0 ? (
+                <div className="p-12 text-center bg-[#F7F3E9]/60 rounded-3xl border border-dashed border-stone-300 space-y-2">
+                  <Calendar className="w-10 h-10 text-stone-300 mx-auto" />
+                  <h3 className="font-serif font-bold text-base text-stone-800">
+                    No Programmes Match Filter
+                  </h3>
+                  <p className="text-xs text-stone-500">
+                    Adjust your day tab, category filter, or search query to inspect confirmed programmes.
+                  </p>
+                </div>
+              ) : viewMode === 'calendar' ? (
+                /* CALENDAR VIEW: Multi-Column Day Columns & Time Grid (Desktop & Tablet) / Clean Stack (Mobile) */
+                <div className={`grid gap-4 ${
+                  visibleDays.length === 3
+                    ? 'grid-cols-1 md:grid-cols-3'
+                    : 'grid-cols-1'
+                }`}>
+                  {visibleDays.map(day => {
+                    const dayItems = filteredItems
+                      .filter(item => item.dayId === day.id)
+                      .sort((a, b) => a.sortMin - b.sortMin);
+
+                    return (
+                      <div
+                        key={day.id}
+                        className="rounded-2xl border border-stone-200 bg-[#FAF7F0]/70 overflow-hidden flex flex-col"
+                      >
+                        {/* Day Column Header */}
+                        <div className="p-3.5 bg-[#F7F3E9] border-b border-stone-200 flex items-center justify-between gap-2">
+                          <div>
+                            <div className="text-[10px] font-black uppercase tracking-wider text-[#A91F35]">
+                              {day.fullLabel}
+                            </div>
+                            <div className="text-xs font-bold text-stone-700 mt-0.5">
+                              {day.weekday}
+                            </div>
+                          </div>
+                          <span className="px-2.5 py-0.5 rounded-full bg-white border border-stone-200 text-[10px] font-bold text-stone-800">
+                            {dayItems.length} Event{dayItems.length === 1 ? '' : 's'}
+                          </span>
+                        </div>
+
+                        {/* Day Notice Cards */}
+                        <div className="p-3 space-y-3 flex-1">
+                          {dayItems.length === 0 ? (
+                            <div className="p-6 text-center text-xs text-stone-400 italic">
+                              No events scheduled under active filters.
+                            </div>
+                          ) : visibleDays.length === 1 ? (
+                            /* When single day selected, render time-rail + card rows like reference #1 & #3 */
+                            <div className="space-y-3">
+                              {timeSlots.map(slot => {
+                                const slotItems = dayItems.filter(i => i.startLabel === slot.label);
+                                if (slotItems.length === 0) return null;
+                                return (
+                                  <div key={slot.label} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start">
+                                    <div className="sm:col-span-3 pt-2">
+                                      <div className="inline-flex sm:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white border border-stone-200 text-xs font-mono font-bold text-[#A91F35]">
+                                        <Clock className="w-3.5 h-3.5 shrink-0" />
+                                        <span>{slot.label}</span>
+                                      </div>
+                                    </div>
+                                    <div className="sm:col-span-9 space-y-2.5">
+                                      {slotItems.map(item => renderProgrammeCard(item))}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            dayItems.map(item => renderProgrammeCard(item, true))
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                /* LIST VIEW: Clean Chronological Notice Board Cards */
+                <div className="space-y-6">
+                  {visibleDays.map(day => {
+                    const dayItems = filteredItems
+                      .filter(item => item.dayId === day.id)
+                      .sort((a, b) => a.sortMin - b.sortMin);
+                    if (dayItems.length === 0) return null;
+
+                    return (
+                      <div key={day.id} className="space-y-3">
+                        <div className="flex items-center justify-between pb-2 border-b-2 border-[#A91F35]">
+                          <h3 className="font-serif font-black text-sm sm:text-base text-[#A91F35]">
+                            {day.fullLabel}
+                          </h3>
+                          <span className="text-xs font-bold text-stone-500">
+                            {day.weekday} • {dayItems.length} Programme{dayItems.length === 1 ? '' : 's'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {dayItems.map(item => renderProgrammeCard(item))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </main>
+
+            {/* RIGHT INSPECTOR PANEL (Desktop inline inspector matching Festie.app) */}
+            {selectedProgramme && (
+              <aside className="hidden lg:flex lg:col-span-3 flex-col border-l border-stone-200 bg-[#FAF7F0] p-5 space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-stone-200">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-[#A91F35]">
+                    Programme Details
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedProgramme(null)}
+                    className="p-1 rounded-lg text-stone-400 hover:text-stone-800 hover:bg-white cursor-pointer"
+                    aria-label="Close Details"
+                  >
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
 
+                <div className="bg-white rounded-2xl p-4 border border-stone-200 space-y-3 shadow-2xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="px-2 py-0.5 rounded-md bg-[#F7F3E9] text-[#A91F35] font-mono text-[10px] font-bold">
+                      {selectedProgramme.code || selectedProgramme.programmeCode || selectedProgramme.id}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold">
+                      {selectedProgramme.status || 'Confirmed'}
+                    </span>
+                  </div>
+
+                  <div>
+                    <h3 className="font-serif font-black text-lg text-stone-900 leading-snug">
+                      {selectedProgramme.programmeTitle || selectedProgramme.title}
+                    </h3>
+                    {selectedProgramme.malayalamTitle && (
+                      <div className="text-xs text-stone-600 mt-0.5">
+                        {selectedProgramme.malayalamTitle}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-2.5 pt-2 border-t border-stone-100 text-xs">
+                    <div>
+                      <div className="text-[10px] font-bold uppercase text-stone-400">Official Date &amp; Day</div>
+                      <div className="font-semibold text-stone-900 mt-0.5">
+                        {selectedProgramme.formattedDate || `${selectedProgramme.day || ''} · ${selectedProgramme.date}`}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-bold uppercase text-stone-400">Start Time</div>
+                      <div className="font-mono font-bold text-[#A91F35] mt-0.5">
+                        {selectedProgramme.endTime
+                          ? `${selectedProgramme.startTime || selectedProgramme.time} – ${selectedProgramme.endTime}`
+                          : (selectedProgramme.startTime || selectedProgramme.time || 'TBA')}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-bold uppercase text-stone-400">Category</div>
+                      <div className="font-semibold text-stone-900 mt-0.5">
+                        {selectedProgramme.category || 'General'}
+                        {selectedProgramme.classification ? ` • ${selectedProgramme.classification}` : ''}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-bold uppercase text-stone-400">Stage / Venue</div>
+                      <div className="font-semibold text-stone-900 mt-0.5">
+                        {selectedProgramme.venue || selectedProgramme.stage || 'Not Configured'}
+                      </div>
+                    </div>
+                    {selectedProgramme.desc && (
+                      <div>
+                        <div className="text-[10px] font-bold uppercase text-stone-400">Details</div>
+                        <p className="text-stone-600 leading-relaxed mt-0.5">{selectedProgramme.desc}</p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleDownloadPdfDirect}
+                  className="w-full py-2.5 px-4 rounded-xl bg-[#A91F35] hover:bg-[#851627] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-xs transition-all cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download Schedule PDF</span>
+                </button>
+              </aside>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* MOBILE / TABLET DETAIL MODAL (Opens cleanly on smaller screens when a card is clicked) */}
+      <AnimatePresence>
+        {selectedProgramme && (
+          <div className="lg:hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <motion.div
+              initial={{ y: 40, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 40, opacity: 0 }}
+              className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl border border-stone-200 space-y-4"
+            >
+              <div className="flex items-start justify-between border-b border-stone-100 pb-3">
+                <div>
+                  <span className="px-2 py-0.5 rounded-md bg-[#F7F3E9] text-[#A91F35] font-mono text-[10px] font-bold">
+                    {selectedProgramme.code || selectedProgramme.programmeCode || selectedProgramme.id}
+                  </span>
+                  <h3 className="font-serif font-black text-lg text-stone-900 mt-1">
+                    {selectedProgramme.programmeTitle || selectedProgramme.title}
+                  </h3>
+                  {selectedProgramme.malayalamTitle && (
+                    <div className="text-xs text-stone-500">{selectedProgramme.malayalamTitle}</div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedProgramme(null)}
+                  className="p-1.5 rounded-xl bg-stone-100 text-stone-500 hover:text-stone-900"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="p-3 rounded-2xl bg-[#F7F3E9]">
+                  <div className="text-[10px] font-bold uppercase text-stone-500">Date &amp; Day</div>
+                  <div className="font-bold text-stone-900 mt-0.5">{selectedProgramme.day || ''} • {selectedProgramme.date}</div>
+                </div>
+                <div className="p-3 rounded-2xl bg-[#F7F3E9]">
+                  <div className="text-[10px] font-bold uppercase text-stone-500">Start Time</div>
+                  <div className="font-mono font-bold text-[#A91F35] mt-0.5">
+                    {selectedProgramme.endTime
+                      ? `${selectedProgramme.startTime || selectedProgramme.time} – ${selectedProgramme.endTime}`
+                      : (selectedProgramme.startTime || selectedProgramme.time || 'TBA')}
+                  </div>
+                </div>
+                <div className="p-3 rounded-2xl bg-stone-50 border border-stone-200">
+                  <div className="text-[10px] font-bold uppercase text-stone-500">Category</div>
+                  <div className="font-bold text-stone-900 mt-0.5">{selectedProgramme.category || 'General'}</div>
+                </div>
+                <div className="p-3 rounded-2xl bg-stone-50 border border-stone-200">
+                  <div className="text-[10px] font-bold uppercase text-stone-500">Stage / Venue</div>
+                  <div className="font-bold text-stone-900 mt-0.5">{selectedProgramme.venue || selectedProgramme.stage || 'Not Configured'}</div>
+                </div>
+              </div>
+
+              {selectedProgramme.desc && (
+                <p className="text-xs text-stone-600 leading-relaxed bg-stone-50 p-3 rounded-2xl border border-stone-200">
+                  {selectedProgramme.desc}
+                </p>
+              )}
+
+              <div className="flex items-center gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={handleDownloadPdfDirect}
+                  className="flex-1 py-2.5 rounded-xl bg-[#A91F35] text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download Schedule PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedProgramme(null)}
+                  className="px-4 py-2.5 rounded-xl border border-stone-200 text-xs font-bold text-stone-700"
+                >
+                  Close
+                </button>
               </div>
             </motion.div>
           </div>
         )}
       </AnimatePresence>
 
+      {/* GENUINE VECTOR PDF PREVIEW MODAL */}
+      <PdfPreviewModal
+        isOpen={pdfPreviewOpen}
+        onClose={() => setPdfPreviewOpen(false)}
+        pdfResult={pdfPreviewResult}
+        title="DALENZIA FEST 2K26 — Programme Schedule (Vector PDF)"
+      />
     </div>
   );
 }

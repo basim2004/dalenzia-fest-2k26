@@ -2,12 +2,17 @@ import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import {
   BarChart3, Printer, Download, Trophy, Award,
-  Calendar, CheckCircle2, FileText, UserCheck
+  Calendar, CheckCircle2, FileText, UserCheck, Eye
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
+import { generateDalenziaPortalReportPdf } from '../../services/dalenziaPdfReportService';
+import PdfPreviewModal from '../../components/PdfPreviewModal';
 
 export default function StudentReports({ studentSession }) {
   const [report, setReport] = useState(null);
+  const [pdfModalOpen, setPdfModalOpen] = useState(false);
+  const [pdfResult, setPdfResult] = useState(null);
+  const [pdfGenerating, setPdfGenerating] = useState(false);
 
   const studentId = studentSession?.id;
 
@@ -55,6 +60,27 @@ export default function StudentReports({ studentSession }) {
     document.body.removeChild(link);
   };
 
+  const handleStudentPdf = async (download = false) => {
+    if (!report) return;
+    setPdfGenerating(true);
+    try {
+      const chest = report.student?.chestNo || report.student?.id || 'Student';
+      const res = await generateDalenziaPortalReportPdf({
+        reportType: 'student_dossier',
+        role: 'STUDENT',
+        data: report,
+        download,
+        filename: `DALENZIA_2K26_Student_${chest}_Dossier.pdf`
+      });
+      if (!download) {
+        setPdfResult(res);
+        setPdfModalOpen(true);
+      }
+    } finally {
+      setPdfGenerating(false);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-4xl">
       {/* Header Bar */}
@@ -68,20 +94,29 @@ export default function StudentReports({ studentSession }) {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
             onClick={handleDownloadCSV}
-            className="flex-1 sm:flex-initial px-4 py-2 rounded-xl border border-stone-200 hover:border-stone-300 text-stone-700 text-xs font-bold transition-all flex items-center justify-center gap-1.5"
+            className="px-3.5 py-2 rounded-xl border border-stone-200 hover:border-stone-300 text-stone-700 text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Export CSV</span>
+            <span>CSV</span>
           </button>
           <button
-            onClick={() => window.print()}
-            className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-[#A91F35] hover:bg-[#8e172a] text-white text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-xs"
+            onClick={() => handleStudentPdf(false)}
+            disabled={pdfGenerating || !report}
+            className="px-4 py-2 rounded-xl bg-[#F7F3E9] hover:bg-stone-200 text-[#A91F35] text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            <Printer className="w-3.5 h-3.5" />
-            <span>Print Dossier</span>
+            <Eye className="w-3.5 h-3.5" />
+            <span>Preview Dossier PDF</span>
+          </button>
+          <button
+            onClick={() => handleStudentPdf(true)}
+            disabled={pdfGenerating || !report}
+            className="px-4 py-2 rounded-xl bg-[#A91F35] hover:bg-[#8e172a] text-white text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 text-[#E6A916]" />
+            <span>Download PDF</span>
           </button>
         </div>
       </div>
@@ -205,6 +240,12 @@ export default function StudentReports({ studentSession }) {
           )}
         </div>
       </div>
+      <PdfPreviewModal
+        isOpen={pdfModalOpen}
+        onClose={() => setPdfModalOpen(false)}
+        pdfResult={pdfResult}
+        title={`${report?.student?.name || 'Student'} — Official Performance Dossier PDF`}
+      />
     </div>
   );
 }

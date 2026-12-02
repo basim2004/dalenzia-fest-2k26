@@ -8,6 +8,7 @@ import {
   Info, Bell, Play, CheckCheck, Ban, CornerUpRight
 } from 'lucide-react';
 import { festivalStore } from '../data/festivalStore';
+import { generateProgrammeSchedulePdf } from '../../services/dalenziaPdfReportService';
 
 const STATUS_CONFIG = {
   Scheduled: { bg: 'bg-blue-50', text: 'text-blue-700', border: 'border-blue-200', dot: 'bg-blue-500' },
@@ -349,6 +350,20 @@ export default function ScheduleModule({ activeSection }) {
             >
               <Plus className="w-4 h-4" />
               <span>Create Schedule Entry</span>
+            </button>
+
+            <button
+              onClick={() => generateProgrammeSchedulePdf({
+                scheduleItems: festivalStore.getPublicProgrammeSchedule(),
+                generatedBy: 'MAIN ADMIN SCHEDULE',
+                download: true,
+                filename: 'DALENZIA_2K26_Programme_Schedule.pdf'
+              })}
+              className="px-4 py-2.5 rounded-2xl bg-white text-[#A91F35] hover:bg-stone-100 font-black text-xs shadow-md transition-all flex items-center gap-2 cursor-pointer"
+              title="Download official Programme Schedule PDF"
+            >
+              <Download className="w-4 h-4" />
+              <span>Download Schedule PDF</span>
             </button>
 
             <button

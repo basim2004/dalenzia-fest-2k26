@@ -9,13 +9,19 @@ import {
   Calendar,
   Award,
   Sparkles,
-  CheckCircle2
+  CheckCircle2,
+  Eye
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
+import { generateDalenziaPortalReportPdf } from '../../services/dalenziaPdfReportService';
+import PdfPreviewModal from '../../components/PdfPreviewModal';
 
 export default function TeamLeaderReports({ teamId }) {
   const [reportData, setReportData] = useState(() => festivalStore.getTeamReportsData(teamId));
   const [activeReportTab, setActiveReportTab] = useState('roster'); // 'roster' | 'competitions' | 'programmes' | 'results'
+  const [pdfModalOpen, setPdfModalOpen] = useState(false);
+  const [pdfResult, setPdfResult] = useState(null);
+  const [pdfGenerating, setPdfGenerating] = useState(false);
 
   useEffect(() => {
     const unsub = festivalStore.subscribe(() => {
@@ -30,9 +36,52 @@ export default function TeamLeaderReports({ teamId }) {
   const programmes = reportData.programmes || [];
   const results = reportData.results || [];
 
-  const handlePrint = () => {
-    window.print();
+  const handleTeamPdf = async (download = false) => {
+    setPdfGenerating(true);
+    try {
+      const mappedType =
+        activeReportTab === 'roster'
+          ? 'team_students'
+          : activeReportTab === 'results'
+          ? 'team_results'
+          : 'team_competitions';
+      const teamWinners = results.flatMap(r =>
+        (r.awards || []).map(a => ({
+          competitionCode: r.competitionCode,
+          competitionTitle: r.competitionTitle,
+          category: r.category,
+          position: a.position,
+          name: a.name,
+          chestNo: a.chestNo,
+          teamName: team?.name || '',
+          score: a.score,
+          points: a.points
+        }))
+      );
+      const safeTeamSlug = String(team?.name || teamId).replace(/[^a-z0-9]+/gi, '_');
+      const res = await generateDalenziaPortalReportPdf({
+        reportType: mappedType,
+        role: 'TEAM_LEADER',
+        filters: { teamName: team?.name },
+        data: {
+          team,
+          students,
+          competitions: activeReportTab === 'programmes' ? programmes : competitions,
+          winnersList: teamWinners
+        },
+        download,
+        filename: `DALENZIA_2K26_${safeTeamSlug}_${activeReportTab}.pdf`
+      });
+      if (!download) {
+        setPdfResult(res);
+        setPdfModalOpen(true);
+      }
+    } finally {
+      setPdfGenerating(false);
+    }
   };
+
+  const handlePrint = () => handleTeamPdf(false);
 
   const handleDownloadCSV = () => {
     let csvContent = "data:text/csv;charset=utf-8,";
@@ -87,20 +136,29 @@ export default function TeamLeaderReports({ teamId }) {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={handleDownloadCSV}
-            className="px-4 py-2 rounded-2xl bg-stone-900 hover:bg-black text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5"
+            className="px-3.5 py-2 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
           >
-            <Download className="w-3.5 h-3.5" />
-            <span>Export CSV</span>
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>CSV</span>
           </button>
           <button
-            onClick={handlePrint}
-            className="px-4 py-2 rounded-2xl bg-[#A91F35] hover:bg-[#8e192c] text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5"
+            onClick={() => handleTeamPdf(false)}
+            disabled={pdfGenerating}
+            className="px-4 py-2 rounded-2xl bg-[#F7F3E9] hover:bg-stone-200 text-[#A91F35] text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
           >
-            <Printer className="w-3.5 h-3.5 text-[#E6A916]" />
-            <span>Print Report</span>
+            <Eye className="w-3.5 h-3.5" />
+            <span>Preview PDF</span>
+          </button>
+          <button
+            onClick={() => handleTeamPdf(true)}
+            disabled={pdfGenerating}
+            className="px-4 py-2 rounded-2xl bg-[#A91F35] hover:bg-[#8e192c] text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 text-[#E6A916]" />
+            <span>Download PDF</span>
           </button>
         </div>
       </div>
@@ -266,6 +324,12 @@ export default function TeamLeaderReports({ teamId }) {
           </div>
         )}
       </div>
+      <PdfPreviewModal
+        isOpen={pdfModalOpen}
+        onClose={() => setPdfModalOpen(false)}
+        pdfResult={pdfResult}
+        title={`${team?.name || 'Team'} — Official Vector PDF Report`}
+      />
     </div>
   );
 }

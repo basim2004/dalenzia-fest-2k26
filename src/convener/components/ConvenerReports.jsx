@@ -12,14 +12,20 @@ import {
   UserPlus,
   Compass,
   CheckCircle2,
-  X
+  X,
+  Eye
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
+import { generateDalenziaPortalReportPdf } from '../../services/dalenziaPdfReportService';
+import PdfPreviewModal from '../../components/PdfPreviewModal';
 
 export default function ConvenerReports() {
   const [reportType, setReportType] = useState('students');
   const [searchQuery, setSearchQuery] = useState('');
   const [exportNotice, setExportNotice] = useState(null);
+  const [pdfModalOpen, setPdfModalOpen] = useState(false);
+  const [pdfResult, setPdfResult] = useState(null);
+  const [pdfGenerating, setPdfGenerating] = useState(false);
 
   const students = useMemo(() => festivalStore.getStudents(), []);
   const teams = useMemo(() => festivalStore.getTeams(), []);
@@ -117,6 +123,36 @@ export default function ConvenerReports() {
     setTimeout(() => setExportNotice(null), 3000);
   };
 
+  const handleConvenerPdf = async (download = false) => {
+    setPdfGenerating(true);
+    try {
+      const mappedType = reportType === 'programmes' ? 'schedule' : (reportType === 'guests' ? 'students' : reportType);
+      const res = await generateDalenziaPortalReportPdf({
+        reportType: mappedType,
+        role: 'CONVENER',
+        filters: { search: searchQuery },
+        data: {
+          students,
+          teams,
+          competitions,
+          judges: festivalStore.getJudgeActivityReports ? festivalStore.getJudgeActivityReports() : judges,
+          winnersList: festivalStore.getResultScoringReports ? festivalStore.getResultScoringReports().winnersList : [],
+          scheduleItems: festivalStore.getPublicProgrammeSchedule()
+        },
+        download
+      });
+      if (!download) {
+        setPdfResult(res);
+        setPdfModalOpen(true);
+      } else {
+        setExportNotice(`Downloaded ${res.filename} (${res.pageCount} pages).`);
+        setTimeout(() => setExportNotice(null), 3000);
+      }
+    } finally {
+      setPdfGenerating(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -125,20 +161,29 @@ export default function ConvenerReports() {
           <h2 className="text-lg font-serif font-bold text-stone-900">Convener Operational Reports & Exports</h2>
           <p className="text-xs text-stone-500">Official rosters, participant allocations, stage schedules, and jury rosters</p>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={() => window.print()}
-            className="px-4 py-2 rounded-xl bg-[#F7F3E9] text-[#A91F35] text-xs font-bold hover:bg-[#A91F35] hover:text-white transition-colors flex items-center gap-1.5"
+            onClick={() => handleConvenerPdf(false)}
+            disabled={pdfGenerating}
+            className="px-3.5 py-2 rounded-xl bg-[#F7F3E9] text-[#A91F35] text-xs font-bold hover:bg-[#A91F35] hover:text-white transition-colors flex items-center gap-1.5 cursor-pointer"
           >
-            <Printer className="w-4 h-4" />
-            <span>Print Report</span>
+            <Eye className="w-4 h-4" />
+            <span>Preview PDF</span>
+          </button>
+          <button
+            onClick={() => handleConvenerPdf(true)}
+            disabled={pdfGenerating}
+            className="px-4 py-2 rounded-xl bg-[#A91F35] text-white text-xs font-bold hover:bg-[#8B1A2C] transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer"
+          >
+            <Download className="w-4 h-4 text-[#E6A916]" />
+            <span>Download PDF</span>
           </button>
           <button
             onClick={exportCsv}
-            className="px-4 py-2 rounded-xl bg-[#A91F35] text-white text-xs font-bold hover:bg-[#8B1A2C] transition-colors flex items-center gap-1.5 shadow-xs"
+            className="px-3.5 py-2 rounded-xl border border-stone-200 bg-white text-stone-700 text-xs font-bold hover:bg-stone-50 transition-colors flex items-center gap-1.5 cursor-pointer"
           >
-            <Download className="w-4 h-4" />
-            <span>Export CSV</span>
+            <FileText className="w-3.5 h-3.5" />
+            <span>CSV</span>
           </button>
         </div>
       </div>
@@ -353,6 +398,12 @@ export default function ConvenerReports() {
           )}
         </div>
       </div>
+      <PdfPreviewModal
+        isOpen={pdfModalOpen}
+        onClose={() => setPdfModalOpen(false)}
+        pdfResult={pdfResult}
+        title="Convener Portal — Official PDF Report Preview"
+      />
     </div>
   );
 }
