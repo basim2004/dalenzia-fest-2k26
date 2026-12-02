@@ -10,19 +10,45 @@ export default class ErrorBoundary extends React.Component {
     return { hasError: true, error };
   }
 
+  componentDidMount() {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('hashchange', this.handleHashReset);
+    }
+  }
+
+  componentWillUnmount() {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('hashchange', this.handleHashReset);
+    }
+  }
+
+  handleHashReset = () => {
+    if (this.state.hasError) {
+      this.setState({ hasError: false, error: null, errorInfo: null });
+    }
+  };
+
   componentDidCatch(error, errorInfo) {
     console.error('DALENZIA Unhandled Error caught by ErrorBoundary:', error, errorInfo);
     this.setState({ error, errorInfo });
   }
 
-  handleResetStorage = () => {
+  handleResetStorage = async () => {
     try {
       localStorage.clear();
       sessionStorage.clear();
-      window.location.reload();
-    } catch (e) {
-      window.location.reload();
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+      if (typeof caches !== 'undefined') {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+    } catch {
+      // Fallback reload below
     }
+    window.location.reload();
   };
 
   handleReload = () => {

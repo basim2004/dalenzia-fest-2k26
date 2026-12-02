@@ -30,17 +30,85 @@ import {
 import { festivalStore } from '../admin/data/festivalStore';
 import { subscribeToTeams } from '../firebase/firebaseService';
 
+function normalizePublishedResultItem(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+
+  const existingPositions = Array.isArray(raw.positions) ? raw.positions : null;
+  const derivedPositions = existingPositions
+    ? existingPositions.map((p, idx) => ({
+        pos: p?.pos || `${idx + 1}`,
+        rankNum: p?.rankNum || idx + 1,
+        name: p?.name || 'TBA',
+        chestNo: p?.chestNo || '-',
+        team: p?.team || p?.teamName || '-',
+        pts: p?.pts ?? p?.points ?? 0,
+        grade: p?.grade || '-'
+      }))
+    : [
+        raw.firstPrize && {
+          pos: '1st',
+          rankNum: 1,
+          name: raw.firstPrize.name || 'Winner',
+          chestNo: raw.firstPrize.chestNo || '-',
+          team: raw.firstPrize.teamName || raw.firstPrize.team || '-',
+          pts: raw.firstPrize.points ?? 0,
+          grade: raw.firstPrize.grade || '-'
+        },
+        raw.secondPrize && {
+          pos: '2nd',
+          rankNum: 2,
+          name: raw.secondPrize.name || 'Runner-Up',
+          chestNo: raw.secondPrize.chestNo || '-',
+          team: raw.secondPrize.teamName || raw.secondPrize.team || '-',
+          pts: raw.secondPrize.points ?? 0,
+          grade: raw.secondPrize.grade || '-'
+        },
+        raw.thirdPrize && {
+          pos: '3rd',
+          rankNum: 3,
+          name: raw.thirdPrize.name || 'Third Place',
+          chestNo: raw.thirdPrize.chestNo || '-',
+          team: raw.thirdPrize.teamName || raw.thirdPrize.team || '-',
+          pts: raw.thirdPrize.points ?? 0,
+          grade: raw.thirdPrize.grade || '-'
+        }
+      ].filter(Boolean);
+
+  const rawCategory = raw.category || 'General';
+  const isGroup = String(rawCategory).toLowerCase() === 'general' || String(raw.type || '').toLowerCase() === 'group';
+  const publishedDate = raw.publishedTime || (raw.publishedAt ? new Date(raw.publishedAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : 'Certified');
+
+  return {
+    ...raw,
+    eventTitle: raw.eventTitle || raw.competitionTitle || raw.title || 'Official Competition',
+    malayalam: raw.malayalam || raw.malayalamTitle || rawCategory,
+    code: raw.code || raw.competitionCode || raw.id || '-',
+    section: raw.section || rawCategory,
+    categoryLabel: raw.categoryLabel || (isGroup ? 'Group & Team Event' : 'Individual Event'),
+    eventFormat: isGroup ? 'group' : 'individual',
+    publishedTime: publishedDate,
+    positions: derivedPositions
+  };
+}
+
 export default function ResultsPage({
   onNavigateHome,
   onNavigateEvents,
   onNavigateGuests,
   onNavigateSchedule
 }) {
-  const [teamsList, setTeamsList] = useState(() => festivalStore.getTeams() || []);
-  const [resultsList, setResultsList] = useState(() => festivalStore.getPublishedResultPosters() || []);
+  const [teamsList, setTeamsList] = useState(() => {
+    const t = festivalStore.getTeams?.();
+    return Array.isArray(t) ? t : [];
+  });
+  const [resultsList, setResultsList] = useState(() => {
+    const r = festivalStore.getPublishedResultPosters?.();
+    return Array.isArray(r) ? r.map(normalizePublishedResultItem).filter(Boolean) : [];
+  });
   const [announcements, setAnnouncements] = useState(() => {
     try {
-      return festivalStore.getAnnouncements?.({ portalRole: 'public' }) || [];
+      const a = festivalStore.getAnnouncements?.({ portalRole: 'public' });
+      return Array.isArray(a) ? a : [];
     } catch {
       return [];
     }
@@ -49,10 +117,13 @@ export default function ResultsPage({
   useEffect(() => {
     // 1. Subscribe to local festivalStore updates
     const unsubStore = festivalStore.subscribe(() => {
-      setTeamsList(festivalStore.getTeams() || []);
-      setResultsList(festivalStore.getPublishedResultPosters() || []);
+      const t = festivalStore.getTeams?.();
+      const r = festivalStore.getPublishedResultPosters?.();
+      setTeamsList(Array.isArray(t) ? t : []);
+      setResultsList(Array.isArray(r) ? r.map(normalizePublishedResultItem).filter(Boolean) : []);
       try {
-        setAnnouncements(festivalStore.getAnnouncements?.({ portalRole: 'public' }) || []);
+        const a = festivalStore.getAnnouncements?.({ portalRole: 'public' });
+        setAnnouncements(Array.isArray(a) ? a : []);
       } catch {
         setAnnouncements([]);
       }
@@ -106,29 +177,33 @@ export default function ResultsPage({
 
   // Filtered Results
   const filteredResults = useMemo(() => {
-    return resultsList.filter((item) => {
+    return (resultsList || []).filter((item) => {
+      if (!item) return false;
       // Category match
       const matchesCat =
-        categoryFilter === 'all' || item.category === categoryFilter;
+        categoryFilter === 'all' ||
+        item.eventFormat === categoryFilter ||
+        String(item.category || '').toLowerCase() === categoryFilter;
 
       // Search match
       const query = searchQuery.trim().toLowerCase();
       if (!query) return matchesCat;
 
+      const positions = Array.isArray(item.positions) ? item.positions : [];
       const matchesQuery =
-        item.eventTitle.toLowerCase().includes(query) ||
-        item.malayalam.toLowerCase().includes(query) ||
-        item.code.toLowerCase().includes(query) ||
-        item.positions.some(
+        String(item.eventTitle || '').toLowerCase().includes(query) ||
+        String(item.malayalam || '').toLowerCase().includes(query) ||
+        String(item.code || '').toLowerCase().includes(query) ||
+        positions.some(
           (p) =>
-            p.name.toLowerCase().includes(query) ||
-            p.chestNo.toLowerCase().includes(query) ||
-            p.team.toLowerCase().includes(query)
+            String(p?.name || '').toLowerCase().includes(query) ||
+            String(p?.chestNo || '').toLowerCase().includes(query) ||
+            String(p?.team || '').toLowerCase().includes(query)
         );
 
       return matchesCat && matchesQuery;
     });
-  }, [categoryFilter, searchQuery]);
+  }, [resultsList, categoryFilter, searchQuery]);
 
   const handleCopyShare = () => {
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
@@ -901,7 +976,7 @@ export default function ResultsPage({
 
                   {/* 3 Positions Podium List */}
                   <div className="space-y-3 pt-2">
-                    {result.positions.map((p) => (
+                    {(result.positions || []).map((p) => (
                       <div
                         key={p.pos}
                         className={`p-3.5 rounded-2xl flex items-center justify-between transition-all ${

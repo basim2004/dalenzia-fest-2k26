@@ -157,7 +157,8 @@ export default function SchedulePage({ onNavigateHome, onNavigateEvents, onNavig
   }, [scheduleItems]);
 
   const enrichedItems = useMemo(() => {
-    return scheduleItems.map(item => {
+    const safeList = Array.isArray(scheduleItems) ? scheduleItems : [];
+    return safeList.map(item => {
       const bucket = resolveCategoryBucket(item);
       const dayId = resolveDayId(item);
       const startLabel = item.startTime || item.time || '';
