@@ -393,14 +393,10 @@ export async function unifiedLogin(username, password, expectedRole) {
   }
 
   if (expectedRole && parsed.role !== expectedRole) {
-    if (expectedRole === PORTAL_ROLES.MAIN_ADMIN && parsed.role === PORTAL_ROLES.CONVENER) {
-      expectedRole = PORTAL_ROLES.CONVENER;
-    } else {
-      return {
-        success: false,
-        error: `Access Denied: Account role (${ROLE_LABELS[parsed.role]}) is not authorized to access this portal (${ROLE_LABELS[expectedRole]}).`
-      };
-    }
+    return {
+      success: false,
+      error: `Access Denied: Account role (${ROLE_LABELS[parsed.role]}) is not authorized to access this portal (${ROLE_LABELS[expectedRole]}).`
+    };
   }
 
   // 1. Verify credentials via Festival Data Store engine
@@ -484,6 +480,24 @@ export async function unifiedLogin(username, password, expectedRole) {
 
       firebaseAuthSynced = Boolean(firebaseRole);
       firebaseAuthStatus = firebaseRole ? "authenticated" : "missing-role-claim";
+
+      // Strict Firebase RBAC guard: never let a Convener (or non-admin) Firebase account access Main Admin
+      const MAIN_ADMIN_FIREBASE_ROLES = ["admin", "main_admin", "super_admin", "developer", "result_mgr", "reg_mgr"];
+      if (
+        expectedRole === PORTAL_ROLES.MAIN_ADMIN &&
+        firebaseRole &&
+        !MAIN_ADMIN_FIREBASE_ROLES.includes(String(firebaseRole).toLowerCase())
+      ) {
+        try {
+          await adapter.signOut(adapter.auth);
+        } catch {
+          // Ignore signOut cleanup errors
+        }
+        return {
+          success: false,
+          error: `Access Denied: Firebase role (${firebaseRole}) is not authorized for the Main Admin Portal.`
+        };
+      }
     }
   } catch {
     firebaseAuthStatus = "offline-fallback";

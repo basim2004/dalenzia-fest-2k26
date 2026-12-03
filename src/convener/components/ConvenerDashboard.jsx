@@ -153,7 +153,7 @@ export default function ConvenerDashboard({ onNavigateModule }) {
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
           {[
             { label: 'Register Student', icon: UserCheck, mod: 'students', color: '#A91F35' },
-            { label: 'Event Assignments', icon: Layers, mod: 'assignments', color: '#d97706' },
+            { label: 'Competitions & Events', icon: Trophy, mod: 'events', color: '#d97706' },
             { label: 'Results & Publish', icon: Award, mod: 'results', color: '#A91F35' },
             { label: 'Add Programme', icon: Calendar, mod: 'programmes', color: '#4338ca' },
             { label: 'Invite Guest', icon: UserPlus, mod: 'guests', color: '#7c3aed' },

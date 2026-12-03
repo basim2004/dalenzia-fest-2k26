@@ -3,7 +3,6 @@ import ConvenerLogin from './components/ConvenerLogin';
 import ConvenerLayout from './components/ConvenerLayout';
 import ConvenerDashboard from './components/ConvenerDashboard';
 import ConvenerStudents from './components/ConvenerStudents';
-import ConvenerAssignments from './components/ConvenerAssignments';
 import ConvenerTeams from './components/ConvenerTeams';
 import ConvenerProgrammes from './components/ConvenerProgrammes';
 import ConvenerEvents from './components/ConvenerEvents';
@@ -37,7 +36,7 @@ export default function ConvenerPortal({ onNavigatePublic }) {
       const hash = window.location.hash.toLowerCase();
       if (hash.includes('registration')) return 'registration';
       if (hash.includes('students')) return 'students';
-      if (hash.includes('assignments')) return 'assignments';
+      if (hash.includes('assignments')) return 'events';
       if (hash.includes('teams')) return 'teams';
       if (hash.includes('programmes')) return 'programmes';
       if (hash.includes('results')) return 'results';
@@ -71,7 +70,7 @@ export default function ConvenerPortal({ onNavigatePublic }) {
       const hash = window.location.hash.toLowerCase();
       if (hash.includes('registration')) setActiveModule('registration');
       else if (hash.includes('students')) setActiveModule('students');
-      else if (hash.includes('assignments')) setActiveModule('assignments');
+      else if (hash.includes('assignments')) setActiveModule('events');
       else if (hash.includes('teams')) setActiveModule('teams');
       else if (hash.includes('programmes')) setActiveModule('programmes');
       else if (hash.includes('results')) setActiveModule('results');
@@ -120,8 +119,6 @@ export default function ConvenerPortal({ onNavigatePublic }) {
         <RegistrationDeskModule userSession={convenerSession} portalRole="convener" />
       ) : activeModule === 'students' ? (
         <ConvenerStudents convenerSession={convenerSession} />
-      ) : activeModule === 'assignments' ? (
-        <ConvenerAssignments convenerSession={convenerSession} />
       ) : activeModule === 'teams' ? (
         <ConvenerTeams />
       ) : activeModule === 'programmes' ? (

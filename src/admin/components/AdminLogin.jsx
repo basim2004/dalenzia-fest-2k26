@@ -36,20 +36,14 @@ export default function AdminLogin({ onLoginSuccess }) {
     setIsLoading(true);
 
     try {
-      const cleanIdent = identifier.trim().toLowerCase();
-      const isConvenerAttempt = cleanIdent.includes('convener') || cleanIdent.includes('irfan');
-      const targetRole = isConvenerAttempt ? 'CONVENER' : 'MAIN_ADMIN';
-      const res = await unifiedLogin(identifier, password, targetRole);
+      const res = await unifiedLogin(identifier, password, 'MAIN_ADMIN');
       setIsLoading(false);
 
-      if (res.success) {
+      if (res.success && res.session?.role === 'MAIN_ADMIN') {
         sessionStorage.setItem('dalenzia_admin_session', JSON.stringify({ ...res.session, portalRole: 'admin' }));
-        if (targetRole === 'CONVENER') {
-          sessionStorage.setItem('dalenzia_convener_session', JSON.stringify(res.session));
-        }
         onLoginSuccess(res.session);
       } else {
-        setError(res.error || 'Invalid administrator credentials. Access restricted.');
+        setError(res.error || 'Invalid administrator credentials. Access is restricted to Main Admin accounts.');
       }
     } catch (err) {
       setIsLoading(false);

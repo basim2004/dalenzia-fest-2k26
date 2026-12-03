@@ -55,7 +55,6 @@ export default function ConvenerLayout({
     { id: 'dashboard', name: 'Convener Dashboard', icon: LayoutDashboard },
     { id: 'registration', name: 'Registration Desk', icon: ClipboardCheck, highlight: true },
     { id: 'students', name: 'Student Registry', icon: UserCheck },
-    { id: 'assignments', name: 'Event Assignments', icon: Layers },
     { id: 'teams', name: 'Team Squads', icon: Users },
     { id: 'programmes', name: 'Programmes', icon: Calendar },
     { id: 'events', name: 'Competitions & Events', icon: Trophy },
@@ -225,18 +224,6 @@ export default function ConvenerLayout({
               </div>
               <ExternalLink className="w-3 h-3 text-[#E6A916]" />
             </a>
-
-            <a
-              href="#developer"
-              className="w-full flex items-center justify-between px-3.5 py-2 rounded-2xl text-[11px] font-bold text-[#E6A916] bg-black/25 hover:bg-[#E6A916] hover:text-[#A91F35] transition-all border border-[#E6A916]/30 shadow-xs"
-              title="Authorized Developer & Admin Console"
-            >
-              <div className="flex items-center gap-2.5">
-                <Shield className="w-3.5 h-3.5" />
-                <span>Developer & Admin Console</span>
-              </div>
-              <ExternalLink className="w-3 h-3" />
-            </a>
           </div>
         </nav>
 
@@ -288,8 +275,6 @@ export default function ConvenerLayout({
                   ? 'Convener Operational Command'
                   : activeModule === 'students'
                   ? 'Student Registry Management'
-                  : activeModule === 'assignments'
-                  ? 'Student Event & Programme Assignments'
                   : activeModule === 'teams'
                   ? 'Team Squads & Rosters'
                   : activeModule === 'programmes'

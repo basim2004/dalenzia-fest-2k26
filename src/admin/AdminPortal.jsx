@@ -1,5 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ShieldAlert } from 'lucide-react';
+import { signOut } from 'firebase/auth';
+import { auth } from '../firebase/config';
+import { getFirebaseAuthStatus } from '../services/unifiedAuthService';
 import AdminLogin from './components/AdminLogin';
 import AdminLayout from './components/AdminLayout';
 import DashboardView from './components/DashboardView';
@@ -91,23 +94,121 @@ export default function AdminPortal({ onNavigatePublic }) {
     setActiveModule('dashboard');
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     sessionStorage.removeItem('dalenzia_admin_session');
+    setFirebaseBlockedRole(null);
     setUserSession(null);
+    try {
+      await signOut(auth);
+    } catch {
+      // Ignore Firebase signOut error
+    }
   };
 
-  // 1. If unauthenticated, always show the dedicated Developer & Admin Login screen
+  const [firebaseBlockedRole, setFirebaseBlockedRole] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    const ADMIN_ROLES_LOWER = ['super_admin', 'admin', 'developer', 'main_admin', 'result_mgr', 'reg_mgr'];
+    getFirebaseAuthStatus()
+      .then((fbStatus) => {
+        if (!active || !fbStatus?.signedIn) return;
+        const fbRole = String(fbStatus.effectiveFirestoreRole || '').toLowerCase();
+        if (fbRole && !ADMIN_ROLES_LOWER.includes(fbRole)) {
+          setFirebaseBlockedRole(fbRole);
+          if (userSession) {
+            try {
+              sessionStorage.removeItem('dalenzia_admin_session');
+            } catch {
+              // Ignore storage cleanup errors
+            }
+            setUserSession(null);
+          }
+        } else if (active) {
+          setFirebaseBlockedRole(null);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [userSession]);
+
+  // 1. Strict separation: block direct Admin route access when signed into a Convener session or Convener Firebase account
+  const hasConvenerOnlySession = (() => {
+    if (firebaseBlockedRole === 'convener') return true;
+    if (typeof window === 'undefined') return false;
+    try {
+      return Boolean(sessionStorage.getItem('dalenzia_convener_session')) && !userSession;
+    } catch {
+      return false;
+    }
+  })();
+
+  if (hasConvenerOnlySession) {
+    return (
+      <div className="min-h-screen bg-[#F7F3E9] text-[#1c1917] flex items-center justify-center p-4">
+        <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full text-center shadow-2xl border-2 border-rose-300 space-y-5">
+          <div className="w-16 h-16 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto shadow-inner">
+            <ShieldAlert className="w-8 h-8" />
+          </div>
+          <div>
+            <span className="px-3 py-1 rounded-full bg-rose-100 text-rose-800 text-[11px] font-black uppercase tracking-wider">
+              403 Forbidden · Main Admin Only
+            </span>
+            <h2 className="font-serif font-black text-2xl text-stone-900 mt-2">
+              Admin Portal Access Restricted
+            </h2>
+            <p className="text-xs text-stone-600 leading-relaxed mt-2">
+              Convener accounts cannot access the Main Admin Control Centre. All Convener competition and student enrollment tools remain available inside the Convener Portal.
+            </p>
+          </div>
+          <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
+            <button
+              onClick={() => {
+                window.location.hash = '#convener';
+              }}
+              className="w-full sm:w-auto px-6 py-2.5 rounded-2xl bg-[#A91F35] text-white text-xs font-bold shadow-md hover:bg-[#8D182B] transition-all cursor-pointer"
+            >
+              Return to Convener Portal
+            </button>
+            <button
+              onClick={async () => {
+                try {
+                  sessionStorage.removeItem('dalenzia_convener_session');
+                  await signOut(auth);
+                } catch {
+                  // Ignore storage/auth cleanup errors
+                }
+                setFirebaseBlockedRole(null);
+                setUserSession(null);
+              }}
+              className="w-full sm:w-auto px-6 py-2.5 rounded-2xl bg-stone-100 text-stone-700 text-xs font-bold hover:bg-stone-200 transition-all cursor-pointer"
+            >
+              Switch to Main Admin Login
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 2. If unauthenticated, always show the dedicated Developer & Admin Login screen
   if (!userSession) {
     return <AdminLogin onLoginSuccess={handleLoginSuccess} />;
   }
 
-  // 2. Strict role authorization:
-  // Verified administrator and convener roles may access Control Centre modules
-  const ADMIN_AUTHORIZED_ROLES = ['super_admin', 'admin', 'developer', 'MAIN_ADMIN', 'result_mgr', 'reg_mgr', 'CONVENER', 'convener'];
-  const isAuthorizedAdmin = userSession && (
+  // 3. Strict role authorization: ONLY certified Main Admin / Developer accounts (NEVER Convener)
+  const ADMIN_AUTHORIZED_ROLES = ['super_admin', 'admin', 'developer', 'MAIN_ADMIN', 'main_admin', 'result_mgr', 'reg_mgr'];
+  const isConvenerRole =
+    ['CONVENER', 'convener'].includes(userSession?.role) ||
+    ['CONVENER', 'convener'].includes(userSession?.roleKey) ||
+    ['CONVENER', 'convener'].includes(userSession?.portalRole) ||
+    ['CONVENER', 'convener'].includes(userSession?.firebaseRole) ||
+    firebaseBlockedRole === 'convener';
+  const isAuthorizedAdmin = Boolean(userSession) && !isConvenerRole && (
     ADMIN_AUTHORIZED_ROLES.includes(userSession.role) ||
-    ADMIN_AUTHORIZED_ROLES.includes(userSession.roleKey) ||
-    userSession.portalRole === 'admin'
+    ADMIN_AUTHORIZED_ROLES.includes(userSession.roleKey)
   );
 
   if (!isAuthorizedAdmin) {
