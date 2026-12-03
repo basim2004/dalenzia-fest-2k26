@@ -12,25 +12,25 @@
   "dir": "ltr",
   "icons": [
     {
-      "src": "/icons/icon-192x192.png",
+      "src": "/icons/dalenzia-flat-2d-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-maskable-192x192.png",
+      "src": "/icons/dalenzia-flat-2d-maskable-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "/icons/icon-512x512.png",
+      "src": "/icons/dalenzia-flat-2d-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-maskable-512x512.png",
+      "src": "/icons/dalenzia-flat-2d-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
@@ -43,28 +43,28 @@
       "short_name": "Schedule",
       "description": "View official 3-day festival schedule",
       "url": "/#schedule",
-      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192" }]
+      "icons": [{ "src": "/icons/dalenzia-flat-2d-192.png", "sizes": "192x192" }]
     },
     {
       "name": "Competition Results",
       "short_name": "Results",
       "description": "Live published results and scoreboards",
       "url": "/#results",
-      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192" }]
+      "icons": [{ "src": "/icons/dalenzia-flat-2d-192.png", "sizes": "192x192" }]
     },
     {
       "name": "Student Portal",
       "short_name": "Student",
       "description": "Student candidate schedule and ID card",
       "url": "/#student",
-      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192" }]
+      "icons": [{ "src": "/icons/dalenzia-flat-2d-192.png", "sizes": "192x192" }]
     },
     {
       "name": "Downloads & Posters",
       "short_name": "Downloads",
       "description": "Official result posters and festival media",
       "url": "/#downloads",
-      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192" }]
+      "icons": [{ "src": "/icons/dalenzia-flat-2d-192.png", "sizes": "192x192" }]
     }
   ]
 }

@@ -53,8 +53,9 @@ export function registerPwaService(onUpdateAvailable) {
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       navigator.serviceWorker
-        .register('/sw.js', { scope: '/' })
+        .register('/sw.js', { scope: '/', updateViaCache: 'none' })
         .then((registration) => {
+          registration.update().catch(() => {});
           // Check if there is already a waiting worker
           if (registration.waiting) {
             waitingServiceWorker = registration.waiting;

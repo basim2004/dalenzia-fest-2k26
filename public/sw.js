@@ -1,21 +1,22 @@
 // DALENZIA FEST 2K26 - OFFICIAL SERVICE WORKER
-const CACHE_NAME = 'dalenzia-fest-v2k26-v3';
+const CACHE_NAME = 'dalenzia-fest-v2k26-v4';
 
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
-  '/favicon.png',
-  '/icons/icon-192x192.png',
-  '/icons/icon-512x512.png',
-  '/apple-touch-icon.png',
+  '/favicon-2d-v4.png',
+  '/icons/dalenzia-flat-2d-192.png',
+  '/icons/dalenzia-flat-2d-512.png',
+  '/apple-touch-icon-2d-v4.png',
   '/assets/dalenzia_fest_logo.png',
   '/assets/nueva_era_logo.png',
   '/assets/brand/dalenzia_3d_official_logo.png'
 ];
 
-// Install: precache critical shell assets
+// Install: precache critical shell assets and activate immediately so mobile PWA icons refresh cleanly
 self.addEventListener('install', (event) => {
+  self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
       return cache.addAll(PRECACHE_ASSETS).catch((err) => {
@@ -23,8 +24,6 @@ self.addEventListener('install', (event) => {
       });
     })
   );
-  // Do not automatically skip waiting so existing sessions are not abruptly broken;
-  // skipWaiting is called when user selects "Update"
 });
 
 // Activate: clean up older caches and claim clients
@@ -77,8 +76,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Navigation requests (HTML pages): Network-first with cache fallback
-  if (request.mode === 'navigate') {
+  // 2. Navigation requests & Web Manifest: Network-first with cache fallback
+  if (request.mode === 'navigate' || url.pathname === '/manifest.json') {
     event.respondWith(
       fetch(request)
         .then((networkResponse) => {
