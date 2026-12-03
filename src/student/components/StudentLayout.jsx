@@ -168,16 +168,17 @@ export default function StudentLayout({
       {/* 2. MAIN CONTENT AREA */}
       <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
         {/* Top Header */}
-        <header className="bg-white border-b border-stone-200 sticky top-0 z-30 px-4 md:px-8 py-3.5 flex items-center justify-between shadow-xs">
-          <div className="flex items-center gap-3">
+        <header className="bg-white border-b border-stone-200 sticky top-0 z-30 px-3 sm:px-4 md:px-8 py-2.5 sm:py-3.5 flex items-center justify-between gap-2 shadow-xs">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <button
               onClick={() => setIsMobileMenuOpen(true)}
-              className="lg:hidden p-2 rounded-xl text-stone-600 hover:bg-stone-100"
+              className="lg:hidden p-2 rounded-xl text-stone-600 hover:bg-stone-100 shrink-0"
+              aria-label="Open Navigation Menu"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <div>
-              <h1 className="text-base sm:text-lg font-serif font-black text-stone-900 leading-tight">
+            <div className="min-w-0 flex-1">
+              <h1 className="text-sm sm:text-lg font-serif font-black text-stone-900 leading-tight truncate sm:whitespace-normal">
                 {activeModule === 'dashboard'
                   ? `Welcome, ${studentSession?.name || 'Candidate'}`
                   : activeModule === 'profile'
@@ -213,7 +214,7 @@ export default function StudentLayout({
           </div>
 
           {/* Right Header Badges & Actions */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <button
               onClick={() => setActiveModule('notifications')}
               className="relative p-2 rounded-xl text-stone-600 hover:text-[#A91F35] hover:bg-stone-100 transition-colors"

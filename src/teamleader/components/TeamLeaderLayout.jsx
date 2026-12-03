@@ -60,6 +60,14 @@ export default function TeamLeaderLayout({
 
   return (
     <div className="min-h-screen bg-[#F7F3E9] text-[#1c1917] flex font-sans selection:bg-[#A91F35] selection:text-white">
+      {/* Mobile Sidebar Backdrop */}
+      {isMobileMenuOpen && (
+        <div
+          className="fixed inset-0 bg-black/60 backdrop-blur-xs z-40 lg:hidden"
+          onClick={() => setIsMobileMenuOpen(false)}
+        />
+      )}
+
       {/* 1. LEFT SIDEBAR */}
       <aside
         className={`fixed inset-y-0 left-0 z-50 w-72 bg-[#A91F35] text-white flex flex-col justify-between transform transition-transform duration-300 ease-in-out lg:translate-x-0 lg:static lg:w-68 ${
@@ -178,16 +186,17 @@ export default function TeamLeaderLayout({
       {/* 2. MAIN CONTENT AREA */}
       <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
         {/* Top Header */}
-        <header className="bg-white border-b border-stone-200 sticky top-0 z-30 px-4 md:px-8 py-3.5 flex items-center justify-between shadow-xs">
-          <div className="flex items-center gap-3">
+        <header className="bg-white border-b border-stone-200 sticky top-0 z-30 px-3 sm:px-4 md:px-8 py-2.5 sm:py-3.5 flex items-center justify-between gap-2 shadow-xs">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <button
               onClick={() => setIsMobileMenuOpen(true)}
-              className="lg:hidden p-2 rounded-xl text-stone-600 hover:bg-stone-100"
+              className="lg:hidden p-2 rounded-xl text-stone-600 hover:bg-stone-100 shrink-0"
+              aria-label="Open Navigation Menu"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <div>
-              <h1 className="text-base sm:text-lg font-serif font-black text-stone-900 leading-tight">
+            <div className="min-w-0 flex-1">
+              <h1 className="text-sm sm:text-lg font-serif font-black text-stone-900 leading-tight truncate sm:whitespace-normal">
                 {activeModule === 'dashboard'
                   ? `${leaderSession?.teamName || 'Team'} • Command Dashboard`
                   : activeModule === 'myteam'
@@ -223,7 +232,7 @@ export default function TeamLeaderLayout({
           </div>
 
           {/* Right Profile Dropdown */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <button
               onClick={onViewPublicWebsite}
               className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-stone-200 text-xs font-bold text-stone-700 hover:text-[#A91F35] hover:bg-stone-50 transition-colors"

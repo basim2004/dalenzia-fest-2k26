@@ -258,7 +258,7 @@ export default function TeamManagementView({ activeSection = 'teams' }) {
       });
       reloadState();
       setIsAddStudentModalOpen(false);
-      setEnrollStudentForm({ studentId: '', compCategory: 'Literary Arena' });
+      setEnrollStudentForm({ studentId: '', compCategory: 'General' });
       showToast('Student successfully enrolled into team roster!');
     } catch (err) {
       alert(err.message);
@@ -1569,7 +1569,7 @@ export default function TeamManagementView({ activeSection = 'teams' }) {
                               <td className="py-2.5 px-3 font-mono font-bold text-[#A91F35]">{st.chestNo}</td>
                               <td className="py-2.5 px-3 font-bold text-stone-900">{st.name}</td>
                               <td className="py-2.5 px-3 text-stone-600">{st.category}</td>
-                              <td className="py-2.5 px-3 text-stone-600">{st.compCategory || 'Literary'}</td>
+                              <td className="py-2.5 px-3 text-stone-600">{st.compCategory || 'General'}</td>
                               <td className="py-2.5 px-3 text-right">
                                 <button
                                   onClick={() => handleRemoveStudent(st.id, st.name)}

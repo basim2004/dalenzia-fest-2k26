@@ -80,6 +80,14 @@ export default function AdminLayout({
 
   return (
     <div className="min-h-screen bg-[#F7F3E9] text-[#1c1917] flex font-sans selection:bg-[#A91F35] selection:text-white">
+      {/* Mobile Sidebar Backdrop */}
+      {isMobileMenuOpen && (
+        <div
+          className="fixed inset-0 bg-black/60 backdrop-blur-xs z-40 lg:hidden"
+          onClick={() => setIsMobileMenuOpen(false)}
+        />
+      )}
+
       {/* ========================================================================= */}
       {/* 1. LEFT SIDEBAR (REPLICATING DALENZIA FEST 2K26 ADMIN DASHBOARD MODEL)    */}
       {/* ========================================================================= */}
@@ -311,18 +319,19 @@ export default function AdminLayout({
       {/* ========================================================================= */}
       <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
         {/* Top Header Bar */}
-        <header className="bg-white border-b border-stone-200 sticky top-0 z-30 px-4 md:px-8 py-3.5 flex items-center justify-between shadow-xs">
+        <header className="bg-white border-b border-stone-200 sticky top-0 z-30 px-3 sm:px-4 md:px-8 py-2.5 sm:py-3.5 flex items-center justify-between gap-2 shadow-xs">
           {/* Mobile Menu Hamburger */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 md:flex-initial">
             <button
               onClick={() => setIsMobileMenuOpen(true)}
-              className="lg:hidden p-2 rounded-xl text-stone-600 hover:bg-stone-100"
+              className="lg:hidden p-2 rounded-xl text-stone-600 hover:bg-stone-100 shrink-0"
+              aria-label="Open Navigation Menu"
             >
               <Menu className="w-5 h-5" />
             </button>
 
-            <div>
-              <h1 className="text-base sm:text-lg font-serif font-black text-[#1c1917] leading-tight">
+            <div className="min-w-0 flex-1 md:flex-initial">
+              <h1 className="text-sm sm:text-lg font-serif font-black text-[#1c1917] leading-tight truncate sm:whitespace-normal">
                 {activeModule.startsWith('judges')
                   ? 'Judge Management Control Centre'
                   : activeModule === 'teams'
@@ -349,7 +358,7 @@ export default function AdminLayout({
                   ? 'Programme Management Control Centre'
                   : 'Admin Control Centre'}
               </h1>
-              <p className="text-[11px] font-semibold text-stone-500">
+              <p className="text-[11px] font-semibold text-stone-500 hidden sm:block truncate sm:whitespace-normal">
                 {activeModule.startsWith('judges')
                   ? 'Adjudication Panels, Mark Sheets & Result Publication'
                   : activeModule === 'teams'
@@ -380,7 +389,7 @@ export default function AdminLayout({
           </div>
 
           {/* Center Search Bar */}
-          <div className="hidden md:flex items-center w-72 lg:w-96 relative">
+          <div className="hidden md:flex items-center w-64 xl:w-96 relative">
             <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />
             <input
               type="text"
@@ -408,34 +417,34 @@ export default function AdminLayout({
           </div>
 
           {/* Right Profile & Notifications */}
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             {/* Quick Access to Convener Portal */}
             <a
               href="#convener"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#A91F35] text-white hover:bg-[#8e192c] text-xs font-bold shadow-xs transition-colors"
+              className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#A91F35] text-white hover:bg-[#8e192c] text-[11px] sm:text-xs font-bold shadow-xs transition-colors shrink-0"
               title="Open Convener Operations Portal"
             >
-              <Compass className="w-3.5 h-3.5 text-[#E6A916]" />
+              <Compass className="w-3.5 h-3.5 text-[#E6A916] shrink-0" />
               <span className="hidden sm:inline">Convener Portal</span>
               <span className="sm:hidden">Convener</span>
-              <ExternalLink className="w-3 h-3 text-white/70" />
+              <ExternalLink className="hidden sm:inline w-3 h-3 text-white/70" />
             </a>
 
             {/* Bell Icon with red badge */}
-            <button className="relative p-2 rounded-xl text-stone-600 hover:bg-stone-100 transition-colors">
+            <button className="relative p-1.5 sm:p-2 rounded-xl text-stone-600 hover:bg-stone-100 transition-colors shrink-0" aria-label="Notifications">
               <Bell className="w-4 h-4" />
               <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#A91F35]" />
             </button>
 
-            <div className="h-6 w-[1px] bg-stone-200" />
+            <div className="h-6 w-[1px] bg-stone-200 hidden sm:block" />
 
             {/* User Profile Dropdown */}
-            <div className="relative">
+            <div className="relative shrink-0">
               <button
                 onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
-                className="flex items-center gap-2.5 p-1 rounded-2xl hover:bg-stone-100 transition-colors text-left"
+                className="flex items-center gap-1 sm:gap-2.5 p-1 rounded-2xl hover:bg-stone-100 transition-colors text-left"
               >
                 <div className="w-8 h-8 rounded-full bg-[#A91F35] text-white flex items-center justify-center font-serif font-black text-xs shadow-xs">
                   👤

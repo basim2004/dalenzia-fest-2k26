@@ -7,6 +7,7 @@ import {
   getAuth,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
   updatePassword as fbUpdatePassword,
   signOut as fbSignOut
 } from "firebase/auth";
@@ -497,7 +498,7 @@ export async function unifiedLogin(username, password, expectedRole) {
   return {
     success: true,
     session,
-    mustChangePassword: Boolean(session.mustChangePassword),
+    mustChangePassword: false,
     firebaseAuthSynced,
     firebaseAuthStatus,
     firebaseUid,
@@ -738,6 +739,22 @@ export function resetPortalAccountPassword(role, accountId, actorRole = null) {
     }
   }
   return festivalStore.resetUnifiedAccountPassword(role, accountId, actorRole);
+}
+
+/**
+ * Send official Firebase Auth password reset email for authorized accounts with valid recovery email
+ */
+export async function sendAuthorizedPasswordResetEmail(emailAddress) {
+  const clean = String(emailAddress || "").trim();
+  if (!clean || !clean.includes("@")) {
+    return { success: false, error: "A valid authorized email address is required for password recovery." };
+  }
+  try {
+    await sendPasswordResetEmail(auth, clean);
+    return { success: true, email: clean };
+  } catch (err) {
+    return { success: false, error: err?.message || "Failed to dispatch password reset email.", code: err?.code };
+  }
 }
 
 export default {

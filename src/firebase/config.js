@@ -2,18 +2,25 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getAnalytics, isSupported } from "firebase/analytics";
 import { getFirestore } from "firebase/firestore";
-import { getAuth } from "firebase/auth";
+import { getAuth, setPersistence, browserLocalPersistence, browserSessionPersistence } from "firebase/auth";
 import { getStorage } from "firebase/storage";
 
-// Web app's Firebase configuration
+const env =
+  typeof import.meta !== "undefined" && import.meta.env
+    ? import.meta.env
+    : typeof process !== "undefined" && process.env
+    ? process.env
+    : {};
+
+// Web app's Firebase configuration (reads VITE_FIREBASE_* env vars with dalenziafest production defaults)
 export const firebaseConfig = {
-  apiKey: "AIzaSyCPZUUrCn3xpsw9eYRDdTZU6M28X6De8Kc",
-  authDomain: "dalenzia-fest-2k26.firebaseapp.com",
-  projectId: "dalenzia-fest-2k26",
-  storageBucket: "dalenzia-fest-2k26.firebasestorage.app",
-  messagingSenderId: "549822904024",
-  appId: "1:549822904024:web:e1214e761d4753f80289ad",
-  measurementId: "G-4W1XVXX8CF"
+  apiKey: env.VITE_FIREBASE_API_KEY || "AIzaSyAB-702hxNCXvCLLmeZHfbt1j31_zbKaz0",
+  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || "dalenziafest.firebaseapp.com",
+  projectId: env.VITE_FIREBASE_PROJECT_ID || "dalenziafest",
+  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET || "dalenziafest.firebasestorage.app",
+  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID || "2710565679",
+  appId: env.VITE_FIREBASE_APP_ID || "1:2710565679:web:c3ca9a6b2c7af6b9d9a7da",
+  measurementId: env.VITE_FIREBASE_MEASUREMENT_ID || "G-ZY2GS9XXTD"
 };
 
 // Initialize Firebase (guarding against multiple initializations in HMR / dev mode)
@@ -24,16 +31,25 @@ export const auth = getAuth(app);
 export const db = getFirestore(app);
 export const storage = getStorage(app);
 
-// Analytics (safely initialized only in supported browser environments)
-export let analytics = null;
-if (typeof window !== "undefined") {
-  isSupported().then((supported) => {
-    if (supported) {
-      analytics = getAnalytics(app);
-    }
-  }).catch(() => {
-    // Analytics fallback in local/offline modes
+// Configure session persistence cleanly in browser environments
+if (typeof window !== "undefined" && auth) {
+  setPersistence(auth, browserLocalPersistence).catch(() => {
+    setPersistence(auth, browserSessionPersistence).catch(() => {});
   });
+}
+
+// Analytics (safely initialized only in supported browser environments when measurementId is configured)
+export let analytics = null;
+if (typeof window !== "undefined" && firebaseConfig.measurementId) {
+  isSupported()
+    .then((supported) => {
+      if (supported) {
+        analytics = getAnalytics(app);
+      }
+    })
+    .catch(() => {
+      // Analytics unavailable in local/offline or ad-blocked modes
+    });
 }
 
 export default app;

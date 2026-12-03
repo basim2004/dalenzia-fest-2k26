@@ -29,7 +29,10 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { pathToFileURL } from "node:url";
 
-const PROJECT_ID = "dalenzia-fest-2k26";
+let PROJECT_ID =
+  process.env.FIREBASE_PROJECT_ID ||
+  process.env.VITE_FIREBASE_PROJECT_ID ||
+  "dalenziafest";
 const SCOPES = [
   "https://www.googleapis.com/auth/cloud-platform",
   "https://www.googleapis.com/auth/identitytoolkit",
@@ -38,6 +41,7 @@ const SCOPES = [
 
 function parseArgs(argv) {
   const args = {
+    project: PROJECT_ID,
     dryRun: false,
     adminBootstrap: false,
     adminEmail: "basim.admin@auth.dalenziafest.in",
@@ -48,7 +52,11 @@ function parseArgs(argv) {
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === "--dry-run") args.dryRun = true;
+    if (arg === "--project" && argv[i + 1]) {
+      args.project = argv[i + 1];
+      PROJECT_ID = argv[i + 1];
+      i += 1;
+    } else if (arg === "--dry-run") args.dryRun = true;
     else if (arg === "--admin-bootstrap") args.adminBootstrap = true;
     else if (arg === "--admin-email" && argv[i + 1]) {
       args.adminEmail = argv[i + 1];
@@ -203,46 +211,91 @@ async function runAdminBootstrap({ directory, roleSummary, adminEmail, adminPass
   }
 
   const results = {
+    expectedTotal: 57,
+    identified: directory.length,
     created: 0,
-    existing: 0,
+    existingLinked: 0,
+    duplicatesPrevented: 0,
     staffRolesWritten: 0,
+    missingSourceInfo: [],
     errors: []
   };
 
+  // Pre-check duplicates & existing Firestore staff_roles before provisioning
+  const seenEmails = new Set();
+  const seenUsernames = new Set();
+  const { collection, getDocs } = await import("firebase/firestore");
+  const existingStaffDocs = await getDocs(collection(primaryDb, "staff_roles")).catch(() => ({ docs: [] }));
+  const existingByEmail = new Map();
+  existingStaffDocs.docs.forEach((d) => {
+    const data = d.data() || {};
+    if (data.canonicalEmail) existingByEmail.set(String(data.canonicalEmail).toLowerCase(), { uid: d.id, ...data });
+  });
+
   for (const entry of directory) {
     try {
-      let targetUid = null;
-      if (entry.canonicalEmail.toLowerCase() === adminEmail.trim().toLowerCase()) {
+      const emailKey = String(entry.canonicalEmail || "").toLowerCase();
+      const userKey = String(entry.loginUsername || "").toLowerCase();
+      if (!emailKey || !userKey || !entry.name) {
+        results.missingSourceInfo.push({ id: entry.id, loginUsername: entry.loginUsername });
+        continue;
+      }
+      if (seenEmails.has(emailKey) || seenUsernames.has(userKey)) {
+        results.duplicatesPrevented += 1;
+        continue;
+      }
+      seenEmails.add(emailKey);
+      seenUsernames.add(userKey);
+
+      let targetUid = existingByEmail.get(emailKey)?.uid || null;
+      if (emailKey === adminEmail.trim().toLowerCase()) {
         targetUid = adminUid;
-        results.existing += 1;
+        results.existingLinked += 1;
       } else {
         const initialPass = String(entry.initialPassword || "").trim();
         if (initialPass.length < 6) {
-          throw new Error(`Initial password shorter than 6 characters for ${entry.loginUsername}`);
+          results.missingSourceInfo.push({ id: entry.id, loginUsername: entry.loginUsername, reason: "credential<6chars" });
+          continue;
         }
-        try {
-          const created = await createUserWithEmailAndPassword(
-            secondaryAuth,
-            entry.canonicalEmail,
-            initialPass
-          );
-          targetUid = created.user.uid;
-          results.created += 1;
-        } catch (err) {
-          if (err?.code === "auth/email-already-in-use") {
-            const signed = await signInWithEmailAndPassword(
+        if (targetUid) {
+          results.existingLinked += 1;
+        } else {
+          try {
+            const created = await createUserWithEmailAndPassword(
               secondaryAuth,
               entry.canonicalEmail,
               initialPass
             );
-            targetUid = signed.user.uid;
-            results.existing += 1;
-          } else {
-            throw err;
+            targetUid = created.user.uid;
+            results.created += 1;
+          } catch (err) {
+            if (err?.code === "auth/email-already-in-use") {
+              const signed = await signInWithEmailAndPassword(
+                secondaryAuth,
+                entry.canonicalEmail,
+                initialPass
+              );
+              targetUid = signed.user.uid;
+              results.existingLinked += 1;
+            } else {
+              throw err;
+            }
+          } finally {
+            await signOut(secondaryAuth).catch(() => {});
           }
-        } finally {
-          await signOut(secondaryAuth).catch(() => {});
         }
+      }
+
+      const existingStaff = existingByEmail.get(emailKey);
+      if (
+        existingStaff &&
+        existingStaff.role === entry.firestoreRole &&
+        existingStaff.accountId === entry.id &&
+        (existingStaff.teamId || "") === (entry.teamId || "") &&
+        (existingStaff.studentId || "") === (entry.studentId || "")
+      ) {
+        results.staffRolesWritten += 1;
+        continue;
       }
 
       await setDoc(
@@ -259,7 +312,7 @@ async function runAdminBootstrap({ directory, roleSummary, adminEmail, adminPass
           studentId: entry.studentId || "",
           judgeId: entry.judgeId || "",
           stageId: entry.stageId || "",
-          permissions: [],
+          permissions: Array.isArray(existingStaff?.permissions) ? existingStaff.permissions : [],
           status: entry.status || "Active",
           provisionedBy: adminUid,
           updatedAt: new Date().toISOString()
@@ -282,6 +335,7 @@ async function runAdminBootstrap({ directory, roleSummary, adminEmail, adminPass
     projectId: PROJECT_ID,
     database: "(default)",
     totalAccounts: directory.length,
+    reconciled57: (results.created + results.existingLinked) === 57 && results.errors.length === 0,
     roleCounts: roleSummary,
     ...results
   }, null, 2));
@@ -381,18 +435,39 @@ async function main() {
 
   // 2. Provision Auth users, Custom Claims & staff_roles/{uid}
   const results = {
+    expectedTotal: 57,
+    identified: directory.length,
     created: 0,
     existing: 0,
+    duplicatesPrevented: 0,
     claimsUpdated: 0,
     staffRolesWritten: 0,
+    missingSourceInfo: [],
     errors: []
   };
 
+  const seenEmails = new Set();
+  const seenUsernames = new Set();
+
   for (const entry of directory) {
     try {
+      const emailKey = String(entry.canonicalEmail || "").toLowerCase();
+      const userKey = String(entry.loginUsername || "").toLowerCase();
+      if (!emailKey || !userKey || !entry.name) {
+        results.missingSourceInfo.push({ id: entry.id, loginUsername: entry.loginUsername });
+        continue;
+      }
+      if (seenEmails.has(emailKey) || seenUsernames.has(userKey)) {
+        results.duplicatesPrevented += 1;
+        continue;
+      }
+      seenEmails.add(emailKey);
+      seenUsernames.add(userKey);
+
       const initialPass = String(entry.initialPassword || "").trim();
       if (initialPass.length < 6) {
-        throw new Error(`Initial password shorter than 6 characters for ${entry.loginUsername}`);
+        results.missingSourceInfo.push({ id: entry.id, loginUsername: entry.loginUsername, reason: "credential<6chars" });
+        continue;
       }
 
       // Lookup existing user by canonical email
@@ -478,6 +553,7 @@ async function main() {
     database: "(default)",
     emailProviderEnabled: true,
     totalAccounts: directory.length,
+    reconciled57: (results.created + results.existing) === 57 && results.errors.length === 0,
     roleCounts: roleSummary,
     ...results
   }, null, 2));

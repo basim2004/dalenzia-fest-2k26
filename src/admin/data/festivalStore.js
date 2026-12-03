@@ -9,6 +9,8 @@ import {
   createDefaultProgrammeAssignments
 } from './officialCharterData.js';
 import {
+  OFFICIAL_STUDENT_CATEGORIES,
+  OFFICIAL_CLASSIFICATIONS,
   normalizeCategoryName,
   normalizeClassification,
   isGroupOrGeneralProgramme,
@@ -32,6 +34,8 @@ import {
   syncScheduleToFirebase,
   deleteScheduleFromFirebase,
   syncCompetitionToFirebase,
+  deleteCompetitionFromFirebase,
+  fetchCompetitionsFromFirebase,
   syncEvaluationToFirebase,
   syncPublishedResultToFirebase,
   syncScoringConfigToFirebase,
@@ -634,31 +638,7 @@ class FestivalStore {
         }
       });
       const unsubComps = subscribeToCompetitions((cloudComps) => {
-        if (!Array.isArray(cloudComps) || cloudComps.length === 0) return;
-        const map = new Map((this.data.programmeAssignments || []).map(c => [c.id, c]));
-        let changed = false;
-        cloudComps.forEach(cc => {
-          if (!cc?.id) return;
-          const existing = map.get(cc.id);
-          // Never restore legacy participants/generalEntries arrays from old competition docs;
-          // allocations come strictly from student_programme_allocations.
-          const { participants: _legacyPts, generalEntries: _legacyGen, totalParticipants: _tp, registeredCount: _rc, ...cleanMeta } = cc;
-          if (!existing || cleanMeta.isPublished !== existing.isPublished || cleanMeta.status !== existing.status || cleanMeta.venue !== existing.venue || cleanMeta.date !== existing.date || cleanMeta.time !== existing.time) {
-            map.set(cc.id, {
-              ...(existing || {}),
-              ...cleanMeta,
-              category: normalizeCategoryName(cleanMeta.category || existing?.category, { migrateLegacy: true }),
-              participants: existing?.participants || [],
-              generalEntries: existing?.generalEntries || []
-            });
-            changed = true;
-          }
-        });
-        if (changed) {
-          this.data.programmeAssignments = Array.from(map.values());
-          this._rebuildProgrammeParticipantsFromAllocations(this.data);
-          this.saveData();
-        }
+        this._mergeCloudCompetitionsIntoData(this.data, cloudComps);
       });
       const unsubCfg = subscribeToScoringConfig((cloudCfg) => {
         if (!cloudCfg || !cloudCfg.positionPoints) return;
@@ -1216,7 +1196,7 @@ class FestivalStore {
       'posters', 'posterTemplates', 'announcements', 'programmeTeamRegistrations',
       'studentAccounts', 'studentCorrectionRequests', 'competitionCodeAssignments',
       'stageDrawSessions', 'stageDrawResults', 'stageCallingRecords', 'teamLeaders',
-      'adminUsers', 'centralProgrammes', 'studentProgrammeAllocations', 'centralProgrammeReviews', 'centralProgrammeHistory'
+      'adminUsers', 'centralProgrammes', 'studentProgrammeAllocations', 'centralProgrammeReviews', 'centralProgrammeHistory', 'deletedCompetitionIds'
     ];
     for (const key of arrayKeys) {
       if (!Array.isArray(currentData[key])) {
@@ -4450,7 +4430,7 @@ class FestivalStore {
       chestNo: student.chestNo,
       name: student.name,
       category: student.classCategory,
-      compCategory: competitionCategory || 'Literary Arena',
+      compCategory: competitionCategory || 'General',
       events: []
     };
 
@@ -5305,107 +5285,300 @@ class FestivalStore {
     };
   }
 
-  addCompetition(compData) {
-    const title = (compData.title || compData.competitionTitle || '').trim();
+  _assertCompetitionWriteAuthority(actorInfo = null) {
+    const role = String(actorInfo?.role || actorInfo?.portalRole || 'MAIN_ADMIN').toUpperCase();
+    const ALLOWED = ['MAIN_ADMIN', 'SUPER_ADMIN', 'ADMIN', 'DEVELOPER', 'CONVENER'];
+    if (!ALLOWED.includes(role)) {
+      throw new Error('Unauthorized: Only Main Admin or Festival Convener can create or modify competitions.');
+    }
+    return actorInfo?.name || (role === 'CONVENER' ? 'Festival Convener' : 'Main Admin');
+  }
+
+  _mergeCloudCompetitionsIntoData(targetData, cloudComps, { allowRemoteDeletion = true } = {}) {
+    if (!targetData || !Array.isArray(cloudComps)) return false;
+    const deletedIds = new Set(targetData.deletedCompetitionIds || []);
+    const charterIds = new Set(OFFICIAL_CHARTER_PROGRAMMES.map(p => p.id));
+    const map = new Map((targetData.programmeAssignments || []).map(c => [c.id, c]));
+    let changed = false;
+
+    const remoteIds = new Set();
+    cloudComps.forEach(cc => {
+      if (!cc?.id) return;
+      remoteIds.add(cc.id);
+      if (deletedIds.has(cc.id) && !charterIds.has(cc.id)) return;
+
+      const existing = map.get(cc.id);
+      const {
+        participants: _legacyPts,
+        generalEntries: _legacyGen,
+        totalParticipants: _tp,
+        registeredCount: _rc,
+        categoryArena: _legacyArena,
+        arena: _legacyArena2,
+        ...cleanMeta
+      } = cc;
+
+      const normCat = normalizeCategoryName(cleanMeta.category || existing?.category, { migrateLegacy: true });
+      const normCls = normalizeClassification(cleanMeta.classification || cleanMeta.format || existing?.classification, normCat);
+      const remoteTs = new Date(cleanMeta.updatedAt?.seconds ? cleanMeta.updatedAt.seconds * 1000 : (cleanMeta.updatedAt || 0)).getTime();
+      const localTs = new Date(existing?.updatedAt || 0).getTime();
+
+      const differs = !existing ||
+        remoteTs > localTs ||
+        (cleanMeta.competitionTitle || cleanMeta.title) !== (existing.competitionTitle || existing.title) ||
+        (cleanMeta.competitionCode || cleanMeta.code) !== (existing.competitionCode || existing.code) ||
+        normCls !== existing.classification ||
+        normCat !== existing.category ||
+        cleanMeta.type !== existing.type ||
+        cleanMeta.venue !== existing.venue ||
+        cleanMeta.date !== existing.date ||
+        cleanMeta.time !== existing.time ||
+        cleanMeta.maxParticipants !== existing.maxParticipants ||
+        cleanMeta.status !== existing.status ||
+        Boolean(cleanMeta.isPublished) !== Boolean(existing.isPublished) ||
+        cleanMeta.rules !== existing.rules ||
+        cleanMeta.eligibility !== existing.eligibility;
+
+      if (differs) {
+        map.set(cc.id, {
+          ...(existing || {}),
+          ...cleanMeta,
+          id: cc.id,
+          competitionId: cleanMeta.competitionId || existing?.competitionId || cc.id,
+          competitionCode: cleanMeta.competitionCode || cleanMeta.code || existing?.competitionCode || existing?.code,
+          code: cleanMeta.code || cleanMeta.competitionCode || existing?.code || existing?.competitionCode,
+          competitionTitle: cleanMeta.competitionTitle || cleanMeta.title || cleanMeta.name || existing?.competitionTitle || existing?.title,
+          title: cleanMeta.title || cleanMeta.competitionTitle || cleanMeta.name || existing?.title || existing?.competitionTitle,
+          name: cleanMeta.name || cleanMeta.title || cleanMeta.competitionTitle || existing?.name || existing?.title,
+          classification: normCls,
+          format: normCls === 'Stage' ? 'On Stage' : (normCls === 'Off Stage' ? 'Off Stage' : 'General'),
+          category: normCat,
+          type: normCls === 'General' ? 'Group' : (cleanMeta.type === 'Group' ? 'Group' : (cleanMeta.type === 'Individual' ? 'Individual' : (existing?.type || 'Individual'))),
+          scheduleManuallyConfigured: Boolean(cleanMeta.scheduleManuallyConfigured || cleanMeta.venue || cleanMeta.date || cleanMeta.time),
+          capacityManuallyConfigured: Boolean(cleanMeta.capacityManuallyConfigured || (Number(cleanMeta.maxParticipants) > 0)),
+          participants: existing?.participants || [],
+          generalEntries: existing?.generalEntries || []
+        });
+        changed = true;
+      }
+    });
+
+    if (allowRemoteDeletion && cloudComps.length > 0) {
+      for (const [existingId, existingItem] of Array.from(map.entries())) {
+        const isCustom = !existingItem.isOfficialCharter && !charterIds.has(existingId);
+        if (isCustom && existingItem.syncedToFirebase && !remoteIds.has(existingId)) {
+          map.delete(existingId);
+          changed = true;
+        }
+      }
+    }
+
+    if (changed) {
+      targetData.programmeAssignments = Array.from(map.values());
+      this._rebuildProgrammeParticipantsFromAllocations(targetData);
+      this.saveData();
+    }
+    return changed;
+  }
+
+  async refreshCompetitionsFromFirebase() {
+    const cloudComps = await fetchCompetitionsFromFirebase();
+    if (Array.isArray(cloudComps)) {
+      this._mergeCloudCompetitionsIntoData(this.data, cloudComps, { allowRemoteDeletion: false });
+      this._notify();
+    }
+    return {
+      success: true,
+      count: (this.data.programmeAssignments || []).length,
+      competitions: this.getCompetitions({ sortBy: 'order', sortOrder: 'asc' })
+    };
+  }
+
+  async addCompetition(compData, actorInfo = null) {
+    const actorName = this._assertCompetitionWriteAuthority(actorInfo);
+    const title = (compData.title || compData.competitionTitle || compData.name || '').trim();
     if (!title) throw new Error('Competition title is required.');
 
-    const classification = compData.classification === 'General'
-      ? 'General'
-      : (compData.classification === 'Off Stage' ? 'Off Stage' : 'Stage');
-    const isGeneral = classification === 'General' || compData.type === 'General' || compData.category === 'General';
-    const finalClassification = isGeneral ? 'General' : classification;
-    const category = isGeneral ? 'General' : (compData.category || 'Senior');
-    const type = isGeneral ? 'General' : (compData.type === 'group' || compData.type === 'Group' ? 'Group' : 'Individual');
+    if (compData.categoryArena) {
+      throw new Error('Unsupported category field. Select official Student Category (SUB JUNIOR, JUNIOR, SENIOR) and Competition Type (ON STAGE, OFF STAGE, GENERAL).');
+    }
+
+    const rawCls = String(compData.classification || compData.competitionType || compData.format || 'Stage').trim().toLowerCase().replace(/[\s_-]/g, '');
+    let finalClassification = '';
+    if (rawCls === 'stage' || rawCls === 'onstage') finalClassification = 'Stage';
+    else if (rawCls === 'offstage') finalClassification = 'Off Stage';
+    else if (rawCls === 'general') finalClassification = 'General';
+    else throw new Error('Competition Type must be ON STAGE, OFF STAGE, or GENERAL.');
+
+    const isGeneral = finalClassification === 'General';
+    let category = 'General';
+    if (!isGeneral) {
+      const normCat = normalizeCategoryName(compData.category || 'Senior');
+      if (!OFFICIAL_STUDENT_CATEGORIES.includes(normCat)) {
+        throw new Error('Student Category must be SUB JUNIOR, JUNIOR, or SENIOR.');
+      }
+      category = normCat;
+    }
+
+    const type = isGeneral
+      ? 'Group'
+      : (String(compData.type || '').trim().toLowerCase() === 'group' ? 'Group' : 'Individual');
     const format = finalClassification === 'Stage' ? 'On Stage' : (finalClassification === 'Off Stage' ? 'Off Stage' : 'General');
 
     // Auto-generate code if missing
     let code = (compData.code || compData.competitionCode || '').trim().toUpperCase();
     if (!code) {
       const clsPrefix = finalClassification === 'Stage' ? 'STG' : (finalClassification === 'Off Stage' ? 'OFF' : 'GEN');
-      const catPrefix = category.slice(0, 3).toUpperCase();
+      const catPrefix = category === 'Sub Junior' ? 'SUB' : category.slice(0, 3).toUpperCase();
       const randNum = Math.floor(100 + Math.random() * 900);
       code = `${clsPrefix}-${catPrefix}-${randNum}`;
     }
 
     // Check code uniqueness
-    if ((this.data.programmeAssignments || []).some(c => c.competitionCode.toUpperCase() === code)) {
+    if ((this.data.programmeAssignments || []).some(c => String(c.competitionCode || c.code || '').toUpperCase() === code)) {
       throw new Error(`Competition Code ${code} is already allocated to another event.`);
     }
 
-    const nextAssignmentNum = (this.data.programmeAssignments.length + 1).toString().padStart(3, '0');
-    const autoId = `ASG-${nextAssignmentNum}`;
-    const autoCompId = `COMP-${category.slice(0, 3).toUpperCase()}-${nextAssignmentNum}`;
+    let maxNum = 77;
+    let maxOrder = 77;
+    (this.data.programmeAssignments || []).forEach(c => {
+      const m = String(c.id || '').match(/(\d+)/);
+      if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10));
+      if (typeof c.order === 'number' && c.order < 999) maxOrder = Math.max(maxOrder, c.order);
+    });
+    const nextNum = (maxNum + 1).toString().padStart(3, '0');
+    const uniqueSuffix = Date.now().toString(36).slice(-4).toUpperCase();
+    const autoId = `PRG-CST-${nextNum}-${uniqueSuffix}`;
+    const autoCompId = `COMP-${category.slice(0, 3).toUpperCase()}-${nextNum}-${uniqueSuffix}`;
 
-    const defaultCriteria = compData.evaluationCriteria && compData.evaluationCriteria.length > 0
+    const defaultCriteria = Array.isArray(compData.evaluationCriteria) && compData.evaluationCriteria.length > 0
       ? compData.evaluationCriteria
       : [
-        { id: 'c1', name: 'Mastery & Technique', maxMarks: 40 },
-        { id: 'c2', name: 'Presentation & Style', maxMarks: 35 },
-        { id: 'c3', name: 'Adherence to Festival Theme', maxMarks: 25 }
+        { id: 'c1', name: 'Content & Expression', maxMarks: 40 },
+        { id: 'c2', name: 'Presentation & Style', maxMarks: 30 },
+        { id: 'c3', name: 'Accuracy & Technique', maxMarks: 20 },
+        { id: 'c4', name: 'Overall Impression', maxMarks: 10 }
       ];
+
+    const cleanVenue = String(compData.venue || '').trim();
+    const cleanDate = String(compData.date || '').trim();
+    const cleanTime = String(compData.time || '').trim();
+    const parsedMax = parseInt(compData.maxParticipants, 10);
+    const hasMax = Number.isFinite(parsedMax) && parsedMax > 0;
+    const nowIso = new Date().toISOString();
 
     const newComp = {
       id: autoId,
       competitionId: autoCompId,
       competitionCode: code,
+      code,
       competitionTitle: title,
+      title,
+      name: title,
+      order: maxOrder + 1,
       classification: finalClassification,
       format,
       category,
       type,
-      venue: compData.venue || (finalClassification === 'Stage' ? 'Cordova Grand Stage (Stage 01)' : 'Academic Halls'),
-      date: compData.date || 'Dec 21, 2026',
-      time: compData.time || '10:00 AM',
+      venue: (cleanVenue && cleanVenue !== 'Not Configured') ? cleanVenue : null,
+      stage: (cleanVenue && cleanVenue !== 'Not Configured') ? cleanVenue : null,
+      date: (cleanDate && cleanDate !== 'Not Scheduled' && cleanDate !== 'TBA') ? cleanDate : null,
+      time: (cleanTime && cleanTime !== 'Not Scheduled' && cleanTime !== 'TBA') ? cleanTime : null,
+      scheduleManuallyConfigured: Boolean(cleanVenue || cleanDate || cleanTime),
       totalParticipants: 0,
-      maxParticipants: parseInt(compData.maxParticipants, 10) || (type === 'Group' ? 16 : 24),
+      maxParticipants: hasMax ? parsedMax : null,
+      capacityManuallyConfigured: hasMax,
+      maxEntriesPerTeam: type === 'Group' || isGeneral ? 2 : 3,
       assignedJudgeIds: Array.isArray(compData.assignedJudgeIds) ? compData.assignedJudgeIds : [],
       evaluationCriteria: defaultCriteria,
       totalMaxMarks: parseInt(compData.totalMaxMarks, 10) || 100,
-      instructions: compData.instructions || 'Adjudicate independently according to the designated rubric.',
-      description: compData.description || `${title} competitive arena event for Dalenzia Fest 2K26.`,
-      rules: compData.rules || 'Participants must report to the green room 15 minutes before call time.',
-      eligibility: compData.eligibility || 'Open',
-      registrationStartDate: compData.registrationStartDate || 'Dec 01, 2026',
-      registrationCloseDate: compData.registrationCloseDate || 'Dec 20, 2026',
+      instructions: compData.instructions || 'Adjudicate independently according to the official rubric.',
+      description: compData.description || `Official Dalenzia Fest 2K26 ${category} ${finalClassification} competition.`,
+      rules: compData.rules || 'Official Dalenzia Fest 2K26 Charter judging guidelines apply.',
+      eligibility: compData.eligibility || 'Dazzlers & Dynamos',
       status: compData.status || 'Upcoming',
       isPublished: false,
       publishedAt: null,
+      isOfficialCharter: false,
+      createdBy: actorName,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      syncedToFirebase: true,
       participants: []
     };
 
+    const syncRes = await syncCompetitionToFirebase(newComp);
+    if (!syncRes?.success) {
+      throw new Error(syncRes?.error || 'Failed to save competition to Firebase.');
+    }
+
+    if (!Array.isArray(this.data.programmeAssignments)) this.data.programmeAssignments = [];
+    this.data.deletedCompetitionIds = (this.data.deletedCompetitionIds || []).filter(dId => dId !== newComp.id);
     this.data.programmeAssignments.push(newComp);
     this.addAuditLog(
       'COMPETITION_CREATED',
-      `Created new ${type} competition: ${title} (${code}) in ${category}`
+      `Created competition: ${title} (${code}) [${finalClassification} • ${category} • ${type}]`,
+      actorName
     );
     this.saveData();
+    this._notify();
     return { success: true, competition: newComp };
   }
 
-  updateCompetition(id, updateFields) {
-    const comp = (this.data.programmeAssignments || []).find(c =>
+  async updateCompetition(id, updateFields, actorInfo = null) {
+    const actorName = this._assertCompetitionWriteAuthority(actorInfo);
+    const idx = (this.data.programmeAssignments || []).findIndex(c =>
       c.id === id || c.competitionId === id || c.competitionCode === id
     );
-    if (!comp) throw new Error('Competition not found.');
+    if (idx === -1) throw new Error('Competition not found.');
+    const existingComp = this.data.programmeAssignments[idx];
+    const comp = { ...existingComp };
 
-    // If changing code, ensure uniqueness
-    if (updateFields.code && updateFields.code.toUpperCase() !== comp.competitionCode.toUpperCase()) {
+    if (updateFields.categoryArena) {
+      throw new Error('Unsupported category field. Select official Student Category (SUB JUNIOR, JUNIOR, SENIOR) and Competition Type (ON STAGE, OFF STAGE, GENERAL).');
+    }
+
+    if (updateFields.code && updateFields.code.toUpperCase() !== String(comp.competitionCode || comp.code || '').toUpperCase()) {
       const newCode = updateFields.code.trim().toUpperCase();
-      if (this.data.programmeAssignments.some(c => c.id !== comp.id && c.competitionCode.toUpperCase() === newCode)) {
+      if (this.data.programmeAssignments.some(c => c.id !== comp.id && String(c.competitionCode || c.code || '').toUpperCase() === newCode)) {
         throw new Error(`Competition Code ${newCode} is already in use.`);
       }
       comp.competitionCode = newCode;
+      comp.code = newCode;
     }
 
     if (updateFields.title || updateFields.competitionTitle) {
-      comp.competitionTitle = (updateFields.title || updateFields.competitionTitle).trim();
+      const nextTitle = (updateFields.title || updateFields.competitionTitle).trim();
+      comp.competitionTitle = nextTitle;
+      comp.title = nextTitle;
+      comp.name = nextTitle;
     }
+
     if (updateFields.classification) {
-      comp.classification = updateFields.classification;
-      comp.format = updateFields.classification === 'Stage' ? 'On Stage' : (updateFields.classification === 'Off Stage' ? 'Off Stage' : 'General');
+      const rawCls = String(updateFields.classification).trim().toLowerCase().replace(/[\s_-]/g, '');
+      if (rawCls === 'stage' || rawCls === 'onstage') comp.classification = 'Stage';
+      else if (rawCls === 'offstage') comp.classification = 'Off Stage';
+      else if (rawCls === 'general') comp.classification = 'General';
+      else throw new Error('Competition Type must be ON STAGE, OFF STAGE, or GENERAL.');
+      comp.format = comp.classification === 'Stage' ? 'On Stage' : (comp.classification === 'Off Stage' ? 'Off Stage' : 'General');
     }
-    if (updateFields.category) comp.category = updateFields.category;
-    if (updateFields.type) comp.type = updateFields.type === 'group' || updateFields.type === 'Group' ? 'Group' : 'Individual';
+
+    if (comp.classification === 'General') {
+      comp.category = 'General';
+      comp.type = 'Group';
+    } else {
+      if (updateFields.category) {
+        const normCat = normalizeCategoryName(updateFields.category);
+        if (!OFFICIAL_STUDENT_CATEGORIES.includes(normCat)) {
+          throw new Error('Student Category must be SUB JUNIOR, JUNIOR, or SENIOR.');
+        }
+        comp.category = normCat;
+      }
+      if (updateFields.type) {
+        comp.type = String(updateFields.type).trim().toLowerCase() === 'group' ? 'Group' : 'Individual';
+      }
+    }
+
     if (updateFields.venue !== undefined) {
       const cleanV = String(updateFields.venue || '').trim();
       comp.venue = (cleanV && cleanV !== 'Not Configured') ? cleanV : null;
@@ -5423,13 +5596,13 @@ class FestivalStore {
       comp.scheduleManuallyConfigured = Boolean(comp.venue || comp.date || comp.time);
     }
     if (updateFields.status) comp.status = updateFields.status;
-    if (updateFields.rules) comp.rules = updateFields.rules;
-    if (updateFields.description) comp.description = updateFields.description;
-    if (updateFields.eligibility) comp.eligibility = updateFields.eligibility;
-    if (updateFields.instructions) comp.instructions = updateFields.instructions;
+    if (updateFields.rules !== undefined) comp.rules = updateFields.rules;
+    if (updateFields.description !== undefined) comp.description = updateFields.description;
+    if (updateFields.eligibility !== undefined) comp.eligibility = updateFields.eligibility;
+    if (updateFields.instructions !== undefined) comp.instructions = updateFields.instructions;
     if (updateFields.maxParticipants !== undefined) {
       const parsedCap = parseInt(updateFields.maxParticipants, 10);
-      if (parsedCap > 0) {
+      if (Number.isFinite(parsedCap) && parsedCap > 0) {
         comp.maxParticipants = parsedCap;
         comp.capacityManuallyConfigured = true;
       } else {
@@ -5447,8 +5620,17 @@ class FestivalStore {
       comp.assignedJudgeIds = updateFields.assignedJudgeIds;
     }
 
+    comp.maxEntriesPerTeam = comp.type === 'Group' || comp.classification === 'General' ? 2 : 3;
     comp.updatedAt = new Date().toISOString();
-    syncCompetitionToFirebase(comp).catch(() => {});
+    comp.updatedBy = actorName;
+    comp.syncedToFirebase = true;
+
+    const syncRes = await syncCompetitionToFirebase(comp);
+    if (!syncRes?.success) {
+      throw new Error(syncRes?.error || 'Failed to update competition in Firebase.');
+    }
+
+    this.data.programmeAssignments[idx] = comp;
 
     // Sync in resultPosters if published
     (this.data.resultPosters || []).forEach(rp => {
@@ -5462,17 +5644,25 @@ class FestivalStore {
 
     this.addAuditLog(
       'COMPETITION_UPDATED',
-      `Updated parameters for ${comp.competitionTitle} (${comp.competitionCode})`
+      `Updated competition ${comp.competitionTitle} (${comp.competitionCode})`,
+      actorName
     );
     this.saveData();
+    this._notify();
     return { success: true, competition: comp };
   }
 
-  deleteCompetition(id, force = false) {
+  async deleteCompetition(id, force = false, actorInfo = null) {
+    const actorName = this._assertCompetitionWriteAuthority(actorInfo);
     const comp = (this.data.programmeAssignments || []).find(c =>
       c.id === id || c.competitionId === id || c.competitionCode === id
     );
     if (!comp) throw new Error('Competition not found.');
+
+    const isOfficialCharter = Boolean(comp.isOfficialCharter) || OFFICIAL_CHARTER_PROGRAMMES.some(p => p.id === comp.id);
+    if (isOfficialCharter && !force) {
+      throw new Error(`Official Charter programme "${comp.competitionTitle}" (${comp.competitionCode}) cannot be deleted.`);
+    }
 
     const hasSubmittedMarks = (this.data.submittedEvaluations || []).some(se =>
       se.assignmentId === comp.id || se.competitionId === comp.competitionId
@@ -5485,7 +5675,11 @@ class FestivalStore {
       throw new Error(`Cannot delete ${comp.competitionTitle} because evaluation marks or official results are already logged. Confirm force deletion to proceed.`);
     }
 
-    // Unlink evaluations and posters if force deleted
+    const delRes = await deleteCompetitionFromFirebase(comp.id);
+    if (!delRes?.success) {
+      throw new Error(delRes?.error || 'Failed to delete competition from Firebase.');
+    }
+
     if (force) {
       this.data.submittedEvaluations = (this.data.submittedEvaluations || []).filter(se =>
         se.assignmentId !== comp.id && se.competitionId !== comp.competitionId
@@ -5495,13 +5689,19 @@ class FestivalStore {
       );
     }
 
+    if (!Array.isArray(this.data.deletedCompetitionIds)) this.data.deletedCompetitionIds = [];
+    if (!this.data.deletedCompetitionIds.includes(comp.id)) {
+      this.data.deletedCompetitionIds.push(comp.id);
+    }
     this.data.programmeAssignments = this.data.programmeAssignments.filter(c => c.id !== comp.id);
 
     this.addAuditLog(
       'COMPETITION_DELETED',
-      `Removed competition ${comp.competitionTitle} (${comp.competitionCode})`
+      `Permanently deleted competition ${comp.competitionTitle} (${comp.competitionCode})`,
+      actorName
     );
     this.saveData();
+    this._notify();
     return { success: true };
   }
 

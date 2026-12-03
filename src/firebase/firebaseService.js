@@ -223,8 +223,15 @@ export async function syncStudentToFirebase(student) {
       return { success: false, error: "Missing student ID or Firebase database instance." };
     }
     const docRef = doc(db, COLLECTIONS.STUDENTS, String(student.id));
+    const {
+      password: _pw,
+      initialPassword: _ipw,
+      plaintextPassword: _ppw,
+      rawPassword: _rpw,
+      ...cleanStudent
+    } = student;
     await setDoc(docRef, {
-      ...student,
+      ...cleanStudent,
       updatedAt: serverTimestamp()
     }, { merge: true });
     return { success: true, id: student.id };
@@ -264,17 +271,19 @@ export async function deleteStudentFromFirebase(studentId) {
 export async function testFirebaseConnection() {
   try {
     const testDocRef = doc(db, COLLECTIONS.CONFIG, "connectivity_status");
+    const activeProject = db?.app?.options?.projectId || "dalenziafest";
     await setDoc(testDocRef, {
       lastChecked: serverTimestamp(),
+      projectId: activeProject,
       festival: "DALENZIA FEST 2K26",
       edition: "NUEVA ERA",
       clientVersion: "2.6.0",
       status: "online"
     }, { merge: true });
-    return { success: true, message: "Connected to Firebase Firestore (dalenzia-fest-2k26)" };
+    return { success: true, message: `Connected to Firebase Firestore (${activeProject})` };
   } catch (err) {
     console.warn("Firebase Firestore connection notice:", err.message);
-    return { success: false, message: err.message };
+    return { success: false, message: err.message, code: err.code };
   }
 }
 
@@ -342,39 +351,55 @@ export async function syncScoringConfigToFirebase(scoringConfig) {
 export async function syncFestivalStoreToCloud(storeData) {
   const results = {
     programmes: 0,
-    registrations: 0,
     students: 0,
+    teams: 0,
+    registrations: 0,
     errors: []
   };
 
   try {
-    // 1. Sync programmes
+    // 1. Sync programmes (stripping legacy inline participants & categoryArena fields)
     if (storeData.programmes && Array.isArray(storeData.programmes)) {
       for (const prog of storeData.programmes) {
-        try {
-          const docRef = doc(db, COLLECTIONS.PROGRAMMES, String(prog.id));
-          await setDoc(docRef, { ...prog, syncedAt: serverTimestamp() }, { merge: true });
-          results.programmes++;
-        } catch (e) {
-          results.errors.push(`Prog ${prog.id}: ${e.message}`);
-        }
+        const res = await syncCompetitionToFirebase(prog);
+        if (res.success) results.programmes++;
+        else results.errors.push(`Prog ${prog?.id}: ${res.error}`);
       }
     }
 
-    // 2. Sync registrations
+    // 2. Sync students (stripping any password fields)
+    const studentList = storeData.students || storeData.registeredStudents;
+    if (Array.isArray(studentList)) {
+      for (const stud of studentList) {
+        const res = await syncStudentToFirebase(stud);
+        if (res.success) results.students++;
+        else results.errors.push(`Student ${stud?.id}: ${res.error}`);
+      }
+    }
+
+    // 3. Sync teams (with stripped public student summary)
+    if (Array.isArray(storeData.teams)) {
+      for (const team of storeData.teams) {
+        const res = await syncTeamToFirebase(team);
+        if (res.success) results.teams++;
+        else results.errors.push(`Team ${team?.id}: ${res.error}`);
+      }
+    }
+
+    // 4. Sync registrations
     if (storeData.registrations && Array.isArray(storeData.registrations)) {
       for (const reg of storeData.registrations) {
-        try {
-          const docRef = doc(db, COLLECTIONS.REGISTRATIONS, String(reg.id));
-          await setDoc(docRef, { ...reg, syncedAt: serverTimestamp() }, { merge: true });
-          results.registrations++;
-        } catch (e) {
-          results.errors.push(`Reg ${reg.id}: ${e.message}`);
-        }
+        const res = await syncRegistrationToFirebase(reg);
+        if (res.success) results.registrations++;
+        else results.errors.push(`Reg ${reg?.id}: ${res.error}`);
       }
     }
 
-    return { success: true, results };
+    return {
+      success: results.errors.length === 0,
+      ...(results.errors.length > 0 ? { error: `${results.errors.length} records failed to sync (${results.errors[0]})` } : {}),
+      results
+    };
   } catch (err) {
     return { success: false, error: err.message, results };
   }
@@ -450,17 +475,36 @@ export async function deleteScheduleFromFirebase(scheduleId) {
 }
 
 /**
- * Sync an active competition / programme assignment to Firestore
+ * Save / Update an active competition / programme record to Firestore ('programmes')
  */
 export async function syncCompetitionToFirebase(competitionData) {
   try {
-    if (isIsolatedTestEnv() || !db || !competitionData?.id) return { success: false, error: "Invalid competition data or Firebase unavailable" };
-    const compRef = doc(db, COLLECTIONS.PROGRAMMES, String(competitionData.id));
+    if (!competitionData?.id) return { success: false, error: "Invalid competition data or missing competition ID" };
+    const docId = String(competitionData.id);
+    const {
+      participants: _legacyPts,
+      generalEntries: _legacyGen,
+      categoryArena: _legacyArena,
+      arena: _legacyArenaField,
+      ...cleanCompetition
+    } = competitionData;
+
+    if (isIsolatedTestEnv()) {
+      const adapter = getMockFirestoreAdapter();
+      if (adapter?.syncCompetition) {
+        await adapter.syncCompetition(docId, cleanCompetition);
+        return { success: true, id: docId };
+      }
+      return { success: false, error: "Mock Firestore adapter unavailable" };
+    }
+    if (!db) return { success: false, error: "Firebase Firestore is not initialized" };
+
+    const compRef = doc(db, COLLECTIONS.PROGRAMMES, docId);
     await setDoc(compRef, {
-      ...competitionData,
+      ...cleanCompetition,
       updatedAt: serverTimestamp()
     }, { merge: true });
-    return { success: true };
+    return { success: true, id: docId };
   } catch (error) {
     console.error("Error syncing competition to Firebase:", error);
     return { success: false, error: error.message };
@@ -468,10 +512,62 @@ export async function syncCompetitionToFirebase(competitionData) {
 }
 
 /**
- * Real-time listener for active competitions / programme assignments
+ * Delete a competition / programme document permanently from Firestore ('programmes')
+ */
+export async function deleteCompetitionFromFirebase(competitionId) {
+  try {
+    if (!competitionId) return { success: false, error: "Invalid competition ID" };
+    const docId = String(competitionId);
+    if (isIsolatedTestEnv()) {
+      const adapter = getMockFirestoreAdapter();
+      if (adapter?.deleteCompetition) {
+        await adapter.deleteCompetition(docId);
+        return { success: true, id: docId };
+      }
+      return { success: false, error: "Mock Firestore adapter unavailable" };
+    }
+    if (!db) return { success: false, error: "Firebase Firestore is not initialized" };
+
+    const compRef = doc(db, COLLECTIONS.PROGRAMMES, docId);
+    await deleteDoc(compRef);
+    return { success: true, id: docId };
+  } catch (error) {
+    console.error("Error deleting competition from Firebase:", error);
+    return { success: false, error: error.message };
+  }
+}
+
+/**
+ * Fetch all competitions directly from Firestore ('programmes')
+ */
+export async function fetchCompetitionsFromFirebase() {
+  if (isIsolatedTestEnv()) {
+    const adapter = getMockFirestoreAdapter();
+    if (adapter?.fetchCompetitions) {
+      return adapter.fetchCompetitions();
+    }
+    return [];
+  }
+  if (!db) return [];
+  const colRef = collection(db, COLLECTIONS.PROGRAMMES);
+  const snapshot = await getDocs(colRef);
+  const list = [];
+  snapshot.forEach(d => list.push({ id: d.id, ...d.data() }));
+  return list;
+}
+
+/**
+ * Real-time listener for active competitions / programme definitions ('programmes')
  */
 export function subscribeToCompetitions(onUpdate, onError) {
-  if (isIsolatedTestEnv() || !db) return () => {};
+  if (isIsolatedTestEnv()) {
+    const adapter = getMockFirestoreAdapter();
+    if (adapter?.subscribeCompetitions) {
+      return adapter.subscribeCompetitions(onUpdate, onError);
+    }
+    return () => {};
+  }
+  if (!db) return () => {};
   try {
     const colRef = collection(db, COLLECTIONS.PROGRAMMES);
     return onSnapshot(colRef, (snapshot) => {

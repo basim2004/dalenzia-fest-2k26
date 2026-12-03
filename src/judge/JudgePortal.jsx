@@ -653,31 +653,33 @@ export default function JudgePortal({ onNavigatePublic }) {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Header */}
-        <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-stone-200 px-4 sm:px-8 py-3.5 flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-stone-200 px-3 sm:px-8 py-2.5 sm:py-3.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <button
               onClick={() => setIsMobileMenuOpen(true)}
-              className="lg:hidden p-2 rounded-xl text-stone-600 hover:bg-stone-100"
+              className="lg:hidden p-2 rounded-xl text-stone-600 hover:bg-stone-100 shrink-0"
+              aria-label="Open Navigation Menu"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <div>
-              <h2 className="text-sm sm:text-base font-black text-[#A91F35] font-serif">
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm sm:text-base font-black text-[#A91F35] font-serif leading-tight truncate sm:whitespace-normal">
                 Judge Portal • Adjudication Session
               </h2>
-              <p className="text-[11px] text-stone-500">
+              <p className="text-[11px] text-stone-500 hidden sm:block truncate">
                 Official grading workspace for {currentJudge.name}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               onClick={() => setShowCreateCompModal(true)}
-              className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-[#E6A916] text-[#A91F35] hover:bg-[#d89708] flex items-center gap-1.5 shadow-sm"
+              className="px-2.5 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-[#E6A916] text-[#A91F35] hover:bg-[#d89708] flex items-center gap-1 sm:gap-1.5 shadow-sm shrink-0"
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>+ Create Competition</span>
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">+ Create Competition</span>
+              <span className="sm:hidden">Create</span>
             </button>
             <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#F7F3E9] border border-[#E6A916]/40 text-xs font-bold text-[#A91F35]">
               <Lock className="w-3.5 h-3.5 text-[#E6A916]" />
@@ -685,7 +687,7 @@ export default function JudgePortal({ onNavigatePublic }) {
             </div>
             <a
               href="#home"
-              className="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C]"
+              className="px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] shrink-0"
             >
               Website
             </a>
@@ -1764,7 +1766,7 @@ export default function JudgePortal({ onNavigatePublic }) {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="p-3 rounded-xl border border-stone-200">
                     <span className="text-[10px] text-stone-400 uppercase font-bold block">Institution</span>
                     <span className="font-bold text-stone-800">{currentJudge.institution}</span>
@@ -1798,8 +1800,8 @@ export default function JudgePortal({ onNavigatePublic }) {
 
       {/* Dynamic Competition Creation Modal */}
       {showCreateCompModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-stone-200 space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-md w-full p-4 sm:p-6 shadow-2xl border border-stone-200 space-y-4 my-auto max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-stone-100 pb-3">
               <div>
                 <h3 className="text-base font-bold text-stone-900 font-serif">Create Official Competition</h3>
@@ -1828,7 +1830,7 @@ export default function JudgePortal({ onNavigatePublic }) {
 
               <div>
                 <label className="block font-bold text-stone-700 mb-1">Official Classification *</label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {[
                     { id: 'Stage', label: 'Stage', sub: 'Pages 5–8 On Stage' },
                     { id: 'Off Stage', label: 'Off Stage', sub: 'Pages 5–8 Off Stage' },
@@ -1856,7 +1858,7 @@ export default function JudgePortal({ onNavigatePublic }) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-stone-700 mb-1">Competition Type</label>
                   {createCompForm.classification === 'General' ? (

@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  Trophy, Search, Clock, MapPin, Users,
+  Trophy, Search, Clock, MapPin, Users, Plus, Edit2,
   CheckCircle2, X, UserCheck, Trash2, Shield, AlertTriangle,
   Sparkles, Download, Printer, Settings, UserPlus,
   BookOpen, Mic, FileText
 } from 'lucide-react';
 import { festivalStore } from '../data/festivalStore';
 import ProgrammeChartDualModal from '../../components/ProgrammeChartDualModal';
+import UnifiedCompetitionFormModal from '../../components/UnifiedCompetitionFormModal';
 
 export default function CompetitionsModule({ activeSection, userSession }) {
   const [isTwoPageChartOpen, setIsTwoPageChartOpen] = useState(false);
@@ -43,6 +44,8 @@ export default function CompetitionsModule({ activeSection, userSession }) {
   const [regCompFilter, setRegCompFilter] = useState('all');
 
   // Modals state
+  const [isCompFormModalOpen, setIsCompFormModalOpen] = useState(false);
+  const [editingComp, setEditingComp] = useState(null);
   const [isDetailsModalOpen, setIsDetailsModalOpen] = useState(false);
   const [isEnrollModalOpen, setIsEnrollModalOpen] = useState(false);
   const [isCriteriaModalOpen, setIsCriteriaModalOpen] = useState(false);
@@ -87,6 +90,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
 
   useEffect(() => {
     refreshData();
+    festivalStore.refreshCompetitionsFromFirebase().catch(() => {});
     festivalStore.refreshStudentProgrammeAllocationsFromFirebase({
       role: userSession?.role || 'MAIN_ADMIN'
     }).catch(() => {});
@@ -136,6 +140,29 @@ export default function CompetitionsModule({ activeSection, userSession }) {
   const showToast = (msg) => {
     setSuccessToast(msg);
     setTimeout(() => setSuccessToast(''), 3500);
+  };
+
+  const handleOpenCreateComp = () => {
+    setEditingComp(null);
+    setIsCompFormModalOpen(true);
+  };
+
+  const handleOpenEditComp = (comp) => {
+    setEditingComp(comp);
+    setIsCompFormModalOpen(true);
+  };
+
+  const handleDeleteCustomComp = async (comp) => {
+    if (comp.isOfficialCharter) return;
+    if (!window.confirm(`Permanently delete custom competition "${comp.title}" (${comp.code}) from Firebase?`)) return;
+    try {
+      const actor = userSession || { role: 'MAIN_ADMIN', name: 'Main Admin' };
+      await festivalStore.deleteCompetition(comp.id, false, actor);
+      showToast(`Deleted competition "${comp.title}" (${comp.code}) from Firebase.`);
+      refreshData();
+    } catch (err) {
+      alert(err.message || 'Failed to delete competition from Firebase.');
+    }
   };
 
   // Open Details Modal
@@ -296,6 +323,13 @@ export default function CompetitionsModule({ activeSection, userSession }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
+            <button
+              onClick={handleOpenCreateComp}
+              className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-stone-900 font-bold text-xs shadow-lg shadow-black/20 transition-all"
+            >
+              <Plus className="w-4 h-4 text-stone-900" />
+              Create Competition
+            </button>
             <button
               onClick={handleExportCSV}
               className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold text-xs backdrop-blur-md transition-all"
@@ -655,7 +689,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
       {/* TAB 3: REGISTRATION MONITORING */}
       {/* ========================================================================= */}
       {activeTab === 'registration' && (
-        <div className="bg-white rounded-3xl border border-stone-200/80 shadow-sm p-6 space-y-6">
+        <div className="bg-white rounded-3xl border border-stone-200/80 shadow-sm p-4 sm:p-6 space-y-6">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-stone-100">
             <div>
               <h2 className="text-lg font-bold text-stone-900">Competition Registration Monitoring</h2>
@@ -663,15 +697,15 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                 Verified participant rosters, Registration / Chest Numbers, and squad breakdowns across all {allRegistryCompetitions.length} official competitions.
               </p>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="px-3 py-1.5 rounded-xl bg-stone-100 text-stone-800 text-xs font-bold">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <span className="px-3 py-1.5 rounded-xl bg-stone-100 text-stone-800 text-xs font-bold whitespace-nowrap">
                 {monitoredRegistrations.length} Competitions • {monitoredRegistrations.reduce((s, c) => s + c.scopedParticipants.length, 0)} Participations
               </span>
               <button
                 onClick={() => window.print()}
-                className="px-3.5 py-2 rounded-xl bg-[#A91F35] text-white hover:bg-[#851627] text-xs font-bold flex items-center gap-1.5 shadow-xs"
+                className="px-3.5 py-2 rounded-xl bg-[#A91F35] text-white hover:bg-[#851627] text-xs font-bold flex items-center gap-1.5 shadow-xs whitespace-nowrap shrink-0"
               >
-                <Printer className="w-3.5 h-3.5" />
+                <Printer className="w-3.5 h-3.5 shrink-0" />
                 Print Participant List
               </button>
             </div>
@@ -749,6 +783,24 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-200 text-stone-800">
                             {comp.category}
                           </span>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditComp(comp)}
+                            className="p-1 rounded-lg text-stone-500 hover:text-[#A91F35] hover:bg-white transition-colors"
+                            title="Edit Competition"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                          {!comp.isOfficialCharter && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteCustomComp(comp)}
+                              className="p-1 rounded-lg text-stone-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                              title="Delete Custom Competition"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </div>
 
@@ -1388,6 +1440,25 @@ export default function CompetitionsModule({ activeSection, userSession }) {
           </div>
         </div>
       )}
+
+      <UnifiedCompetitionFormModal
+        isOpen={isCompFormModalOpen}
+        onClose={() => setIsCompFormModalOpen(false)}
+        editingCompetition={editingComp}
+        actorSession={userSession}
+        defaultRole="MAIN_ADMIN"
+        stages={festivalStore.getProgrammeStages()}
+        onSaved={(savedComp, isEdit) => {
+          refreshData();
+          if (savedComp) {
+            showToast(
+              isEdit
+                ? `Updated "${savedComp.competitionTitle}" (${savedComp.competitionCode}) in Firebase.`
+                : `Saved "${savedComp.competitionTitle}" (${savedComp.competitionCode}) to Firebase — synced across Admin & Convener.`
+            );
+          }
+        }}
+      />
 
       <ProgrammeChartDualModal
         isOpen={isTwoPageChartOpen}

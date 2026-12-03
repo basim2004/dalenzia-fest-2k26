@@ -575,14 +575,14 @@ export default function RegistrationDeskModule({ userSession, portalRole = 'admi
         </div>
 
         {/* Filter Dropdowns */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-1.5 bg-stone-50 px-3 py-1.5 rounded-xl border border-stone-200 text-xs">
-            <Filter className="w-3.5 h-3.5 text-stone-500" />
-            <span className="text-stone-500 font-bold">Type:</span>
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+          <div className="flex items-center gap-1.5 bg-stone-50 px-2.5 sm:px-3 py-1.5 rounded-xl border border-stone-200 text-xs flex-1 sm:flex-initial min-w-[140px]">
+            <Filter className="w-3.5 h-3.5 text-stone-500 shrink-0" />
+            <span className="text-stone-500 font-bold shrink-0">Type:</span>
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
-              className="bg-transparent text-stone-800 font-semibold focus:outline-none cursor-pointer"
+              className="bg-transparent text-stone-800 font-semibold focus:outline-none cursor-pointer min-w-0 w-full sm:w-auto"
             >
               <option value="all">All Registrations</option>
               <option value="student">Dars Students</option>
@@ -590,12 +590,12 @@ export default function RegistrationDeskModule({ userSession, portalRole = 'admi
             </select>
           </div>
 
-          <div className="flex items-center gap-1.5 bg-stone-50 px-3 py-1.5 rounded-xl border border-stone-200 text-xs">
-            <span className="text-stone-500 font-bold">Status:</span>
+          <div className="flex items-center gap-1.5 bg-stone-50 px-2.5 sm:px-3 py-1.5 rounded-xl border border-stone-200 text-xs flex-1 sm:flex-initial min-w-[140px]">
+            <span className="text-stone-500 font-bold shrink-0">Status:</span>
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="bg-transparent text-stone-800 font-semibold focus:outline-none cursor-pointer"
+              className="bg-transparent text-stone-800 font-semibold focus:outline-none cursor-pointer min-w-0 w-full sm:w-auto"
             >
               <option value="all">All Statuses</option>
               <option value="completed">Completed / Active</option>
@@ -611,209 +611,314 @@ export default function RegistrationDeskModule({ userSession, portalRole = 'admi
       </div>
 
       {/* ========================================================================= */}
-      {/* 4. REGISTRATIONS DATA TABLE & ACTION LIST                                 */}
+      {/* 4. REGISTRATIONS DATA TABLE & MOBILE CARDS                                */}
       {/* ========================================================================= */}
       <div className="bg-white rounded-3xl border border-stone-200/90 shadow-2xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-[#FAF8F5] text-stone-600 font-bold border-b border-stone-200/80 uppercase text-[10px] tracking-wider">
-                <th className="py-3.5 px-4">Ticket ID</th>
-                <th className="py-3.5 px-4">Participant & Details</th>
-                <th className="py-3.5 px-4">Type & Category</th>
-                <th className="py-3.5 px-4">Institution / Campus</th>
-                <th className="py-3.5 px-4">Registered Info</th>
-                <th className="py-3.5 px-4 text-center">Status</th>
-                <th className="py-3.5 px-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-stone-100 text-stone-700">
-              {filteredRegistrations.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="text-center py-16 px-4">
-                    <div className="max-w-md mx-auto flex flex-col items-center">
-                      <div className="w-14 h-14 rounded-2xl bg-[#A91F35]/10 text-[#A91F35] flex items-center justify-center mb-3">
-                        <ClipboardCheck className="w-7 h-7" />
-                      </div>
-                      {registrations.length === 0 ? (
-                        <>
-                          <h4 className="font-serif font-black text-stone-800 text-base mb-1">
-                            Registration Desk Active & Verified
-                          </h4>
-                          <p className="text-stone-500 text-xs leading-relaxed mb-4 text-center">
-                            All development demo records have been cleaned. The registration desk is clear and ready to issue authentic admission passes for Dalailussunna Dars students and external delegates.
-                          </p>
-                          <div className="flex flex-wrap items-center justify-center gap-2">
-                            <button
-                              onClick={() => setIsRegisterStudentModalOpen(true)}
-                              className="px-3.5 py-1.5 rounded-xl bg-[#A91F35] text-white text-xs font-bold hover:bg-[#8B1A2C] transition-all cursor-pointer shadow-sm"
-                            >
-                              + Register Dars Student
-                            </button>
-                            <button
-                              onClick={() => setIsRegisterExternalModalOpen(true)}
-                              className="px-3.5 py-1.5 rounded-xl border border-stone-300 bg-white text-stone-700 text-xs font-bold hover:bg-stone-50 transition-all cursor-pointer"
-                            >
-                              + Register External
-                            </button>
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <h4 className="font-serif font-black text-stone-800 text-base mb-1">
-                            No matching registration records
-                          </h4>
-                          <p className="text-stone-500 text-xs text-center">
-                            No issued passes match your search query or filter selection.
-                          </p>
-                        </>
-                      )}
-                    </div>
-                  </td>
-                </tr>
+        {filteredRegistrations.length === 0 ? (
+          <div className="text-center py-10 sm:py-16 px-4 sm:px-6">
+            <div className="max-w-md mx-auto flex flex-col items-center">
+              <div className="w-14 h-14 rounded-2xl bg-[#A91F35]/10 text-[#A91F35] flex items-center justify-center mb-3">
+                <ClipboardCheck className="w-7 h-7" />
+              </div>
+              {registrations.length === 0 ? (
+                <>
+                  <h4 className="font-serif font-black text-stone-800 text-base mb-1">
+                    Registration Desk Active & Verified
+                  </h4>
+                  <p className="text-stone-500 text-xs leading-relaxed mb-4 text-center">
+                    All development demo records have been cleaned. The registration desk is clear and ready to issue authentic admission passes for Dalailussunna Dars students and external delegates.
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2 w-full">
+                    <button
+                      onClick={() => setIsRegisterStudentModalOpen(true)}
+                      className="px-3.5 py-2 rounded-xl bg-[#A91F35] text-white text-xs font-bold hover:bg-[#8B1A2C] transition-all cursor-pointer shadow-sm"
+                    >
+                      + Register Dars Student
+                    </button>
+                    <button
+                      onClick={() => setIsRegisterExternalModalOpen(true)}
+                      className="px-3.5 py-2 rounded-xl border border-stone-300 bg-white text-stone-700 text-xs font-bold hover:bg-stone-50 transition-all cursor-pointer"
+                    >
+                      + Register External
+                    </button>
+                  </div>
+                </>
               ) : (
-                filteredRegistrations.map((reg) => {
-                  const isDarsStudent = reg.type === 'existing_student' || reg.type === 'Dars Student' || reg.type === 'student' || Boolean(reg.studentId);
-                  const isCancelled = reg.status.toLowerCase() === 'cancelled';
-                  const isPending = reg.status.toLowerCase() === 'pending';
+                <>
+                  <h4 className="font-serif font-black text-stone-800 text-base mb-1">
+                    No matching registration records
+                  </h4>
+                  <p className="text-stone-500 text-xs text-center">
+                    No issued passes match your search query or filter selection.
+                  </p>
+                </>
+              )}
+            </div>
+          </div>
+        ) : (
+          <>
+            {/* Mobile Card Presentation (< 768px) */}
+            <div className="md:hidden divide-y divide-stone-100">
+              {filteredRegistrations.map((reg) => {
+                const isDarsStudent = reg.type === 'existing_student' || reg.type === 'Dars Student' || reg.type === 'student' || Boolean(reg.studentId);
+                const isCancelled = reg.status.toLowerCase() === 'cancelled';
+                const isPending = reg.status.toLowerCase() === 'pending';
 
-                  return (
-                    <tr key={reg.id || reg.ticketId} className="hover:bg-amber-50/30 transition-colors">
-                      {/* Ticket ID */}
-                      <td className="py-3.5 px-4 font-mono font-bold text-[#A91F35]">
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            onClick={() => setSelectedTicketRegistration(reg)}
-                            className="hover:underline flex items-center gap-1 cursor-pointer"
-                            title="Click to view full digital ticket card"
-                          >
-                            <span>{reg.ticketId}</span>
-                            <Eye className="w-3 h-3 text-stone-400" />
-                          </button>
-                        </div>
-                        <span className="block text-[9px] text-stone-400 font-mono mt-0.5">
-                          {reg.verificationCode}
-                        </span>
-                      </td>
-
-                      {/* Participant & Details */}
-                      <td className="py-3.5 px-4">
-                        <div className="font-bold text-stone-900 text-sm">
+                return (
+                  <div key={`mob-${reg.id || reg.ticketId}`} className="p-4 space-y-3 hover:bg-amber-50/20">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <button
+                          onClick={() => setSelectedTicketRegistration(reg)}
+                          className="font-mono font-bold text-[#A91F35] text-xs hover:underline flex items-center gap-1 cursor-pointer"
+                        >
+                          <span>{reg.ticketId}</span>
+                          <Eye className="w-3 h-3 text-stone-400" />
+                        </button>
+                        <div className="font-bold text-stone-900 text-sm mt-0.5 truncate">
                           {reg.participantName}
                         </div>
-                        <div className="flex items-center gap-2 text-[11px] text-stone-500 mt-0.5">
-                          {reg.chestNo && (
-                            <span className="font-semibold text-[#A91F35]">
-                              Chest: {reg.chestNo}
-                            </span>
-                          )}
-                          {reg.studentId && (
-                            <span className="font-mono text-stone-600">
-                              ID: {reg.studentId}
-                            </span>
-                          )}
-                          {reg.teamName && (
-                            <span className="text-stone-600">
-                              Team: {reg.teamName}
-                            </span>
-                          )}
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-stone-500 mt-0.5">
+                          {reg.chestNo && <span className="font-semibold text-[#A91F35]">Chest: {reg.chestNo}</span>}
+                          {reg.studentId && <span className="font-mono text-stone-600">ID: {reg.studentId}</span>}
+                          {reg.teamName && <span className="text-stone-600">Team: {reg.teamName}</span>}
                         </div>
-                      </td>
+                      </div>
 
-                      {/* Type & Category */}
-                      <td className="py-3.5 px-4">
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                            isDarsStudent
-                              ? 'bg-amber-100 text-amber-900 border border-amber-200'
-                              : 'bg-blue-100 text-blue-900 border border-blue-200'
-                          }`}
-                        >
-                          {isDarsStudent ? 'Dars Student' : 'External Delegate'}
+                      <span
+                        className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                          isDarsStudent
+                            ? 'bg-amber-100 text-amber-900 border border-amber-200'
+                            : 'bg-blue-100 text-blue-900 border border-blue-200'
+                        }`}
+                      >
+                        {isDarsStudent ? 'Dars' : 'External'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-[11px] bg-stone-50 rounded-xl p-2.5 border border-stone-100">
+                      <div className="min-w-0">
+                        <span className="text-stone-400 block text-[10px] font-bold uppercase">Institution</span>
+                        <span className="font-semibold text-stone-800 truncate block">
+                          {reg.institution || 'Dalailussunna Dars'}
                         </span>
-                        {reg.classCategory && (
-                          <span className="block text-[11px] text-stone-600 mt-1 font-medium">
-                            {reg.classCategory}
-                          </span>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-stone-400 block text-[10px] font-bold uppercase">Category / Date</span>
+                        <span className="font-semibold text-stone-700 truncate block">
+                          {reg.classCategory || reg.registeredAt || '—'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <select
+                        value={reg.status}
+                        onChange={(e) => handleUpdateStatus(reg.ticketId, e.target.value)}
+                        className={`text-[11px] font-black rounded-full px-2.5 py-1 border transition-all cursor-pointer focus:outline-none ${
+                          isCancelled
+                            ? 'bg-rose-50 text-rose-700 border-rose-300'
+                            : isPending
+                            ? 'bg-amber-50 text-amber-700 border-amber-300'
+                            : 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                        }`}
+                      >
+                        <option value="Completed">Completed</option>
+                        <option value="Pending">Pending</option>
+                        <option value="Cancelled">Cancelled</option>
+                      </select>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => setSelectedTicketRegistration(reg)}
+                          className="px-2.5 py-1.5 rounded-lg bg-stone-100 hover:bg-[#A91F35] hover:text-white text-stone-700 text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer"
+                        >
+                          <QrCode className="w-3.5 h-3.5" />
+                          <span>Ticket</span>
+                        </button>
+
+                        {isDarsStudent && reg.studentId && (
+                          <button
+                            onClick={() => handleViewStudentPass(reg.studentId)}
+                            className="p-1.5 rounded-lg bg-amber-50 hover:bg-[#E6A916] hover:text-[#A91F35] text-amber-800 transition-all cursor-pointer"
+                            title="View Dars ID Pass"
+                          >
+                            <IdCard className="w-3.5 h-3.5" />
+                          </button>
                         )}
-                      </td>
 
-                      {/* Institution */}
-                      <td className="py-3.5 px-4 max-w-[220px]">
-                        <span className="block font-semibold text-stone-800 truncate" title={reg.institution}>
-                          {reg.institution || 'Dalailussunna Dars, Ayiroor'}
-                        </span>
-                        <div className="text-[11px] text-stone-400 truncate">
-                          {reg.place || reg.phone || reg.email || '—'}
-                        </div>
-                      </td>
-
-                      {/* Registered Date & By */}
-                      <td className="py-3.5 px-4 text-[11px]">
-                        <span className="block font-medium text-stone-700">
-                          {reg.registeredAt || '2026-11-20'}
-                        </span>
-                        <span className="block text-stone-400 text-[10px]">
-                          By: {reg.registeredBy || 'Admin'}
-                        </span>
-                      </td>
-
-                      {/* Status & Change Dropdown */}
-                      <td className="py-3.5 px-4 text-center">
-                        <select
-                          value={reg.status}
-                          onChange={(e) => handleUpdateStatus(reg.ticketId, e.target.value)}
-                          className={`text-[11px] font-black rounded-full px-2.5 py-1 border transition-all cursor-pointer focus:outline-none ${
-                            isCancelled
-                              ? 'bg-rose-50 text-rose-700 border-rose-300'
-                              : isPending
-                              ? 'bg-amber-50 text-amber-700 border-amber-300'
-                              : 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                          }`}
+                        <button
+                          onClick={() => handleReissueTicket(reg.ticketId)}
+                          className="p-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-600 transition-all cursor-pointer"
+                          title="Reissue New Ticket ID"
                         >
-                          <option value="Completed">Completed</option>
-                          <option value="Pending">Pending</option>
-                          <option value="Cancelled">Cancelled</option>
-                        </select>
-                      </td>
+                          <RefreshCw className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
 
-                      {/* Actions */}
-                      <td className="py-3.5 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            onClick={() => setSelectedTicketRegistration(reg)}
-                            className="p-1.5 rounded-lg bg-stone-100 hover:bg-[#A91F35] hover:text-white text-stone-600 transition-all cursor-pointer"
-                            title="View / Print Digital Ticket"
-                          >
-                            <QrCode className="w-3.5 h-3.5" />
-                          </button>
+            {/* Desktop Table Presentation (>= 768px) */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#FAF8F5] text-stone-600 font-bold border-b border-stone-200/80 uppercase text-[10px] tracking-wider">
+                    <th className="py-3.5 px-4">Ticket ID</th>
+                    <th className="py-3.5 px-4">Participant & Details</th>
+                    <th className="py-3.5 px-4">Type & Category</th>
+                    <th className="py-3.5 px-4">Institution / Campus</th>
+                    <th className="py-3.5 px-4">Registered Info</th>
+                    <th className="py-3.5 px-4 text-center">Status</th>
+                    <th className="py-3.5 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100 text-stone-700">
+                  {filteredRegistrations.map((reg) => {
+                    const isDarsStudent = reg.type === 'existing_student' || reg.type === 'Dars Student' || reg.type === 'student' || Boolean(reg.studentId);
+                    const isCancelled = reg.status.toLowerCase() === 'cancelled';
+                    const isPending = reg.status.toLowerCase() === 'pending';
 
-                          {isDarsStudent && reg.studentId && (
+                    return (
+                      <tr key={reg.id || reg.ticketId} className="hover:bg-amber-50/30 transition-colors">
+                        {/* Ticket ID */}
+                        <td className="py-3.5 px-4 font-mono font-bold text-[#A91F35]">
+                          <div className="flex items-center gap-1.5">
                             <button
-                              onClick={() => handleViewStudentPass(reg.studentId)}
-                              className="p-1.5 rounded-lg bg-amber-50 hover:bg-[#E6A916] hover:text-[#A91F35] text-amber-800 transition-all cursor-pointer"
-                              title="View Authentic Dars Student ID Pass"
+                              onClick={() => setSelectedTicketRegistration(reg)}
+                              className="hover:underline flex items-center gap-1 cursor-pointer"
+                              title="Click to view full digital ticket card"
                             >
-                              <IdCard className="w-3.5 h-3.5" />
+                              <span>{reg.ticketId}</span>
+                              <Eye className="w-3 h-3 text-stone-400" />
                             </button>
-                          )}
+                          </div>
+                          <span className="block text-[9px] text-stone-400 font-mono mt-0.5">
+                            {reg.verificationCode}
+                          </span>
+                        </td>
 
-                          <button
-                            onClick={() => handleReissueTicket(reg.ticketId)}
-                            className="p-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-600 transition-all cursor-pointer"
-                            title="Reissue New Ticket ID"
+                        {/* Participant & Details */}
+                        <td className="py-3.5 px-4">
+                          <div className="font-bold text-stone-900 text-sm">
+                            {reg.participantName}
+                          </div>
+                          <div className="flex items-center gap-2 text-[11px] text-stone-500 mt-0.5">
+                            {reg.chestNo && (
+                              <span className="font-semibold text-[#A91F35]">
+                                Chest: {reg.chestNo}
+                              </span>
+                            )}
+                            {reg.studentId && (
+                              <span className="font-mono text-stone-600">
+                                ID: {reg.studentId}
+                              </span>
+                            )}
+                            {reg.teamName && (
+                              <span className="text-stone-600">
+                                Team: {reg.teamName}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+
+                        {/* Type & Category */}
+                        <td className="py-3.5 px-4">
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                              isDarsStudent
+                                ? 'bg-amber-100 text-amber-900 border border-amber-200'
+                                : 'bg-blue-100 text-blue-900 border border-blue-200'
+                            }`}
                           >
-                            <RefreshCw className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                            {isDarsStudent ? 'Dars Student' : 'External Delegate'}
+                          </span>
+                          {reg.classCategory && (
+                            <span className="block text-[11px] text-stone-600 mt-1 font-medium">
+                              {reg.classCategory}
+                            </span>
+                          )}
+                        </td>
+
+                        {/* Institution */}
+                        <td className="py-3.5 px-4 max-w-[220px]">
+                          <span className="block font-semibold text-stone-800 truncate" title={reg.institution}>
+                            {reg.institution || 'Dalailussunna Dars, Ayiroor'}
+                          </span>
+                          <div className="text-[11px] text-stone-400 truncate">
+                            {reg.place || reg.phone || reg.email || '—'}
+                          </div>
+                        </td>
+
+                        {/* Registered Date & By */}
+                        <td className="py-3.5 px-4 text-[11px]">
+                          <span className="block font-medium text-stone-700">
+                            {reg.registeredAt || '2026-11-20'}
+                          </span>
+                          <span className="block text-stone-400 text-[10px]">
+                            By: {reg.registeredBy || 'Admin'}
+                          </span>
+                        </td>
+
+                        {/* Status & Change Dropdown */}
+                        <td className="py-3.5 px-4 text-center">
+                          <select
+                            value={reg.status}
+                            onChange={(e) => handleUpdateStatus(reg.ticketId, e.target.value)}
+                            className={`text-[11px] font-black rounded-full px-2.5 py-1 border transition-all cursor-pointer focus:outline-none ${
+                              isCancelled
+                                ? 'bg-rose-50 text-rose-700 border-rose-300'
+                                : isPending
+                                ? 'bg-amber-50 text-amber-700 border-amber-300'
+                                : 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                            }`}
+                          >
+                            <option value="Completed">Completed</option>
+                            <option value="Pending">Pending</option>
+                            <option value="Cancelled">Cancelled</option>
+                          </select>
+                        </td>
+
+                        {/* Actions */}
+                        <td className="py-3.5 px-4 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              onClick={() => setSelectedTicketRegistration(reg)}
+                              className="p-1.5 rounded-lg bg-stone-100 hover:bg-[#A91F35] hover:text-white text-stone-600 transition-all cursor-pointer"
+                              title="View / Print Digital Ticket"
+                            >
+                              <QrCode className="w-3.5 h-3.5" />
+                            </button>
+
+                            {isDarsStudent && reg.studentId && (
+                              <button
+                                onClick={() => handleViewStudentPass(reg.studentId)}
+                                className="p-1.5 rounded-lg bg-amber-50 hover:bg-[#E6A916] hover:text-[#A91F35] text-amber-800 transition-all cursor-pointer"
+                                title="View Authentic Dars Student ID Pass"
+                              >
+                                <IdCard className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+
+                            <button
+                              onClick={() => handleReissueTicket(reg.ticketId)}
+                              className="p-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-600 transition-all cursor-pointer"
+                              title="Reissue New Ticket ID"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </div>
 
       {/* ========================================================================= */}

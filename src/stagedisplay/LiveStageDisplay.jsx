@@ -65,10 +65,10 @@ export default function LiveStageDisplay({ onNavigatePublic }) {
       <div className="absolute bottom-10 left-10 w-96 h-96 bg-[#A91F35]/15 rounded-full blur-3xl pointer-events-none" />
 
       {/* Top Header Bar */}
-      <header className="relative z-10 flex items-center justify-between border-b border-white/10 pb-4">
+      <header className="relative z-10 flex items-center justify-between gap-2 sm:gap-4 border-b border-white/10 pb-3 sm:pb-4">
         {/* Crest & Title */}
-        <div className="flex items-center gap-4">
-          <div className="h-10">
+        <div className="flex items-center gap-2 sm:gap-4 min-w-0 shrink-0 sm:shrink">
+          <div className="h-8 sm:h-10 shrink-0">
             <img
               src="/assets/dalenzia_fest_logo.png"
               alt="Dalenzia Fest Logo"
@@ -76,14 +76,14 @@ export default function LiveStageDisplay({ onNavigatePublic }) {
             />
           </div>
           <span className="h-6 w-[1px] bg-white/20 hidden sm:block" />
-          <div className="h-8 hidden sm:block">
+          <div className="h-8 hidden sm:block shrink-0">
             <img
               src="/assets/nueva_era_logo.png"
               alt="Nueva Era"
               className="h-full w-auto object-contain"
             />
           </div>
-          <div>
+          <div className="hidden md:block">
             <p className="text-[10px] text-stone-400 uppercase tracking-widest">
               Live Stage Projection & Auditorium Display
             </p>
@@ -91,14 +91,14 @@ export default function LiveStageDisplay({ onNavigatePublic }) {
         </div>
 
         {/* Stage Selector & Live Clock */}
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-1.5 sm:gap-4 min-w-0 flex-1 sm:flex-initial justify-end">
           {/* Stage Dropdown */}
-          <div className="flex items-center gap-2 bg-white/5 border border-white/15 px-3 py-1.5 rounded-2xl backdrop-blur-md">
-            <Flame className="w-4 h-4 text-[#E6A916]" />
+          <div className="flex items-center gap-1.5 sm:gap-2 bg-white/5 border border-white/15 px-2.5 sm:px-3 py-1.5 rounded-2xl backdrop-blur-md min-w-0 max-w-[140px] sm:max-w-none">
+            <Flame className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#E6A916] shrink-0" />
             <select
               value={selectedStageId}
               onChange={(e) => setSelectedStageId(e.target.value)}
-              className="bg-transparent text-white font-bold text-xs focus:outline-none cursor-pointer"
+              className="bg-transparent text-white font-bold text-[11px] sm:text-xs focus:outline-none cursor-pointer truncate min-w-0 w-full"
             >
               {STAGES.map(s => (
                 <option key={s.id} value={s.id} className="bg-stone-900 text-white">
@@ -158,10 +158,10 @@ export default function LiveStageDisplay({ onNavigatePublic }) {
 
         {/* Big Spotlight Display Box */}
         {activeEntry ? (
-          <div className="w-full max-w-4xl p-8 sm:p-14 rounded-3xl bg-gradient-to-b from-white/10 via-white/5 to-transparent border border-white/20 backdrop-blur-xl shadow-2xl space-y-6 animate-scaleUp">
+          <div className="w-full max-w-4xl p-5 sm:p-14 rounded-3xl bg-gradient-to-b from-white/10 via-white/5 to-transparent border border-white/20 backdrop-blur-xl shadow-2xl space-y-4 sm:space-y-6 animate-scaleUp">
             {/* Status Pulse Banner */}
-            <div className="inline-flex items-center gap-2 px-5 py-1.5 rounded-full bg-gradient-to-r from-emerald-500/20 via-emerald-500/30 to-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-black text-xs sm:text-sm tracking-widest uppercase animate-pulse">
-              <Radio className="w-4 h-4 text-emerald-400" />
+            <div className="inline-flex items-center gap-2 px-3 sm:px-5 py-1.5 rounded-full bg-gradient-to-r from-emerald-500/20 via-emerald-500/30 to-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-black text-[10px] sm:text-sm tracking-widest uppercase animate-pulse">
+              <Radio className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" />
               <span>
                 {activeEntry.status === 'In Progress' ? 'NOW PERFORMING ON STAGE' :
                  activeEntry.status === 'Called' ? 'CALLED TO STAGE • ENTER NOW' :
@@ -170,20 +170,20 @@ export default function LiveStageDisplay({ onNavigatePublic }) {
             </div>
 
             {/* Giant Participant Code Typography */}
-            <div className="py-2">
-              <div className="font-mono font-black text-7xl sm:text-9xl tracking-widest text-transparent bg-clip-text bg-gradient-to-b from-[#FFF2B2] via-[#E6A916] to-[#b37e06] drop-shadow-[0_10px_25px_rgba(230,169,22,0.4)]">
+            <div className="py-1 sm:py-2">
+              <div className="font-mono font-black text-5xl sm:text-9xl tracking-widest text-transparent bg-clip-text bg-gradient-to-b from-[#FFF2B2] via-[#E6A916] to-[#b37e06] drop-shadow-[0_10px_25px_rgba(230,169,22,0.4)]">
                 {activeEntry.codeLetter}
               </div>
             </div>
 
             {/* Participant Name & Team Badge */}
-            <div className="space-y-3">
-              <h1 className="text-3xl sm:text-5xl font-serif font-black text-white tracking-wide">
+            <div className="space-y-2 sm:space-y-3">
+              <h1 className="text-2xl sm:text-5xl font-serif font-black text-white tracking-wide break-words">
                 {activeEntry.studentName}
               </h1>
 
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                <span className="px-4 py-1.5 rounded-2xl bg-[#A91F35] text-white font-bold text-sm tracking-wider uppercase shadow-md">
+              <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3">
+                <span className="px-3 sm:px-4 py-1.5 rounded-2xl bg-[#A91F35] text-white font-bold text-xs sm:text-sm tracking-wider uppercase shadow-md">
                   {activeEntry.teamName || 'Independent Participant'}
                 </span>
                 <span className="px-3 py-1.5 rounded-2xl bg-white/10 text-stone-300 font-mono text-xs">
@@ -194,12 +194,12 @@ export default function LiveStageDisplay({ onNavigatePublic }) {
           </div>
         ) : (
           /* Idle / Standby State */
-          <div className="w-full max-w-3xl p-12 rounded-3xl bg-white/5 border border-white/10 backdrop-blur-md space-y-4">
-            <Sparkles className="w-12 h-12 text-[#E6A916] mx-auto opacity-70 animate-bounce" />
-            <h2 className="text-3xl font-serif font-black text-white">
+          <div className="w-full max-w-3xl p-6 sm:p-12 rounded-3xl bg-white/5 border border-white/10 backdrop-blur-md space-y-3 sm:space-y-4">
+            <Sparkles className="w-10 h-10 sm:w-12 sm:h-12 text-[#E6A916] mx-auto opacity-70 animate-bounce" />
+            <h2 className="text-2xl sm:text-3xl font-serif font-black text-white">
               Stage Standby
             </h2>
-            <p className="text-sm text-stone-400 max-w-md mx-auto">
+            <p className="text-xs sm:text-sm text-stone-400 max-w-md mx-auto">
               Awaiting next participant call from the stage controller desk.
             </p>
             <div className="text-xs font-mono text-amber-300 pt-2">

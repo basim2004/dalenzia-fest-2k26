@@ -1289,7 +1289,7 @@ export default function StudentsModule({ activeSection }) {
             </div>
 
             {/* Candidate Key Metrics */}
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
               <div className="p-3.5 rounded-2xl bg-stone-50 border border-stone-200">
                 <span className="text-[10px] font-bold text-stone-600 uppercase">Assigned Team</span>
                 <div className="text-sm font-bold text-stone-900 mt-1 flex items-center gap-1.5">

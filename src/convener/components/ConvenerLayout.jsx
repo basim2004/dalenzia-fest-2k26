@@ -271,18 +271,19 @@ export default function ConvenerLayout({
       {/* ========================================================================= */}
       <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
         {/* Top Header Bar */}
-        <header className="bg-white border-b border-stone-200 sticky top-0 z-30 px-4 md:px-8 py-3.5 flex items-center justify-between shadow-xs">
+        <header className="bg-white border-b border-stone-200 sticky top-0 z-30 px-3 sm:px-4 md:px-8 py-2.5 sm:py-3.5 flex items-center justify-between gap-2 shadow-xs">
           {/* Mobile Menu Hamburger */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <button
               onClick={() => setIsMobileMenuOpen(true)}
-              className="lg:hidden p-2 rounded-xl text-stone-600 hover:bg-stone-100"
+              className="lg:hidden p-2 rounded-xl text-stone-600 hover:bg-stone-100 shrink-0"
+              aria-label="Open Navigation Menu"
             >
               <Menu className="w-5 h-5" />
             </button>
 
-            <div>
-              <h1 className="text-base sm:text-lg font-serif font-black text-[#1c1917] leading-tight">
+            <div className="min-w-0 flex-1">
+              <h1 className="text-sm sm:text-lg font-serif font-black text-[#1c1917] leading-tight truncate sm:whitespace-normal">
                 {activeModule === 'dashboard'
                   ? 'Convener Operational Command'
                   : activeModule === 'students'
@@ -309,14 +310,14 @@ export default function ConvenerLayout({
                   ? 'Convener Operational Reports'
                   : 'Operational Audit Trail'}
               </h1>
-              <p className="text-[11px] font-semibold text-stone-500">
+              <p className="text-[11px] font-semibold text-stone-500 hidden sm:block truncate">
                 DALENZIA FEST 2K26 – NUEVA ERA • Dalailussunna Dars, Ayiroor
               </p>
             </div>
           </div>
 
           {/* Right Profile & Notifications */}
-          <div className="flex items-center gap-3 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-4 shrink-0">
             {onViewPublicWebsite && (
               <button
                 onClick={onViewPublicWebsite}

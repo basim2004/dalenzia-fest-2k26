@@ -226,7 +226,7 @@ export default function TeamLeaderReports({ teamId }) {
                     <td className="py-2.5 px-3 font-mono font-bold text-[#A91F35]">{s.chestNo}</td>
                     <td className="py-2.5 px-3 font-bold text-stone-900">{s.name}</td>
                     <td className="py-2.5 px-3">{s.category || 'Junior'}</td>
-                    <td className="py-2.5 px-3 text-stone-600">{s.compCategory || 'Literary Arena'}</td>
+                    <td className="py-2.5 px-3 text-stone-600">{s.classCategory || s.category || 'General'}</td>
                   </tr>
                 ))}
               </tbody>

@@ -11,7 +11,15 @@
 
 export const OFFICIAL_STUDENT_CATEGORIES = ['Sub Junior', 'Junior', 'Senior'];
 export const OFFICIAL_ALL_CATEGORIES = ['Sub Junior', 'Junior', 'Senior', 'General'];
+export const OFFICIAL_CLASSIFICATIONS = ['Stage', 'Off Stage', 'General'];
 export const OFFICIAL_APPROVED_STATUSES = ['APPROVED', 'PUBLISHED', 'Approved', 'Published', 'Verified'];
+const DEPRECATED_ARENA_CATEGORIES = new Set([
+  'literary arena',
+  'islamic heritage',
+  'public speaking',
+  'visual arts',
+  'media & cultural'
+]);
 
 /**
  * Normalize legacy or hyphenated category names to official Charter 2K26 labels.
@@ -25,6 +33,9 @@ export function normalizeCategoryName(category, { migrateLegacy = false } = {}) 
   if (compact === 'senior') return 'Senior';
   if (compact === 'general' || compact === 'open' || compact === 'team') return 'General';
   if (compact === 'minor') return migrateLegacy ? 'Sub Junior' : 'Minor';
+  if (DEPRECATED_ARENA_CATEGORIES.has(raw.toLowerCase())) {
+    return migrateLegacy ? 'Senior' : raw;
+  }
   return raw || 'Sub Junior';
 }
 

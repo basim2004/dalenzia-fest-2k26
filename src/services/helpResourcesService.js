@@ -92,10 +92,14 @@ export async function submitPublicFeedback({ name, contact, category, message })
     });
     firestoreId = docRef.id;
   } catch (err) {
-    console.warn('Firestore feedback submit fallback:', err.message);
+    return {
+      success: false,
+      error: err?.message || 'Failed to submit feedback to Firebase Firestore.',
+      code: err?.code
+    };
   }
 
-  const finalId = firestoreId || `FB-${Date.now()}`;
+  const finalId = firestoreId;
   const localList = getLocalFeedback();
   localList.unshift({
     id: finalId,
@@ -146,7 +150,7 @@ export async function updateFeedbackStatus(id, newStatus) {
     const docRef = doc(db, FEEDBACK_COLLECTION, String(id));
     await updateDoc(docRef, { status: newStatus, updatedAt: serverTimestamp() });
   } catch (err) {
-    console.warn('Firestore feedback update fallback:', err.message);
+    return { success: false, error: err?.message || 'Failed to update feedback status in Firebase.', code: err?.code };
   }
 
   const localList = getLocalFeedback();
@@ -214,8 +218,11 @@ export async function uploadHelpResource({ file, title, description, category, a
     await uploadBytes(storageRef, file);
     downloadUrl = await getDownloadURL(storageRef);
   } catch (storageErr) {
-    console.warn('Firebase Storage upload notice (using blob/local URL fallback):', storageErr.message);
-    downloadUrl = URL.createObjectURL(file);
+    return {
+      success: false,
+      error: storageErr?.message || 'Firebase Storage upload failed. Verify storage rules and permissions.',
+      code: storageErr?.code
+    };
   }
 
   const resourceData = {
@@ -242,10 +249,14 @@ export async function uploadHelpResource({ file, title, description, category, a
     });
     firestoreId = docRef.id;
   } catch (err) {
-    console.warn('Firestore resource record fallback:', err.message);
+    return {
+      success: false,
+      error: err?.message || 'Failed to save resource metadata in Firebase Firestore.',
+      code: err?.code
+    };
   }
 
-  const finalId = firestoreId || `RES-${timestamp}`;
+  const finalId = firestoreId;
   const localList = getLocalResources();
   localList.unshift({
     id: finalId,
@@ -276,7 +287,11 @@ export async function replaceHelpResourceFile(resourceId, newFile) {
     await uploadBytes(storageRef, newFile);
     downloadUrl = await getDownloadURL(storageRef);
   } catch (storageErr) {
-    downloadUrl = URL.createObjectURL(newFile);
+    return {
+      success: false,
+      error: storageErr?.message || 'Failed to upload replacement file to Firebase Storage.',
+      code: storageErr?.code
+    };
   }
 
   const updates = {
@@ -295,7 +310,11 @@ export async function replaceHelpResourceFile(resourceId, newFile) {
       updatedAt: serverTimestamp()
     });
   } catch (err) {
-    console.warn('Firestore replace resource file fallback:', err.message);
+    return {
+      success: false,
+      error: err?.message || 'Failed to update resource metadata in Firebase Firestore.',
+      code: err?.code
+    };
   }
 
   const localList = getLocalResources();
@@ -324,7 +343,11 @@ export async function updateHelpResourceMetadata(resourceId, { title, descriptio
       updatedAt: serverTimestamp()
     });
   } catch (err) {
-    console.warn('Firestore update resource fallback:', err.message);
+    return {
+      success: false,
+      error: err?.message || 'Failed to update resource metadata in Firebase Firestore.',
+      code: err?.code
+    };
   }
 
   const localList = getLocalResources();
@@ -344,14 +367,18 @@ export async function deleteHelpResource(resourceId, storagePath) {
       await deleteObject(storageRef);
     }
   } catch (e) {
-    // Ignore storage delete errors if already missing
+    // Ignore storage object-not-found if already removed
   }
 
   try {
     const docRef = doc(db, RESOURCES_COLLECTION, String(resourceId));
     await deleteDoc(docRef);
   } catch (err) {
-    console.warn('Firestore delete resource fallback:', err.message);
+    return {
+      success: false,
+      error: err?.message || 'Failed to delete resource document from Firebase Firestore.',
+      code: err?.code
+    };
   }
 
   const localList = getLocalResources();

@@ -301,7 +301,7 @@ export default function ManualProgrammeAllocationWorkspace({
         </div>
 
         {/* Summary Strip */}
-        <div className="grid grid-cols-3 gap-3 pt-3 border-t border-stone-100 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 pt-3 border-t border-stone-100 text-xs">
           <div className="p-3 rounded-2xl bg-[#F7F3E9]/70 border border-stone-200">
             <div className="text-[10px] font-bold uppercase text-stone-500">Student Master List</div>
             <div className="text-base font-black text-stone-900 mt-0.5">{visibleStudents.length} Students</div>

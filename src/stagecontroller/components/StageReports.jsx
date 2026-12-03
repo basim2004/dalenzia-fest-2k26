@@ -380,7 +380,7 @@ export default function StageReports({ stageId, stageInfo }) {
         )}
 
         {/* Footer Signature Box for Printing */}
-        <div className="pt-8 border-t border-stone-200 grid grid-cols-3 gap-6 text-center text-xs text-stone-500 print:mt-12">
+        <div className="pt-8 border-t border-stone-200 grid grid-cols-1 sm:grid-cols-3 print:grid-cols-3 gap-4 sm:gap-6 text-center text-xs text-stone-500 print:mt-12">
           <div>
             <div className="h-10 border-b border-stone-300 mb-1"></div>
             <span>Stage Controller Signature</span>

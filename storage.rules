@@ -1,0 +1,99 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function staffDocExists() {
+      return isAuthenticated() && firestore.exists(/databases/(default)/documents/staff_roles/$(request.auth.uid));
+    }
+
+    function staffDoc() {
+      return firestore.get(/databases/(default)/documents/staff_roles/$(request.auth.uid)).data;
+    }
+
+    function callerRole() {
+      return isAuthenticated() && ('role' in request.auth.token) && request.auth.token.role is string
+        ? request.auth.token.role
+        : (staffDocExists() ? staffDoc().get('role', '') : '');
+    }
+
+    function callerStudentId() {
+      return isAuthenticated() && ('studentId' in request.auth.token) && request.auth.token.studentId is string
+        ? request.auth.token.studentId
+        : (staffDocExists() ? staffDoc().get('studentId', '') : '');
+    }
+
+    function isMainAdmin() {
+      return isAuthenticated() && callerRole() in ['admin', 'main_admin', 'super_admin', 'developer'];
+    }
+
+    function isConvener() {
+      return isMainAdmin() || (isAuthenticated() && callerRole() == 'convener');
+    }
+
+    function isStudentSelf(studentId) {
+      return isAuthenticated() && callerRole() == 'student' && studentId is string && studentId != '' && callerStudentId() == studentId;
+    }
+
+    function isVolunteerWithPermission(perm) {
+      return isAuthenticated() && callerRole() == 'volunteer' && (
+        (('permissions' in request.auth.token) && request.auth.token.permissions is list && perm in request.auth.token.permissions) ||
+        (
+          staffDocExists() &&
+          ('permissions' in staffDoc()) &&
+          staffDoc().permissions is list &&
+          perm in staffDoc().permissions
+        )
+      );
+    }
+
+    function under25MB() {
+      return request.resource == null || request.resource.size < 25 * 1024 * 1024;
+    }
+
+    // Official Help Guides / User Manuals (read public, upload strictly Admin/Convener)
+    match /resources/{allPaths=**} {
+      allow read: if true;
+      allow write: if isConvener() && under25MB();
+    }
+
+    // Official Festival Logos, Gallery Media & Public Result Posters
+    match /gallery/{allPaths=**} {
+      allow read: if true;
+      allow write: if isConvener() && under25MB();
+    }
+
+    match /posters/{allPaths=**} {
+      allow read: if true;
+      allow write: if isConvener() && under25MB();
+    }
+
+    match /public_assets/{allPaths=**} {
+      allow read: if true;
+      allow write: if isConvener() && under25MB();
+    }
+
+    // Private Student Assets & Digital ID Cards (NEVER publicly readable)
+    match /students/{studentId}/{allPaths=**} {
+      allow read: if isConvener() || isStudentSelf(studentId);
+      allow write: if isConvener() && under25MB();
+    }
+
+    // Private Registration Tickets & Official PDF Reports
+    match /registrations/{allPaths=**} {
+      allow read, write: if (isConvener() || isVolunteerWithPermission('registration_desk')) && under25MB();
+    }
+
+    match /reports/{allPaths=**} {
+      allow read, write: if isConvener() && under25MB();
+    }
+
+    // Default deny everything else
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

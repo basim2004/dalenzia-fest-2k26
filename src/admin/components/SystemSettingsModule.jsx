@@ -53,14 +53,14 @@ export default function SystemSettingsModule() {
 
     const handleTestConnection = async () => {
         setConnectionStatus('checking');
-        setStatusMessage('Pinging Firebase Firestore (dalenzia-fest-2k26)...');
+        setStatusMessage(`Pinging Firebase Firestore (${firebaseConfig.projectId})...`);
         const res = await testFirebaseConnection();
         if (res.success) {
             setConnectionStatus('connected');
-            setStatusMessage('Connected successfully to Firebase Cloud Firestore!');
+            setStatusMessage(`Connected successfully to Firebase Cloud Firestore (${firebaseConfig.projectId})!`);
         } else {
             setConnectionStatus('error');
-            setStatusMessage(`Notice: ${res.message} (Will continue with local-first persistent storage).`);
+            setStatusMessage(`Firebase error: ${res.message}`);
         }
     };
 
@@ -231,7 +231,7 @@ export default function SystemSettingsModule() {
                                     <span>Sync Local Festival Data to Cloud Firestore</span>
                                 </h4>
                                 <p className="text-[11px] text-amber-800 mt-0.5">
-                                    Pushes 83 charter programmes, student directories, and registration tickets to the Firebase database.
+                                    Synchronizes {stats.programmes || 77} charter programmes, {stats.students || 46} student records, team scorecards, and registration tickets to Firebase Firestore.
                                 </p>
                             </div>
 
