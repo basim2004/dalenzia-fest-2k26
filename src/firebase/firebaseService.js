@@ -222,7 +222,11 @@ export async function syncStudentToFirebase(student) {
     if (!db || !student || !student.id) {
       return { success: false, error: "Missing student ID or Firebase database instance." };
     }
-    const docRef = doc(db, COLLECTIONS.STUDENTS, String(student.id));
+    if (student.name !== undefined && String(student.name).trim() === "") {
+      return { success: false, error: "Student name cannot be empty." };
+    }
+    const permanentId = String(student.id).trim();
+    const docRef = doc(db, COLLECTIONS.STUDENTS, permanentId);
     const {
       password: _pw,
       initialPassword: _ipw,
@@ -232,9 +236,10 @@ export async function syncStudentToFirebase(student) {
     } = student;
     await setDoc(docRef, {
       ...cleanStudent,
+      id: permanentId,
       updatedAt: serverTimestamp()
     }, { merge: true });
-    return { success: true, id: student.id };
+    return { success: true, id: permanentId };
   } catch (err) {
     console.warn("Failed to sync student to Firebase:", err);
     return { success: false, error: err.message, code: err.code };

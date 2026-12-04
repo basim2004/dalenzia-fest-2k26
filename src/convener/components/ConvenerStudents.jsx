@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   UserCheck,
@@ -54,6 +54,7 @@ export default function ConvenerStudents({ convenerSession = null }) {
     status: 'Active'
   });
   const [formError, setFormError] = useState('');
+  const [isSavingStudent, setIsSavingStudent] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
 
   const showToast = (msg) => {
@@ -65,6 +66,14 @@ export default function ConvenerStudents({ convenerSession = null }) {
     setStudents([...festivalStore.getStudents()]);
     setTeams([...festivalStore.getTeams()]);
   };
+
+  useEffect(() => {
+    festivalStore.refreshStudentsFromFirebase().catch(() => {});
+    const unsub = festivalStore.subscribe(() => {
+      reloadData();
+    });
+    return () => unsub();
+  }, []);
 
   // Filtered students
   const filteredStudents = useMemo(() => {
@@ -83,6 +92,8 @@ export default function ConvenerStudents({ convenerSession = null }) {
   }, [students, searchQuery, selectedTeam, selectedCategory]);
 
   const openAddModal = () => {
+    setIsEditModalOpen(false);
+    setSelectedStudent(null);
     setFormData({
       name: '',
       chestNo: '',
@@ -100,6 +111,7 @@ export default function ConvenerStudents({ convenerSession = null }) {
   };
 
   const openEditModal = (student) => {
+    setIsAddModalOpen(false);
     setSelectedStudent(student);
     setFormData({
       name: student.name,
@@ -118,12 +130,17 @@ export default function ConvenerStudents({ convenerSession = null }) {
   };
 
   const handleNameChange = (val) => {
-    const autoEmail = festivalStore.generateStudentEmail(val);
-    setFormData(prev => ({
-      ...prev,
-      name: val,
-      email: (!prev.email || prev.email.endsWith('@dalanzia.org')) ? autoEmail : prev.email
-    }));
+    setFormData(prev => {
+      if (!isAddModalOpen) {
+        return { ...prev, name: val };
+      }
+      const autoEmail = festivalStore.generateStudentEmail(val);
+      return {
+        ...prev,
+        name: val,
+        email: (!prev.email || prev.email.endsWith('@dalanzia.org')) ? autoEmail : prev.email
+      };
+    });
   };
 
   const handleOpenPhoneModal = (student) => {
@@ -150,29 +167,51 @@ export default function ConvenerStudents({ convenerSession = null }) {
 
   const handleAddSubmit = async (e) => {
     e.preventDefault();
+    if (isSavingStudent) return;
     setFormError('');
+    const trimmedName = (formData.name || '').trim();
+    if (!trimmedName) {
+      setFormError('Student Full Name is required.');
+      return;
+    }
+    setIsSavingStudent(true);
     try {
       const actor = convenerSession || { role: 'CONVENER', name: 'Festival Convener' };
-      const res = await festivalStore.addStudent(formData, actor);
+      const res = await festivalStore.addStudent({ ...formData, name: trimmedName }, actor);
       reloadData();
       setIsAddModalOpen(false);
-      showToast(`Saved to Firebase: Student ${res.student?.name || formData.name} added to registry!`);
+      showToast(`Saved to Firebase: Student ${res.student?.name || trimmedName} added to registry!`);
     } catch (err) {
       setFormError(err.message || 'Failed to save student to Firebase.');
+    } finally {
+      setIsSavingStudent(false);
     }
   };
 
   const handleEditSubmit = async (e) => {
     e.preventDefault();
+    if (isSavingStudent) return;
     setFormError('');
+    if (!selectedStudent?.id) {
+      setFormError('Missing permanent student ID. Please reopen Edit.');
+      return;
+    }
+    const trimmedName = (formData.name || '').trim();
+    if (!trimmedName) {
+      setFormError('Student Full Name cannot be empty.');
+      return;
+    }
+    setIsSavingStudent(true);
     try {
       const actor = convenerSession || { role: 'CONVENER', name: 'Festival Convener' };
-      await festivalStore.updateStudent(selectedStudent.id, formData, actor);
+      const res = await festivalStore.updateStudent(selectedStudent.id, { ...formData, name: trimmedName }, actor);
       reloadData();
       setIsEditModalOpen(false);
-      showToast(`Saved to Firebase: Student ${formData.name} updated!`);
+      showToast(`Saved to Firebase: Student ${res.student?.name || trimmedName} updated!`);
     } catch (err) {
       setFormError(err.message || 'Failed to update student in Firebase.');
+    } finally {
+      setIsSavingStudent(false);
     }
   };
 
@@ -486,9 +525,10 @@ export default function ConvenerStudents({ convenerSession = null }) {
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2 rounded-xl bg-[#A91F35] text-white text-xs font-bold hover:bg-[#8B1A2C] transition-all"
+                    disabled={isSavingStudent}
+                    className="px-5 py-2 rounded-xl bg-[#A91F35] text-white text-xs font-bold hover:bg-[#8B1A2C] disabled:opacity-50 transition-all"
                   >
-                    {isAddModalOpen ? 'Save to Registry' : 'Update Candidate'}
+                    {isSavingStudent ? 'Saving...' : isAddModalOpen ? 'Save to Registry' : 'Update Candidate'}
                   </button>
                 </div>
               </form>

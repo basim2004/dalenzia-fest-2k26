@@ -78,6 +78,7 @@ export default function StudentsModule({ activeSection }) {
   });
 
   const [formError, setFormError] = useState('');
+  const [isSavingStudent, setIsSavingStudent] = useState(false);
   const [successToast, setSuccessToast] = useState('');
   const [forceDelete, setForceDelete] = useState(false);
   const [bulkTargetTeamId, setBulkTargetTeamId] = useState('');
@@ -96,6 +97,14 @@ export default function StudentsModule({ activeSection }) {
     }));
     setAuditLogs(festivalStore.getAuditLogs());
   };
+
+  useEffect(() => {
+    festivalStore.refreshStudentsFromFirebase().catch(() => {});
+    const unsub = festivalStore.subscribe(() => {
+      refreshData();
+    });
+    return () => unsub();
+  }, []);
 
   useEffect(() => {
     refreshData();
@@ -152,12 +161,17 @@ export default function StudentsModule({ activeSection }) {
   };
 
   const handleNameChange = (val) => {
-    const autoEmail = festivalStore.generateStudentEmail(val);
-    setFormData(prev => ({
-      ...prev,
-      name: val,
-      email: (!prev.email || prev.email.endsWith('@dalanzia.org')) ? autoEmail : prev.email
-    }));
+    setFormData(prev => {
+      if (!isAddModalOpen) {
+        return { ...prev, name: val };
+      }
+      const autoEmail = festivalStore.generateStudentEmail(val);
+      return {
+        ...prev,
+        name: val,
+        email: (!prev.email || prev.email.endsWith('@dalanzia.org')) ? autoEmail : prev.email
+      };
+    });
   };
 
   // Open Add Student Modal
@@ -181,9 +195,16 @@ export default function StudentsModule({ activeSection }) {
   // Submit Add Student
   const handleAddSubmit = async (e) => {
     e.preventDefault();
+    if (isSavingStudent) return;
     setFormError('');
+    const trimmedName = (formData.name || '').trim();
+    if (!trimmedName) {
+      setFormError('Student Full Name cannot be empty.');
+      return;
+    }
+    setIsSavingStudent(true);
     try {
-      const res = await festivalStore.addStudent(formData, { role: 'MAIN_ADMIN', name: 'Main Admin' });
+      const res = await festivalStore.addStudent({ ...formData, name: trimmedName }, { role: 'MAIN_ADMIN', name: 'Main Admin' });
       if (res.success) {
         showToast(`Saved to Firebase: Student ${res.student.name} (${res.student.chestNo}) enrolled!`);
         setIsAddModalOpen(false);
@@ -191,16 +212,19 @@ export default function StudentsModule({ activeSection }) {
       }
     } catch (err) {
       setFormError(err.message || 'Failed to save student to Firebase.');
+    } finally {
+      setIsSavingStudent(false);
     }
   };
 
   // Open Edit Modal
   const handleOpenEditModal = (student) => {
+    setIsAddModalOpen(false);
     setActiveStudent(student);
     setFormData({
       name: student.name,
       chestNo: student.chestNo,
-      classCategory: student.classCategory,
+      classCategory: student.classCategory || 'Senior',
       teamId: student.teamId || '',
       dob: student.dob || '2008-05-15',
       institution: student.institution || 'Dalailussunna Dars, Ayiroor',
@@ -213,12 +237,27 @@ export default function StudentsModule({ activeSection }) {
     setIsEditModalOpen(true);
   };
 
-  // Submit Edit Student
+  // Submit Edit Student (strict non-destructive UPDATE on permanent student ID)
   const handleEditSubmit = async (e) => {
     e.preventDefault();
+    if (isSavingStudent) return;
     setFormError('');
+    if (!activeStudent?.id) {
+      setFormError('Missing permanent student ID. Please close and reopen Edit.');
+      return;
+    }
+    const trimmedName = (formData.name || '').trim();
+    if (!trimmedName) {
+      setFormError('Student Full Name cannot be empty.');
+      return;
+    }
+    setIsSavingStudent(true);
     try {
-      const res = await festivalStore.updateStudent(activeStudent.id, formData, { role: 'MAIN_ADMIN', name: 'Main Admin' });
+      const res = await festivalStore.updateStudent(
+        activeStudent.id,
+        { ...formData, name: trimmedName },
+        { role: 'MAIN_ADMIN', name: 'Main Admin' }
+      );
       if (res.success) {
         showToast(`Saved to Firebase: Student record for ${res.student.name} updated!`);
         setIsEditModalOpen(false);
@@ -226,6 +265,8 @@ export default function StudentsModule({ activeSection }) {
       }
     } catch (err) {
       setFormError(err.message || 'Failed to save student update to Firebase.');
+    } finally {
+      setIsSavingStudent(false);
     }
   };
 
@@ -1172,9 +1213,9 @@ export default function StudentsModule({ activeSection }) {
                     onChange={(e) => setFormData({ ...formData, classCategory: e.target.value })}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs font-bold focus:ring-2 focus:ring-[#A91F35]/20 focus:border-[#A91F35]"
                   >
-                    <option value="Junior">Junior</option>
                     <option value="Senior">Senior</option>
-                    <option value="General">General</option>
+                    <option value="Junior">Junior</option>
+                    <option value="Sub Junior">Sub Junior</option>
                   </select>
                 </div>
               </div>
@@ -1247,9 +1288,10 @@ export default function StudentsModule({ activeSection }) {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-[#A91F35] text-white text-xs font-bold hover:bg-[#851627] transition-all shadow-md"
+                  disabled={isSavingStudent}
+                  className="px-5 py-2.5 rounded-xl bg-[#A91F35] text-white text-xs font-bold hover:bg-[#851627] disabled:opacity-50 transition-all shadow-md"
                 >
-                  Save Changes
+                  {isSavingStudent ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>

@@ -180,7 +180,7 @@ export const INITIAL_REGISTERED_STUDENTS = [
   {"id":"STU-1004","chestNo":"C-104","name":"Hafiz Sinan","classCategory":"Senior","teamId":"team-1","teamName":"Dazzlers","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"hafiz.sinan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
   {"id":"STU-1005","chestNo":"C-105","name":"Hashim","classCategory":"Senior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"+91 98471 20002","email":"hashim@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10","isLeader":true,"role":"Leader"},
   {"id":"STU-1006","chestNo":"C-106","name":"Aslam Sha","classCategory":"Senior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"aslam.sha@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1007","chestNo":"C-107","name":"Hafiz Hussan","classCategory":"Senior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"hafiz.hussan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1007","chestNo":"C-107","name":"Hafiz Hussain","classCategory":"Senior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"hafiz.hussan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
   {"id":"STU-1008","chestNo":"C-108","name":"Irfan Edayyur","classCategory":"Senior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"irfan.edayur@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10","isAsstLeader":true,"role":"Asst Leader"},
   {"id":"STU-1009","chestNo":"C-109","name":"Midlaj P (Midlaj Kadampuzha)","classCategory":"Junior","teamId":"team-1","teamName":"Dazzlers","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"midlaj.p@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
   {"id":"STU-1010","chestNo":"C-110","name":"Sahal (Sahl)","classCategory":"Junior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"sahal@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
@@ -669,13 +669,10 @@ class FestivalStore {
       });
       const unsubStudents = subscribeToStudents((cloudStudents) => {
         if (!Array.isArray(cloudStudents) || cloudStudents.length === 0) return;
-        const deletedSet = new Set(this.data.deletedStudentIds || []);
-        const validCloud = cloudStudents.filter(cs => cs && cs.id && !deletedSet.has(cs.id));
-        if (validCloud.length === 0) return;
-        this.data.registeredStudents = validCloud;
-        this.data._studentsSyncedFromFirebase = true;
-        this._syncTeamsRosterFromStudents(this.data);
-        this.saveData();
+        const merged = this._mergeCloudStudentsIntoData(this.data, cloudStudents);
+        if (merged) {
+          this.saveData();
+        }
       });
       this._cloudUnsubs.push(unsubEvals, unsubComps, unsubCfg, unsubStudentAllocs, unsubStudents);
     } catch (e) {
@@ -1416,34 +1413,8 @@ class FestivalStore {
 
   mergeStudentsFromCloud(cloudStudents) {
     if (!Array.isArray(cloudStudents) || cloudStudents.length === 0) return;
-    const existingMap = new Map();
-    (this.data.registeredStudents || []).forEach(s => {
-      if (s && s.id) existingMap.set(s.id, s);
-    });
-
-    let hasChanges = false;
-    cloudStudents.forEach(cs => {
-      if (cs && cs.id) {
-        if (!existingMap.has(cs.id)) {
-          existingMap.set(cs.id, cs);
-          hasChanges = true;
-        } else {
-          const current = existingMap.get(cs.id);
-          if (cs.teamId !== undefined && cs.teamId !== current.teamId) {
-            current.teamId = cs.teamId;
-            current.teamName = cs.teamName;
-            hasChanges = true;
-          }
-          if (cs.status !== undefined && cs.status !== current.status) {
-            current.status = cs.status;
-            hasChanges = true;
-          }
-        }
-      }
-    });
-
+    const hasChanges = this._mergeCloudStudentsIntoData(this.data, cloudStudents);
     if (hasChanges) {
-      this.data.registeredStudents = Array.from(existingMap.values());
       this.saveData();
       this._notify();
     }
@@ -4752,17 +4723,92 @@ class FestivalStore {
     });
   }
 
+  _mergeCloudStudentsIntoData(targetData = this.data, cloudStudents = []) {
+    if (!targetData || !Array.isArray(cloudStudents) || cloudStudents.length === 0) return false;
+    // Any active student document returned by Firestore overrides stale local deletedStudentIds caches
+    const cloudIdsSet = new Set(cloudStudents.map(cs => cs?.id).filter(Boolean));
+    if (Array.isArray(targetData.deletedStudentIds) && targetData.deletedStudentIds.length > 0) {
+      targetData.deletedStudentIds = targetData.deletedStudentIds.filter(id => !cloudIdsSet.has(id));
+    }
+    const deletedSet = new Set(targetData.deletedStudentIds || []);
+    const mergedMap = new Map();
+
+    // Seed baseline + existing local students first so partial cloud snapshots never erase unseeded records
+    INITIAL_REGISTERED_STUDENTS.forEach(initS => {
+      if (initS && initS.id && !deletedSet.has(initS.id)) {
+        mergedMap.set(initS.id, { ...initS });
+      }
+    });
+    (targetData.registeredStudents || []).forEach(localS => {
+      if (localS && localS.id && !deletedSet.has(localS.id)) {
+        mergedMap.set(localS.id, { ...(mergedMap.get(localS.id) || {}), ...localS });
+      }
+    });
+
+    let changed = false;
+    cloudStudents.forEach(cs => {
+      if (!cs || !cs.id || deletedSet.has(cs.id)) return;
+      const prev = mergedMap.get(cs.id);
+      if (!prev) {
+        mergedMap.set(cs.id, { ...cs });
+        changed = true;
+      } else {
+        const next = {
+          ...prev,
+          ...cs,
+          id: prev.id,
+          classCategory: normalizeCategoryName(cs.classCategory || prev.classCategory, { migrateLegacy: true })
+        };
+        if (
+          prev.name !== next.name ||
+          prev.chestNo !== next.chestNo ||
+          prev.teamId !== next.teamId ||
+          prev.teamName !== next.teamName ||
+          prev.classCategory !== next.classCategory ||
+          prev.status !== next.status ||
+          prev.phone !== next.phone ||
+          prev.email !== next.email
+        ) {
+          changed = true;
+        }
+        mergedMap.set(cs.id, next);
+      }
+    });
+
+    const nextList = Array.from(mergedMap.values());
+    if (changed || nextList.length !== (targetData.registeredStudents || []).length) {
+      targetData.registeredStudents = nextList;
+      targetData._studentsSyncedFromFirebase = true;
+      this._syncTeamsRosterFromStudents(targetData);
+      // Propagate any cloud-synced student metadata changes to in-memory allocations & rosters
+      const byId = new Map(nextList.map(s => [s.id, s]));
+      let allocChanged = false;
+      (targetData.studentProgrammeAllocations || []).forEach(a => {
+        const stu = byId.get(a.studentId);
+        if (stu && (a.studentName !== stu.name || a.chestNo !== stu.chestNo || a.teamId !== stu.teamId || a.teamName !== stu.teamName || a.category !== stu.classCategory)) {
+          a.studentName = stu.name;
+          a.chestNo = stu.chestNo;
+          a.teamId = stu.teamId;
+          a.teamName = stu.teamName;
+          a.category = stu.classCategory;
+          allocChanged = true;
+        }
+      });
+      if (allocChanged) {
+        this._rebuildProgrammeParticipantsFromAllocations(targetData);
+      }
+      return true;
+    }
+    return false;
+  }
+
   async refreshStudentsFromFirebase() {
     const res = await fetchStudentsFromFirebase();
     if (!res.success) {
       throw new Error(res.error || 'Failed to load students from Firebase.');
     }
     if (Array.isArray(res.students) && res.students.length > 0) {
-      const deletedSet = new Set(this.data.deletedStudentIds || []);
-      const filtered = res.students.filter(s => s && s.id && !deletedSet.has(s.id));
-      this.data.registeredStudents = filtered;
-      this.data._studentsSyncedFromFirebase = true;
-      this._syncTeamsRosterFromStudents(this.data);
+      this._mergeCloudStudentsIntoData(this.data, res.students);
       this.saveData();
     }
     return { success: true, count: (this.data.registeredStudents || []).length, students: this.data.registeredStudents };
@@ -4846,22 +4892,44 @@ class FestivalStore {
 
   async updateStudent(studentId, updateFields, actorInfo = { role: 'MAIN_ADMIN', name: 'Main Admin' }) {
     const actorName = this._assertStudentWriteAuthority(actorInfo);
-    const idx = (this.data.registeredStudents || []).findIndex(s => s.id === studentId || s.chestNo === studentId);
+    if (!studentId || !String(studentId).trim()) {
+      throw new Error('Missing permanent student ID.');
+    }
+    const list = Array.isArray(this.data.registeredStudents) ? this.data.registeredStudents : [];
+    let idx = list.findIndex(s => s.id === studentId);
+    if (idx === -1) {
+      idx = list.findIndex(s => s.chestNo === studentId);
+    }
     if (idx === -1) throw new Error('Student record not found.');
 
-    const candidate = JSON.parse(JSON.stringify(this.data.registeredStudents[idx]));
+    const original = list[idx];
+    const candidate = JSON.parse(JSON.stringify(original));
+    const { id: _immutableId, uid: _immutableUid, staffUid: _immutableStaffUid, ...safeFields } = updateFields || {};
 
-    if (updateFields.chestNo && updateFields.chestNo.toUpperCase() !== (candidate.chestNo || '').toUpperCase()) {
-      const newChest = updateFields.chestNo.trim().toUpperCase();
-      if (this.data.registeredStudents.some(s => s.id !== candidate.id && (s.chestNo || '').toUpperCase() === newChest)) {
-        throw new Error(`Chest Number ${newChest} is already assigned to another student.`);
+    if (safeFields.name !== undefined) {
+      const trimmedName = String(safeFields.name || '').trim();
+      if (!trimmedName) {
+        throw new Error('Student Full Name cannot be empty.');
       }
-      candidate.chestNo = newChest;
+      candidate.name = trimmedName;
     }
 
-    if (updateFields.teamId !== undefined && updateFields.teamId !== candidate.teamId) {
-      if (updateFields.teamId && updateFields.teamId !== 'Unassigned') {
-        const newTeam = this.data.teams.find(t => t.id === updateFields.teamId);
+    if (safeFields.chestNo !== undefined) {
+      const newChest = String(safeFields.chestNo || '').trim().toUpperCase();
+      if (!newChest) {
+        throw new Error('Chest Number cannot be empty.');
+      }
+      if (newChest !== (candidate.chestNo || '').toUpperCase()) {
+        if (list.some(s => s.id !== candidate.id && (s.chestNo || '').toUpperCase() === newChest)) {
+          throw new Error(`Chest Number ${newChest} is already assigned to another student.`);
+        }
+        candidate.chestNo = newChest;
+      }
+    }
+
+    if (safeFields.teamId !== undefined && safeFields.teamId !== candidate.teamId) {
+      if (safeFields.teamId && safeFields.teamId !== 'Unassigned') {
+        const newTeam = this.data.teams.find(t => t.id === safeFields.teamId);
         candidate.teamId = newTeam ? newTeam.id : null;
         candidate.teamName = newTeam ? newTeam.name : 'Unassigned';
       } else {
@@ -4870,39 +4938,81 @@ class FestivalStore {
       }
     }
 
-    if (updateFields.name) candidate.name = updateFields.name.trim();
-    if (updateFields.classCategory) candidate.classCategory = this.normalizeClassCategory(updateFields.classCategory);
-    if (updateFields.dob) candidate.dob = updateFields.dob;
-    if (updateFields.institution) candidate.institution = updateFields.institution;
-    if (updateFields.phone !== undefined) candidate.phone = String(updateFields.phone || '').trim();
-    if (updateFields.email !== undefined) candidate.email = String(updateFields.email || '').trim();
-    if (updateFields.status) candidate.status = updateFields.status;
-    if (updateFields.gender) candidate.gender = updateFields.gender;
+    if (safeFields.classCategory !== undefined && String(safeFields.classCategory).trim() !== '') {
+      candidate.classCategory = this.normalizeClassCategory(safeFields.classCategory);
+    }
+    if (safeFields.dob) candidate.dob = safeFields.dob;
+    if (safeFields.institution !== undefined && String(safeFields.institution).trim() !== '') {
+      candidate.institution = String(safeFields.institution).trim();
+    }
+    if (safeFields.phone !== undefined) candidate.phone = String(safeFields.phone || '').trim();
+    if (safeFields.email !== undefined) candidate.email = String(safeFields.email || '').trim();
+    if (safeFields.status) candidate.status = safeFields.status;
+    if (safeFields.gender) candidate.gender = safeFields.gender;
+
+    // Strictly lock permanent identifiers so edits can never delete/recreate/duplicate a student
+    candidate.id = original.id;
+    if (original.uid) candidate.uid = original.uid;
+    if (original.staffUid) candidate.staffUid = original.staffUid;
+    candidate.registeredAt = original.registeredAt;
     candidate.studentManuallyEdited = true;
     candidate.updatedBy = actorName;
 
-    // Wait for confirmed Firebase save BEFORE mutating local state
+    // Non-destructive update against existing permanent Firestore document ID
     const fbRes = await syncStudentToFirebase(candidate);
     if (!fbRes || !fbRes.success) {
       throw new Error(fbRes?.error || 'Failed to save student update to Firebase. Please check network/permissions.');
     }
 
     this.data.registeredStudents[idx] = candidate;
+    if (Array.isArray(this.data.deletedStudentIds)) {
+      this.data.deletedStudentIds = this.data.deletedStudentIds.filter(id => id !== candidate.id);
+    }
     this._syncTeamsRosterFromStudents(this.data);
 
-    // Sync updated student metadata inside active allocations & participant rosters
+    // Sync updated student metadata inside active allocations & Firebase allocation docs
+    const updatedAllocsToSync = [];
     (this.data.studentProgrammeAllocations || []).forEach(a => {
       if (a.studentId === candidate.id) {
+        const allocMetaChanged =
+          a.studentName !== candidate.name ||
+          a.chestNo !== candidate.chestNo ||
+          a.teamId !== candidate.teamId ||
+          a.teamName !== candidate.teamName ||
+          a.category !== candidate.classCategory;
         a.studentName = candidate.name;
         a.chestNo = candidate.chestNo;
         a.teamId = candidate.teamId;
         a.teamName = candidate.teamName;
         a.category = candidate.classCategory;
+        if (allocMetaChanged) {
+          a.updatedBy = actorName;
+          a.updatedAt = new Date().toISOString();
+          updatedAllocsToSync.push(a);
+        }
       }
     });
     this._rebuildProgrammeParticipantsFromAllocations(this.data);
 
-    this.addAuditLog('STUDENT_UPDATED', `Updated student profile for ${candidate.name} (${candidate.chestNo})`, actorName);
+    if (updatedAllocsToSync.length > 0) {
+      await Promise.allSettled(updatedAllocsToSync.map(a => syncStudentProgrammeAllocationToFirebase(a)));
+    }
+
+    const logDetails = original.name !== candidate.name
+      ? `Updated student spelling/profile for ${original.name} -> ${candidate.name} (${candidate.id}, ${candidate.chestNo})`
+      : `Updated student profile for ${candidate.name} (${candidate.id}, ${candidate.chestNo})`;
+    this.addAuditLog('STUDENT_UPDATED', logDetails, actorName);
+    syncTeamAuditLogToFirebase({
+      id: `LOG-STU-UPD-${candidate.id}-${Date.now()}`,
+      action: 'STUDENT_UPDATED',
+      studentId: candidate.id,
+      previousName: original.name,
+      newName: candidate.name,
+      performedBy: actorName,
+      details: logDetails,
+      timestamp: new Date().toISOString()
+    }).catch(() => {});
+
     this.saveData();
     return { success: true, student: candidate };
   }
