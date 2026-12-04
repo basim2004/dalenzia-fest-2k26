@@ -595,13 +595,24 @@ export function subscribeToCompetitions(onUpdate, onError) {
  */
 export async function syncEvaluationToFirebase(evaluationData) {
   try {
-    if (isIsolatedTestEnv() || !db || !evaluationData?.id) return { success: false, error: "Invalid evaluation data" };
-    const evalRef = doc(db, COLLECTIONS.EVALUATIONS, String(evaluationData.id));
+    if (!evaluationData?.id) return { success: false, error: "Invalid evaluation data" };
+    const docId = String(evaluationData.id);
+    if (isIsolatedTestEnv()) {
+      const adapter = getMockFirestoreAdapter();
+      if (adapter?.syncEvaluation) {
+        const res = await adapter.syncEvaluation(docId, evaluationData);
+        return (res && typeof res === 'object') ? { success: res.success !== false, id: docId, ...res } : { success: true, id: docId };
+      }
+      return { success: false, error: "Mock Firestore adapter unavailable" };
+    }
+    if (!db) return { success: false, error: "Firebase Firestore is not initialized" };
+
+    const evalRef = doc(db, COLLECTIONS.EVALUATIONS, docId);
     await setDoc(evalRef, {
       ...evaluationData,
       updatedAt: serverTimestamp()
     }, { merge: true });
-    return { success: true };
+    return { success: true, id: docId };
   } catch (error) {
     console.error("Error syncing evaluation to Firebase:", error);
     return { success: false, error: error.message };
@@ -609,13 +620,43 @@ export async function syncEvaluationToFirebase(evaluationData) {
 }
 
 /**
- * Real-time listener for judge evaluations & approvals
+ * Fetch evaluations directly from Firestore ('evaluations') with optional judge/team scope
  */
-export function subscribeToEvaluations(onUpdate, onError) {
+export async function fetchEvaluationsFromFirebase(scope = {}) {
+  try {
+    if (isIsolatedTestEnv()) {
+      const adapter = getMockFirestoreAdapter();
+      if (adapter?.fetchEvaluations) {
+        return await adapter.fetchEvaluations(scope);
+      }
+      return { success: true, evaluations: [] };
+    }
+    if (!db) return { success: false, evaluations: [] };
+    const colRef = collection(db, COLLECTIONS.EVALUATIONS);
+    const q = (scope?.role === 'JUDGE' && scope?.judgeId)
+      ? query(colRef, where("judgeId", "==", String(scope.judgeId)))
+      : colRef;
+    const snap = await getDocs(q);
+    const evaluations = [];
+    snap.forEach(d => evaluations.push({ id: d.id, ...d.data() }));
+    return { success: true, evaluations };
+  } catch (error) {
+    console.error("Error fetching evaluations from Firebase:", error);
+    return { success: false, error: error.message, evaluations: [] };
+  }
+}
+
+/**
+ * Real-time listener for judge evaluations & approvals (strictly scoped for Judge role)
+ */
+export function subscribeToEvaluations(onUpdate, onError, scope = {}) {
   if (isIsolatedTestEnv() || !db) return () => {};
   try {
     const colRef = collection(db, COLLECTIONS.EVALUATIONS);
-    return onSnapshot(colRef, (snapshot) => {
+    const targetQuery = (scope?.role === 'JUDGE' && scope?.judgeId)
+      ? query(colRef, where("judgeId", "==", String(scope.judgeId)))
+      : colRef;
+    return onSnapshot(targetQuery, (snapshot) => {
       const list = [];
       snapshot.forEach(d => list.push({ id: d.id, ...d.data() }));
       onUpdate(list);
@@ -633,16 +674,50 @@ export function subscribeToEvaluations(onUpdate, onError) {
  */
 export async function syncPublishedResultToFirebase(resultData) {
   try {
-    if (isIsolatedTestEnv() || !db || !resultData?.competitionId) return { success: false, error: "Invalid published result" };
-    const resRef = doc(db, COLLECTIONS.PUBLISHED_RESULTS, String(resultData.competitionId));
+    if (!resultData?.competitionId) return { success: false, error: "Invalid published result" };
+    const docId = String(resultData.competitionId);
+    if (isIsolatedTestEnv()) {
+      const adapter = getMockFirestoreAdapter();
+      if (adapter?.syncPublishedResult) {
+        const res = await adapter.syncPublishedResult(docId, resultData);
+        return (res && typeof res === 'object') ? { success: res.success !== false, id: docId, ...res } : { success: true, id: docId };
+      }
+      return { success: false, error: "Mock Firestore adapter unavailable" };
+    }
+    if (!db) return { success: false, error: "Firebase Firestore is not initialized" };
+
+    const resRef = doc(db, COLLECTIONS.PUBLISHED_RESULTS, docId);
     await setDoc(resRef, {
       ...resultData,
       updatedAt: serverTimestamp()
     }, { merge: true });
-    return { success: true };
+    return { success: true, id: docId };
   } catch (error) {
     console.error("Error syncing published result to Firebase:", error);
     return { success: false, error: error.message };
+  }
+}
+
+/**
+ * Fetch official published results directly from Firestore ('published_results')
+ */
+export async function fetchPublishedResultsFromFirebase() {
+  try {
+    if (isIsolatedTestEnv()) {
+      const adapter = getMockFirestoreAdapter();
+      if (adapter?.fetchPublishedResults) {
+        return await adapter.fetchPublishedResults();
+      }
+      return { success: true, results: [] };
+    }
+    if (!db) return { success: false, results: [] };
+    const snap = await getDocs(collection(db, COLLECTIONS.PUBLISHED_RESULTS));
+    const results = [];
+    snap.forEach(d => results.push({ id: d.id, ...d.data() }));
+    return { success: true, results };
+  } catch (error) {
+    console.error("Error fetching published results from Firebase:", error);
+    return { success: false, error: error.message, results: [] };
   }
 }
 

@@ -238,10 +238,22 @@ service cloud.firestore {
         resource.data.get('judgeId', '') == callerJudgeId() &&
         isJudgeAssignedToProgramme(resource.data.get('competitionId', ''))
       );
-      allow create, update: if isConvener() || (
+      allow create: if isConvener() || (
         isJudge() &&
+        hasNoPlaintextPassword() &&
         request.resource.data.get('judgeId', '') == callerJudgeId() &&
-        isJudgeAssignedToProgramme(request.resource.data.get('competitionId', ''))
+        isJudgeAssignedToProgramme(request.resource.data.get('competitionId', '')) &&
+        request.resource.data.get('status', 'Pending Approval') in ['Submitted', 'Pending Approval', 'Calculated']
+      );
+      allow update: if isConvener() || (
+        isJudge() &&
+        hasNoPlaintextPassword() &&
+        resource.data.get('judgeId', '') == callerJudgeId() &&
+        request.resource.data.get('judgeId', '') == callerJudgeId() &&
+        request.resource.data.get('competitionId', '') == resource.data.get('competitionId', '') &&
+        isJudgeAssignedToProgramme(resource.data.get('competitionId', '')) &&
+        resource.data.get('status', '') in ['RETURNED', 'Correction Requested', 'Correction Required', 'Reopened', 'Draft'] &&
+        request.resource.data.get('status', 'Pending Approval') in ['Submitted', 'Pending Approval', 'Calculated']
       );
       allow delete: if isConvener();
     }

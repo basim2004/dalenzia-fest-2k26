@@ -319,6 +319,7 @@ export function validateParticipantRegistration({
   competition,
   allCompetitions = [],
   scoringConfig = {},
+  isGroupLeaderOnly = false,
 }) {
   if (!student) {
     return { allowed: false, reason: 'Student record not found.' };
@@ -395,20 +396,27 @@ export function validateParticipantRegistration({
       }
     } else {
       const reqMembers = Number(competition.requiredMembers || 0);
-      if (reqMembers > 0 && teamEntries.length >= reqMembers * maxEntriesPerTeam) {
+      if (isGroupLeaderOnly || reqMembers === 0) {
+        if (maxEntriesPerTeam > 0 && teamEntries.length >= maxEntriesPerTeam) {
+          return {
+            allowed: false,
+            reason: maxEntriesPerTeam === 1
+              ? `Duplicate team registration prevented: ${student.teamName || teamId} already has a registered Group Leader entry for this Group item.`
+              : `Team Group entry limit reached for ${student.teamName || teamId}: max ${maxEntriesPerTeam} Group Leader entries per team.`,
+          };
+        }
+      } else if (reqMembers > 0 && teamEntries.length >= reqMembers * maxEntriesPerTeam) {
         return {
           allowed: false,
           reason: `Team member capacity reached for ${student.teamName || teamId}: max ${maxEntriesPerTeam} entr${maxEntriesPerTeam === 1 ? 'y' : 'ies'} (${reqMembers} members each = ${reqMembers * maxEntriesPerTeam} max).`,
         };
       }
-      if (reqMembers === 0 && maxEntriesPerTeam > 0 && String(competition.type || '').trim().toLowerCase() === 'team') {
-        const capNum = Number(competition.maxParticipants || 0);
-        if (capNum > 0 && existingParticipants.length >= capNum) {
-          return {
-            allowed: false,
-            reason: `Programme participant capacity (${capNum}) has been reached.`,
-          };
-        }
+      const capNum = Number(competition.maxParticipants || 0);
+      if (capNum > 0 && existingParticipants.length >= capNum && maxEntriesPerTeam <= 0) {
+        return {
+          allowed: false,
+          reason: `Programme participant capacity (${capNum}) has been reached.`,
+        };
       }
     }
   }
@@ -633,6 +641,7 @@ export function isOfficiallyApprovedStatus(status) {
 /**
  * Centralized aggregator calculating Team, Category, and Student leaderboards
  * strictly from APPROVED / Published competition evaluations (no double-counting).
+ * Excludes reverted ('Correction Required') and cancelled ('Cancelled') competitions.
  */
 export function calculateStandingsFromApprovedResults({
   teams = [],
@@ -642,17 +651,76 @@ export function calculateStandingsFromApprovedResults({
   programmeAssignments = [],
   scoringConfig = {},
 }) {
-  const assignmentMap = new Map((programmeAssignments || []).map((a) => [a.id, a]));
+  const assignmentMap = new Map();
+  (programmeAssignments || []).forEach((a) => {
+    if (!a) return;
+    if (a.id) assignmentMap.set(a.id, a);
+    if (a.competitionId) assignmentMap.set(a.competitionId, a);
+  });
+
+  const isBlockedCompOrStatus = (comp, statusValue, isPubFlag) => {
+    const compStatus = String(comp?.status || '').trim().toLowerCase();
+    const compResStatus = String(comp?.resultStatus || '').trim().toLowerCase();
+    const sNorm = String(statusValue || '').trim().toLowerCase();
+    if (comp?.scoringSessionCancelled === true || compStatus === 'cancelled' || compResStatus === 'cancelled' || sNorm === 'cancelled') {
+      return true;
+    }
+    if (
+      compStatus === 'correction required' ||
+      compResStatus === 'correction required' ||
+      sNorm === 'correction required' ||
+      sNorm === 'reopened' ||
+      sNorm === 'returned' ||
+      sNorm === 'correction requested'
+    ) {
+      return true;
+    }
+    if (comp?.isPublished === false && (comp?.wasReverted === true || compStatus === 'correction required')) {
+      return true;
+    }
+    if (isPubFlag === false) return true;
+    return false;
+  };
+
   const approvedByComp = new Map();
 
-  // 1. Primary source: submittedEvaluations that are APPROVED / Published
+  // 0. Authoritative competition-level calculated & approved/published records
+  (programmeAssignments || []).forEach((comp) => {
+    if (!comp) return;
+    const compId = comp.competitionId || comp.id;
+    if (!compId) return;
+    if (isBlockedCompOrStatus(comp, comp.resultStatus || comp.status, comp.isPublished === false && comp.wasReverted ? false : undefined)) {
+      return;
+    }
+    if (!comp.isPublished && !isOfficiallyApprovedStatus(comp.status) && !isOfficiallyApprovedStatus(comp.resultStatus)) {
+      return;
+    }
+    const rawEntries = Array.isArray(comp.calculatedResults?.entries) ? comp.calculatedResults.entries : [];
+    if (rawEntries.length === 0) return;
+    approvedByComp.set(compId, {
+      _ts: new Date(comp.publishedAt || comp.approvedAt || comp.updatedAt || 0).getTime(),
+      competition: comp,
+      scores: rawEntries,
+      evaluation: {
+        id: comp.latestEvaluationId || `CALC-${compId}`,
+        approvedAt: comp.approvedAt || comp.publishedAt || '',
+        publishedAt: comp.publishedAt || comp.approvedAt || '',
+      },
+    });
+  });
+
+  // 1. Primary fallback: submittedEvaluations that are APPROVED / Published
   (submittedEvaluations || []).forEach((ev) => {
-    if (!ev || !ev.competitionId) return;
+    if (!ev || !ev.competitionId || ev.sessionCancelled === true) return;
+    const compObj = assignmentMap.get(ev.competitionId);
+    if (isBlockedCompOrStatus(compObj, ev.status, ev.isPublished)) return;
     if (!isOfficiallyApprovedStatus(ev.status) && ev.isPublished !== true) return;
+    if (approvedByComp.has(ev.competitionId)) return;
+
     const rawEntries = ev.calculatedEntries || ev.calculatedResults?.entries || ev.scores || [];
     if (rawEntries.length === 0) return;
 
-    const comp = assignmentMap.get(ev.competitionId) || {
+    const comp = compObj || {
       id: ev.competitionId,
       code: ev.competitionCode,
       title: ev.competitionTitle,
@@ -675,41 +743,46 @@ export function calculateStandingsFromApprovedResults({
     }
   });
 
-  // 2. Legacy fallback: Published resultPosters whose competitionId is not already represented above
+  // 2. Published resultPosters fallback whose competitionId is not already represented above
   (resultPosters || []).forEach((poster) => {
     if (!poster || !poster.competitionId) return;
+    const compObj = assignmentMap.get(poster.competitionId);
+    if (isBlockedCompOrStatus(compObj, poster.status, poster.isPublished)) return;
     if (!isOfficiallyApprovedStatus(poster.status) && poster.isPublished !== true) return;
     if (approvedByComp.has(poster.competitionId)) return;
 
-    const legacyScores = [];
-    if (poster.firstPrize) {
-      legacyScores.push({
-        ...poster.firstPrize,
-        score: poster.firstPrize.score ?? poster.firstPrize.totalScore ?? 90,
-      });
-    }
-    if (poster.secondPrize) {
-      legacyScores.push({
-        ...poster.secondPrize,
-        score: poster.secondPrize.score ?? poster.secondPrize.totalScore ?? 80,
-      });
-    }
-    if (poster.thirdPrize) {
-      legacyScores.push({
-        ...poster.thirdPrize,
-        score: poster.thirdPrize.score ?? poster.thirdPrize.totalScore ?? 70,
-      });
+    const posterCalcEntries = Array.isArray(poster.calculatedResults?.entries) ? poster.calculatedResults.entries : [];
+    const legacyScores = posterCalcEntries.length > 0 ? posterCalcEntries : [];
+    if (legacyScores.length === 0) {
+      if (poster.firstPrize) {
+        legacyScores.push({
+          ...poster.firstPrize,
+          score: poster.firstPrize.numericScore ?? poster.firstPrize.score ?? poster.firstPrize.totalScore ?? 90,
+        });
+      }
+      if (poster.secondPrize) {
+        legacyScores.push({
+          ...poster.secondPrize,
+          score: poster.secondPrize.numericScore ?? poster.secondPrize.score ?? poster.secondPrize.totalScore ?? 80,
+        });
+      }
+      if (poster.thirdPrize) {
+        legacyScores.push({
+          ...poster.thirdPrize,
+          score: poster.thirdPrize.numericScore ?? poster.thirdPrize.score ?? poster.thirdPrize.totalScore ?? 70,
+        });
+      }
     }
     if (legacyScores.length === 0) return;
 
-    const comp = assignmentMap.get(poster.competitionId) || {
+    const comp = compObj || {
       id: poster.competitionId,
       code: poster.competitionCode,
       title: poster.competitionTitle,
       category: poster.category,
       classification: poster.classification,
-      type: normalizeCategoryName(poster.category) === 'General' ? 'Group' : 'Individual',
-      maxMarks: 100,
+      type: poster.type || (normalizeCategoryName(poster.category) === 'General' ? 'Group' : 'Individual'),
+      maxMarks: poster.maxMarks || 100,
     };
 
     approvedByComp.set(poster.competitionId, {

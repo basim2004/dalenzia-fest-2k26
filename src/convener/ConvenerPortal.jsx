@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import ConvenerLogin from './components/ConvenerLogin';
 import ConvenerLayout from './components/ConvenerLayout';
+import { festivalStore } from '../admin/data/festivalStore';
 import ConvenerDashboard from './components/ConvenerDashboard';
 import ConvenerStudents from './components/ConvenerStudents';
 import ConvenerTeams from './components/ConvenerTeams';
@@ -92,11 +93,21 @@ export default function ConvenerPortal({ onNavigatePublic }) {
 
   const handleLoginSuccess = (session) => {
     setConvenerSession(session);
+    festivalStore.setCloudSyncScope({ role: 'CONVENER' });
+    festivalStore.refreshEvaluationsAndResultsFromFirebase({ role: 'CONVENER' }).catch(() => {});
     setActiveModule('dashboard');
   };
 
+  useEffect(() => {
+    if (convenerSession) {
+      festivalStore.setCloudSyncScope({ role: 'CONVENER' });
+      festivalStore.refreshEvaluationsAndResultsFromFirebase({ role: 'CONVENER' }).catch(() => {});
+    }
+  }, [convenerSession]);
+
   const handleLogout = () => {
     sessionStorage.removeItem('dalenzia_convener_session');
+    festivalStore.setCloudSyncScope({ role: 'PUBLIC' });
     setConvenerSession(null);
   };
 
@@ -132,7 +143,7 @@ export default function ConvenerPortal({ onNavigatePublic }) {
       ) : activeModule === 'guests' ? (
         <ConvenerGuests />
       ) : activeModule === 'judges' ? (
-        <ConvenerJudges />
+        <ConvenerJudges convenerSession={convenerSession} />
       ) : activeModule === 'venues' ? (
         <ConvenerVenues />
       ) : activeModule === 'activities' ? (

@@ -34,9 +34,10 @@ import {
   CheckCheck
 } from 'lucide-react';
 import { festivalStore } from '../data/festivalStore';
-import { normalizeCategoryName, normalizeClassification } from '../data/scoringEngine';
+import { normalizeCategoryName, normalizeClassification, isGroupOrGeneralProgramme } from '../data/scoringEngine';
+import CompetitionJudgeControlPanel from './CompetitionJudgeControlPanel';
 
-export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
+export default function JudgeManagementModule({ initialTab = 'dashboard', actorSession = null, portalRole = 'admin' }) {
   // Navigation tabs matching Section 14
   const [activeTab, setActiveTab] = useState(initialTab);
   const [storeData, setStoreData] = useState(() => festivalStore.loadData());
@@ -65,6 +66,11 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
   const [isAssignSaving, setIsAssignSaving] = useState(false);
   const [correctionModalItem, setCorrectionModalItem] = useState(null);
   const [correctionReason, setCorrectionReason] = useState('');
+  const [correctMarksTarget, setCorrectMarksTarget] = useState(null);
+  const [correctMarksError, setCorrectMarksError] = useState('');
+  const [actionReasonModal, setActionReasonModal] = useState(null);
+  const [actionReasonError, setActionReasonError] = useState('');
+  const [posterViewMode, setPosterViewMode] = useState('active');
   const [previewPosterItem, setPreviewPosterItem] = useState(null);
   const [notificationToast, setNotificationToast] = useState(null);
 
@@ -270,7 +276,8 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
       const res = await festivalStore.assignJudgesToProgramme({
         competitionId: targetCompId,
         judgeIds: safeJudgeIds,
-        instructions: assignForm.instructions
+        instructions: assignForm.instructions,
+        actorSession
       });
       refreshState();
       setIsAssignModalOpen(false);
@@ -283,6 +290,84 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
     }
   };
 
+  // Open direct Admin/Convener Mark Correction modal for a competition's submitted judge sheet
+  const openCorrectMarksModal = (comp, evalItem) => {
+    if (!comp || !evalItem) return;
+    setCorrectMarksError('');
+    const maxMarks = Number(comp.maxMarks || comp.totalMaxMarks || 100);
+    const rows = (Array.isArray(evalItem.scores) ? evalItem.scores : []).map(sc => ({
+      ...sc,
+      total: Number(sc.total ?? sc.score ?? sc.marks ?? 0),
+      remarks: sc.remarks || ''
+    }));
+    setCorrectMarksTarget({
+      comp,
+      evalItem,
+      maxMarks,
+      rows,
+      reason: ''
+    });
+  };
+
+  const handleSaveMarkCorrectionSubmit = (e) => {
+    e.preventDefault();
+    if (!correctMarksTarget) return;
+    setCorrectMarksError('');
+    const reasonTrimmed = String(correctMarksTarget.reason || '').trim();
+    if (!reasonTrimmed) {
+      setCorrectMarksError('A mandatory correction reason is required.');
+      return;
+    }
+    try {
+      const res = festivalStore.adminCorrectJudgeEvaluation({
+        competitionId: correctMarksTarget.comp.competitionId || correctMarksTarget.comp.id,
+        evalId: correctMarksTarget.evalItem.id,
+        judgeId: correctMarksTarget.evalItem.judgeId,
+        updatedScores: correctMarksTarget.rows,
+        reason: reasonTrimmed,
+        actorSession
+      });
+      refreshState();
+      setCorrectMarksTarget(null);
+      showToast(`Corrected marks saved for ${correctMarksTarget.evalItem.judgeName} & recalculated (${res.assignment.resultStatus}).`);
+    } catch (err) {
+      setCorrectMarksError(err?.message || 'Failed to save corrected marks.');
+    }
+  };
+
+  const openActionReasonModal = ({ type, comp, evalItem = null }) => {
+    setActionReasonError('');
+    setActionReasonModal({ type, comp, evalItem, reason: '' });
+  };
+
+  const handleActionReasonSubmit = (e) => {
+    e.preventDefault();
+    if (!actionReasonModal) return;
+    setActionReasonError('');
+    const trimmed = String(actionReasonModal.reason || '').trim();
+    if (!trimmed) {
+      setActionReasonError('Please enter a mandatory reason before confirming.');
+      return;
+    }
+    const compId = actionReasonModal.comp?.competitionId || actionReasonModal.comp?.id;
+    try {
+      if (actionReasonModal.type === 'revert') {
+        festivalStore.revertPublishedResult(compId, { reason: trimmed, actorSession });
+        showToast(`Published result reverted to Correction Required & removed from public results.`);
+      } else if (actionReasonModal.type === 'cancel') {
+        festivalStore.cancelCompetitionScoringSession(compId, { reason: trimmed, actorSession });
+        showToast(`Scoring session cancelled cleanly and excluded from team points.`);
+      } else if (actionReasonModal.type === 'reopen' && actionReasonModal.evalItem) {
+        festivalStore.reopenJudgeEvaluation(compId, actionReasonModal.evalItem.id, { reason: trimmed, actorSession });
+        showToast(`Evaluation sheet reopened for ${actionReasonModal.evalItem.judgeName}.`);
+      }
+      refreshState();
+      setActionReasonModal(null);
+    } catch (err) {
+      setActionReasonError(err?.message || 'Operation failed.');
+    }
+  };
+
   // Handle Request Correction
   const handleRequestCorrectionSubmit = () => {
     if (!correctionReason.trim()) {
@@ -290,11 +375,15 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
       return;
     }
     try {
-      festivalStore.requestCorrection(correctionModalItem.id, correctionReason);
+      festivalStore.reopenJudgeEvaluation(
+        correctionModalItem.competitionId,
+        correctionModalItem.id,
+        { reason: correctionReason, actorSession }
+      );
       refreshState();
       setCorrectionModalItem(null);
       setCorrectionReason('');
-      showToast('Correction request sent to Judge with audit trail logged.');
+      showToast('Evaluation sheet reopened for correction with audit trail logged.');
     } catch (err) {
       alert(err.message);
     }
@@ -304,7 +393,7 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
   const handleVerifyAndPublish = (competitionId) => {
     if (window.confirm('Verify all judge marks and publish official results to Public Leaderboard & generate Award Poster?')) {
       try {
-        const res = festivalStore.verifyAndPublishResult(competitionId);
+        const res = festivalStore.verifyAndPublishResult(competitionId, { actorSession });
         refreshState();
         showToast(`Official results & poster for ${res.assignment.competitionTitle} PUBLISHED!`);
       } catch (err) {
@@ -330,7 +419,7 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
                   Judge Management Control Centre
                 </h1>
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#E6A916]/20 text-[#A91F35] border border-[#E6A916]/40 uppercase tracking-wider">
-                  Admin Authorized
+                  {portalRole === 'convener' ? 'Convener Authorized' : 'Admin Authorized'}
                 </span>
               </div>
               <p className="text-xs text-stone-500 font-medium mt-0.5">
@@ -421,26 +510,30 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
       {/* ========================================================================= */}
       {activeTab === 'dashboard' && (
         <div className="space-y-6">
-          {/* Summary KPI Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5 sm:gap-4">
+          {/* Summary KPI Cards (Live Firebase Metrics) */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 sm:gap-4">
             {[
-              { label: 'Total Judges', value: stats.totalJudges, color: '#A91F35', icon: Users, sub: 'Registered' },
-              { label: 'Active Judges', value: stats.activeJudges, color: '#047857', icon: CheckCircle, sub: 'Ready to evaluate' },
-              { label: 'Assigned Programmes', value: stats.assignedProgrammes, color: '#b45309', icon: Calendar, sub: 'Across 4 stages' },
-              { label: 'Pending Evaluations', value: stats.pendingEvaluations, color: '#e11d48', icon: Clock, sub: 'Action required' },
-              { label: 'Submitted Results', value: stats.submittedResults, color: '#7c3aed', icon: FileText, sub: 'Logged sheets' },
-              { label: 'Completed & Published', value: stats.completedEvaluations, color: '#E6A916', icon: Award, sub: 'Public verified' }
+              { label: 'Total Judges', value: stats.totalJudges, color: '#A91F35', icon: Users, sub: `${stats.activeJudges} Active`, tab: 'judges' },
+              { label: 'Assigned Judges', value: stats.assignedJudges, color: '#047857', icon: CheckCircle, sub: `${stats.assignedProgrammes} Competitions Assigned`, tab: 'assignments' },
+              { label: 'Pending Judge Assignments', value: stats.pendingJudgeAssignments, color: '#b45309', icon: Calendar, sub: 'Awaiting Panel Assignment', tab: 'assignments' },
+              { label: 'Marks Submission Status', value: `${stats.submittedSheets}/${stats.expectedSheets}`, color: '#7c3aed', icon: FileText, sub: `${stats.marksSubmissionRate}% Sheets Submitted`, tab: 'monitoring' },
+              { label: 'Awaiting Results', value: stats.competitionsAwaitingResults, color: '#e11d48', icon: Clock, sub: 'Not Yet Published', tab: 'verification' },
+              { label: 'Ready for Approval', value: stats.resultsReadyForApproval, color: '#2563eb', icon: CheckCheck, sub: 'Auto-Calculated & Validated', tab: 'verification' },
+              { label: 'Published Results', value: stats.publishedResults, color: '#E6A916', icon: Award, sub: 'Live on Leaderboard', tab: 'posters' },
+              { label: 'Requiring Correction', value: stats.resultsRequiringCorrection, color: '#be123c', icon: AlertTriangle, sub: `${stats.cancelledSessions || 0} Cancelled Sessions`, tab: 'verification' }
             ].map((kpi, idx) => {
               const Icon = kpi.icon;
               return (
-                <div
+                <button
+                  type="button"
                   key={idx}
-                  className="bg-white rounded-2xl p-4 shadow-sm border border-stone-200/80 hover:shadow-md transition-shadow relative overflow-hidden"
+                  onClick={() => setActiveTab(kpi.tab)}
+                  className="text-left bg-white rounded-2xl p-4 shadow-sm border border-stone-200/80 hover:shadow-md hover:border-[#E6A916] transition-all relative overflow-hidden"
                 >
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-[11px] font-bold text-stone-500 uppercase tracking-wider">{kpi.label}</span>
                     <div
-                      className="w-7 h-7 rounded-lg flex items-center justify-center text-white"
+                      className="w-7 h-7 rounded-lg flex items-center justify-center text-white shrink-0"
                       style={{ backgroundColor: kpi.color }}
                     >
                       <Icon className="w-3.5 h-3.5" />
@@ -448,7 +541,7 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
                   </div>
                   <div className="text-2xl font-black text-stone-900 tracking-tight font-serif">{kpi.value}</div>
                   <div className="text-[10px] text-stone-400 font-medium mt-1">{kpi.sub}</div>
-                </div>
+                </button>
               );
             })}
           </div>
@@ -471,12 +564,16 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
                 </button>
               </div>
 
-              <div className="space-y-3.5">
+              <div className="space-y-3.5 max-h-[540px] overflow-y-auto pr-1">
                 {allAssignments.map((prog) => {
                   const progJudgeIds = getSafeAssignedJudgeIds(prog);
-                  const evalsCount = allEvaluations.filter(e => e.competitionId === prog.competitionId).length;
+                  const compId = prog.competitionId || prog.id;
+                  const evalsCount = allEvaluations.filter(e =>
+                    e && e.competitionId === compId && e.sessionCancelled !== true && String(e.status || '').toLowerCase() !== 'cancelled'
+                  ).length;
                   const totalAssigned = progJudgeIds.length;
-                  const pct = totalAssigned > 0 ? Math.round((evalsCount / totalAssigned) * 100) : 0;
+                  const pct = totalAssigned > 0 ? Math.min(100, Math.round((evalsCount / totalAssigned) * 100)) : 0;
+                  const wfStatus = festivalStore.getCompetitionWorkflowStatus(prog);
                   return (
                     <div
                       key={prog.id}
@@ -484,26 +581,29 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
                     >
                       <div className="space-y-1">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-bold text-xs text-stone-900">{prog.competitionTitle}</span>
+                          <span className="font-mono text-[10px] font-black text-[#A91F35]">{prog.competitionCode || prog.code}</span>
+                          <span className="font-bold text-xs text-stone-900">{prog.competitionTitle || prog.title}</span>
                           <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-white text-[#A91F35] border border-stone-200">
                             {prog.category}
                           </span>
                           <span
                             className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                              prog.isPublished
+                              wfStatus === 'Published'
                                 ? 'bg-emerald-100 text-emerald-800'
-                                : prog.status === 'Under Verification'
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-rose-100 text-rose-800'
+                                : wfStatus === 'Ready for Approval'
+                                ? 'bg-blue-100 text-blue-800'
+                                : wfStatus === 'Correction Required'
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-amber-100 text-amber-800'
                             }`}
                           >
-                            {prog.isPublished ? 'Published' : prog.status}
+                            {wfStatus}
                           </span>
                         </div>
-                        <div className="text-[11px] text-stone-500 flex items-center gap-2">
-                          <span>{prog.venue}</span>
+                        <div className="text-[11px] text-stone-500 flex items-center gap-2 flex-wrap">
+                          <span>{prog.venue || 'Not Configured'}</span>
                           <span>•</span>
-                          <span>{prog.totalParticipants} Participants</span>
+                          <span>{prog.type || (isGroupOrGeneralProgramme(prog) ? 'Group' : 'Individual')}</span>
                           <span>•</span>
                           <span>{totalAssigned} Judges Assigned</span>
                         </div>
@@ -525,21 +625,21 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
 
                         <button
                           onClick={() => {
-                            if (prog.isPublished) {
-                              const poster = storeData.resultPosters.find(p => p.competitionId === prog.competitionId);
-                              if (poster) setPreviewPosterItem(poster);
-                              else setActiveTab('posters');
+                            if (wfStatus === 'Published') {
+                              const poster = allPosters.find(p => p.competitionId === compId);
+                              if (poster && poster.isPublished !== false) setPreviewPosterItem(poster);
+                              else setActiveTab('verification');
                             } else {
                               setActiveTab('verification');
                             }
                           }}
                           className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                            prog.isPublished
+                            wfStatus === 'Published'
                               ? 'bg-[#E6A916] text-[#A91F35] hover:bg-[#d4970f]'
                               : 'bg-[#A91F35] text-white hover:bg-[#8B1A2C]'
                           }`}
                         >
-                          {prog.isPublished ? 'View Poster' : 'Review'}
+                          {wfStatus === 'Published' ? 'Poster' : 'Control'}
                         </button>
                       </div>
                     </div>
@@ -815,123 +915,21 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
             </div>
           </div>
 
-          {/* 1. Programme-wise Assignment View */}
+          {/* 1. Programme-wise Competition Control Panel */}
           {assignmentViewMode === 'programme-wise' && (
-            <div className="space-y-4">
-              {allAssignments.map((asg) => {
-                const asgJudgeIds = getSafeAssignedJudgeIds(asg);
-                const assignedJudges = allJudges.filter(j => j && asgJudgeIds.includes(j.id));
-                const submittedEvals = allEvaluations.filter(e => e.competitionId === asg.competitionId);
-                const asgEvalCriteria = Array.isArray(asg.evaluationCriteria) ? asg.evaluationCriteria : [];
-
-                return (
-                  <div
-                    key={asg.id || asg.competitionId}
-                    className="p-5 rounded-2xl bg-[#F7F3E9]/50 border border-stone-200 hover:border-[#E6A916]/80 transition-all space-y-4"
-                  >
-                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-stone-200/60 pb-3">
-                      <div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-mono text-xs font-bold text-[#A91F35]">{asg.competitionCode || asg.code}</span>
-                          <h4 className="font-bold text-sm text-stone-900">{asg.competitionTitle || asg.title}</h4>
-                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#E6A916]/20 text-[#A91F35] border border-[#E6A916]/40">
-                            {asg.category}
-                          </span>
-                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-white text-stone-600 border border-stone-200">
-                            {normalizeClassification(asg.classification || asg.format, asg.category) === 'Off Stage' ? 'OFF STAGE' : 'ON STAGE'}
-                          </span>
-                        </div>
-                        <div className="text-xs text-stone-500 mt-1 flex items-center gap-3 flex-wrap">
-                          <span>Venue: <strong>{asg.venue || 'Not Configured'}</strong></span>
-                          <span>•</span>
-                          <span>Schedule: <strong>{asg.date ? `${asg.date}${asg.time ? `, ${asg.time}` : ''}` : 'Not Scheduled'}</strong></span>
-                          <span>•</span>
-                          <span>Participants: <strong>{asg.totalParticipants ?? 0} Candidates</strong></span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => openAssignModal({ competitionId: asg.competitionId || asg.id })}
-                          className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white text-stone-700 hover:bg-stone-100 border border-stone-200 flex items-center gap-1.5"
-                        >
-                          <Edit2 className="w-3 h-3 text-stone-500" />
-                          <span>Edit Panel</span>
-                        </button>
-
-                        <button
-                          onClick={() => {
-                            setActiveTab('verification');
-                          }}
-                          className="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] flex items-center gap-1.5"
-                        >
-                          <CheckCheck className="w-3 h-3 text-[#E6A916]" />
-                          <span>Verify Marks</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Assigned Judges List */}
-                    <div>
-                      <div className="text-[11px] font-bold uppercase tracking-wider text-stone-500 mb-2">
-                        Assigned Adjudication Panel ({assignedJudges.length} Judges)
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                        {assignedJudges.map((judge) => {
-                          const hasSubmitted = submittedEvals.some(e => e.judgeId === judge.id);
-                          return (
-                            <div
-                              key={judge.id}
-                              className="p-3 rounded-xl bg-white border border-stone-200 shadow-xs flex items-center justify-between"
-                            >
-                              <div className="flex items-center gap-2.5 overflow-hidden">
-                                <div
-                                  className="w-7 h-7 rounded-lg text-white font-bold text-[10px] flex items-center justify-center shrink-0"
-                                  style={{ backgroundColor: judge.avatarColor || '#A91F35' }}
-                                >
-                                  {judge.name.slice(0, 2).toUpperCase()}
-                                </div>
-                                <div className="truncate">
-                                  <div className="font-bold text-xs text-stone-900 truncate">{judge.name}</div>
-                                  <div className="text-[10px] text-stone-500 truncate">{judge.institution}</div>
-                                </div>
-                              </div>
-                              <span
-                                className={`px-2 py-0.5 rounded text-[9px] font-bold shrink-0 ${
-                                  hasSubmitted
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : 'bg-amber-100 text-amber-800'
-                                }`}
-                              >
-                                {hasSubmitted ? 'Submitted' : 'Pending'}
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Criteria Rubric */}
-                    <div className="bg-white/80 p-3 rounded-xl border border-stone-200/80">
-                      <div className="text-[11px] font-bold text-stone-700 mb-1 flex items-center justify-between">
-                        <span>Evaluation Rubric & Maximum Marks:</span>
-                        <span className="font-mono text-[#A91F35]">Total: {asg.totalMaxMarks} Marks</span>
-                      </div>
-                      <div className="flex flex-wrap gap-2 text-xs">
-                        {asgEvalCriteria.map((cr) => (
-                          <span
-                            key={cr.id}
-                            className="px-2.5 py-1 rounded-lg bg-[#F7F3E9] text-stone-800 text-[11px] font-medium border border-stone-200"
-                          >
-                            <strong>{cr.name}:</strong> {cr.maxMarks} pts
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+            <CompetitionJudgeControlPanel
+              assignments={allAssignments}
+              judges={allJudges}
+              evaluations={allEvaluations}
+              posters={allPosters}
+              actorSession={actorSession}
+              onOpenAssignModal={openAssignModal}
+              onOpenCorrectMarksModal={openCorrectMarksModal}
+              onOpenActionReasonModal={openActionReasonModal}
+              onOpenPreviewPoster={setPreviewPosterItem}
+              onDataChanged={refreshState}
+              showToast={showToast}
+            />
           )}
 
           {/* 2. Judge-wise Assignment View */}
@@ -1168,28 +1166,37 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] text-stone-400 font-medium">Submitted: {ev.submittedAt}</span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[10px] text-stone-400 font-medium">
+                        Submitted: {ev.submittedAt ? new Date(ev.submittedAt).toLocaleString() : 'Recent'}
+                      </span>
                       <span
                         className={`px-2.5 py-0.5 rounded text-[10px] font-bold ${
-                          ev.status === 'Verified'
+                          ev.status === 'APPROVED' || ev.status === 'Verified'
                             ? 'bg-emerald-100 text-emerald-800'
-                            : ev.status === 'Correction Requested'
+                            : ['reopened', 'returned', 'correction requested', 'correction required', 'cancelled'].includes(String(ev.status || '').toLowerCase())
                             ? 'bg-rose-100 text-rose-800'
                             : 'bg-amber-100 text-amber-800'
                         }`}
                       >
                         {ev.status}
                       </span>
-                      <button
-                        onClick={() => {
-                          setCorrectionModalItem(ev);
-                          setCorrectionReason('');
-                        }}
-                        className="px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-stone-700 hover:bg-stone-100 border border-stone-200"
-                      >
-                        Request Correction
-                      </button>
+                      {comp && ev.sessionCancelled !== true && String(ev.status || '').toLowerCase() !== 'cancelled' && (
+                        <>
+                          <button
+                            onClick={() => openCorrectMarksModal(comp, ev)}
+                            className="px-2.5 py-1 rounded-lg text-xs font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C]"
+                          >
+                            Correct Marks
+                          </button>
+                          <button
+                            onClick={() => openActionReasonModal({ type: 'reopen', comp, evalItem: ev })}
+                            className="px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-stone-700 hover:bg-stone-100 border border-stone-200"
+                          >
+                            Reopen Sheet
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -1240,122 +1247,34 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
       )}
 
       {/* ========================================================================= */}
-      {/* SUB-VIEW 6: RESULT VERIFICATION & PUBLISHING (Sections 7 & 8)             */}
+      {/* SUB-VIEW 6: RESULT VERIFICATION, CORRECTION, REVERT & PUBLISHING          */}
       {/* ========================================================================= */}
       {activeTab === 'verification' && (
         <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-stone-200 space-y-6">
-          <div className="border-b border-stone-100 pb-4">
-            <h3 className="text-base font-bold text-[#A91F35] font-serif">Automated Result Calculation & Official Publishing</h3>
-            <p className="text-xs text-stone-500">Cross-tabulate judge evaluations, verify ranks, resolve ties, and publish with 1 click</p>
+          <div className="border-b border-stone-100 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-[#A91F35] font-serif">
+                Automatic Result Calculation, Publish, Revert & Correction Control
+              </h3>
+              <p className="text-xs text-stone-500">
+                Marks auto-calculate on submission. Inspect ranks, correct marks with reason, revert published results, republish, or cancel sessions.
+              </p>
+            </div>
           </div>
 
-          <div className="space-y-6">
-            {storeData.programmeAssignments.map((prog) => {
-              const agg = festivalStore.calculateAggregatedResults(prog.competitionId);
-              if (!agg) {
-                return (
-                  <div key={prog.id} className="p-4 rounded-2xl bg-stone-50 border border-stone-200 text-xs text-stone-500 flex items-center justify-between">
-                    <span><strong>{prog.competitionTitle}</strong>: Awaiting submitted mark sheets from assigned judges.</span>
-                    <span className="text-stone-400">0 sheets submitted</span>
-                  </div>
-                );
-              }
-
-              return (
-                <div
-                  key={prog.id}
-                  className="p-5 rounded-2xl bg-[#F7F3E9]/50 border border-stone-200 space-y-4"
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-stone-200/60 pb-3">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-bold text-[#A91F35]">{prog.competitionCode}</span>
-                        <h4 className="font-bold text-sm text-stone-900">{prog.competitionTitle}</h4>
-                        {prog.isPublished && (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                            Officially Published
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-xs text-stone-500 mt-0.5">
-                        Evaluations Received: <strong>{agg.judgesSubmitted} of {agg.totalJudgesAssigned} Judges</strong>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => handleVerifyAndPublish(prog.competitionId)}
-                        className={`px-4 py-2 rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 ${
-                          prog.isPublished
-                            ? 'bg-[#E6A916] text-[#A91F35] hover:bg-[#d4970f]'
-                            : 'bg-[#A91F35] text-white hover:bg-[#8B1A2C] active:scale-95'
-                        }`}
-                      >
-                        <CheckCheck className="w-3.5 h-3.5" />
-                        <span>{prog.isPublished ? 'Re-publish & Update Leaderboard' : 'Verify & Publish Official Results'}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Calculated Ranks Table */}
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs bg-white rounded-xl border border-stone-200">
-                      <thead className="bg-[#A91F35] text-white text-[10px] font-bold uppercase">
-                        <tr>
-                          <th className="py-2.5 px-3 text-center">Rank</th>
-                          <th className="py-2.5 px-3">Chest No</th>
-                          <th className="py-2.5 px-3">Student Name</th>
-                          <th className="py-2.5 px-3">Team</th>
-                          <th className="py-2.5 px-3 text-center">Judge Scores Breakdown</th>
-                          <th className="py-2.5 px-3 text-center">Average Score</th>
-                          <th className="py-2.5 px-3 text-center">Team Points</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-stone-100 text-stone-800">
-                        {agg.rankedParticipants.map((p) => {
-                          const isTop = p.rank <= 3;
-                          return (
-                            <tr
-                              key={p.studentId}
-                              className={p.rank === 1 ? 'bg-amber-50/60 font-semibold' : ''}
-                            >
-                              <td className="py-3 px-3 text-center">
-                                <span
-                                  className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-xs font-black ${
-                                    p.rank === 1
-                                      ? 'bg-[#E6A916] text-[#A91F35]'
-                                      : p.rank === 2
-                                      ? 'bg-stone-300 text-stone-800'
-                                      : p.rank === 3
-                                      ? 'bg-amber-700 text-white'
-                                      : 'text-stone-500'
-                                  }`}
-                                >
-                                  {p.rank}
-                                </span>
-                              </td>
-                              <td className="py-3 px-3 font-mono font-bold text-[#A91F35]">{p.chestNo}</td>
-                              <td className="py-3 px-3 font-bold text-stone-900">{p.name}</td>
-                              <td className="py-3 px-3 text-stone-600">{p.teamName}</td>
-                              <td className="py-3 px-3 text-center font-mono text-[11px] text-stone-600">
-                                {p.judgeScores.map(js => js.total).join(' + ')} = {p.totalSum}
-                              </td>
-                              <td className="py-3 px-3 text-center font-black text-xs text-[#A91F35]">
-                                {p.averageScore} / 100
-                              </td>
-                              <td className="py-3 px-3 text-center font-bold text-emerald-700">
-                                {p.pointsAwarded > 0 ? `+${p.pointsAwarded} pts` : '-'}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          <CompetitionJudgeControlPanel
+            assignments={allAssignments}
+            judges={allJudges}
+            evaluations={allEvaluations}
+            posters={allPosters}
+            actorSession={actorSession}
+            onOpenAssignModal={openAssignModal}
+            onOpenCorrectMarksModal={openCorrectMarksModal}
+            onOpenActionReasonModal={openActionReasonModal}
+            onOpenPreviewPoster={setPreviewPosterItem}
+            onDataChanged={refreshState}
+            showToast={showToast}
+          />
         </div>
       )}
 
@@ -1368,24 +1287,45 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
             <div>
               <h3 className="text-base font-bold text-[#A91F35] font-serif">Official Competition Result Posters</h3>
               <p className="text-xs text-stone-500">
-                Editorial celebration posters featuring official Dalenzia branding & published laurels
+                Live published celebration posters & reverted / archived historical versions
               </p>
             </div>
-            <div className="text-xs text-stone-500">
-              {storeData.resultPosters.length} Posters Generated
+            <div className="flex items-center gap-2 bg-[#F7F3E9] p-1 rounded-xl text-xs font-bold text-stone-600">
+              <button
+                type="button"
+                onClick={() => setPosterViewMode('active')}
+                className={`px-3 py-1 rounded-lg transition-all ${
+                  posterViewMode === 'active' ? 'bg-[#A91F35] text-white shadow-xs' : 'hover:text-[#A91F35]'
+                }`}
+              >
+                Active Published ({festivalStore.getPublishedResultPosters().length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setPosterViewMode('history')}
+                className={`px-3 py-1 rounded-lg transition-all ${
+                  posterViewMode === 'history' ? 'bg-[#A91F35] text-white shadow-xs' : 'hover:text-[#A91F35]'
+                }`}
+              >
+                All / Reverted ({allPosters.length})
+              </button>
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {storeData.resultPosters.map((poster) => (
+            {(posterViewMode === 'active' ? festivalStore.getPublishedResultPosters() : allPosters).map((poster) => (
               <div
                 key={poster.id}
-                className="bg-gradient-to-b from-[#A91F35] to-[#731221] rounded-3xl p-5 text-white shadow-lg border border-[#E6A916]/40 flex flex-col justify-between relative overflow-hidden"
+                className={`rounded-3xl p-5 text-white shadow-lg border flex flex-col justify-between relative overflow-hidden ${
+                  poster.isPublished === false
+                    ? 'bg-gradient-to-b from-stone-700 to-stone-900 border-rose-400/60'
+                    : 'bg-gradient-to-b from-[#A91F35] to-[#731221] border-[#E6A916]/40'
+                }`}
               >
                 {/* Header Branding */}
                 <div className="text-center border-b border-white/10 pb-4 mb-4">
                   <div className="text-[10px] tracking-widest uppercase font-bold text-[#E6A916]">
-                    DALENZIA FEST 2K26 • NUEVA ERA
+                    DALENZIA FEST 2K26 • {poster.isPublished === false ? (poster.status || 'REVERTED') : `PUBLISHED v${poster.version || 1}`}
                   </div>
                   <h4 className="text-base font-black font-serif tracking-tight mt-1">
                     {poster.competitionTitle}
@@ -2113,6 +2053,215 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
                   <span>Download / Print Poster</span>
                 </button>
               </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+      {/* ========================================================================= */}
+      {/* MODAL 6: ADMIN / CONVENER MARK CORRECTION MODAL                           */}
+      {/* ========================================================================= */}
+      <AnimatePresence>
+        {correctMarksTarget && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-stone-200 space-y-4 max-h-[90vh] overflow-y-auto"
+            >
+              <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+                <div>
+                  <h3 className="text-base font-bold text-[#A91F35] font-serif">
+                    Correct Judge Marks — {correctMarksTarget.comp.competitionTitle || correctMarksTarget.comp.title}
+                  </h3>
+                  <p className="text-xs text-stone-500">
+                    Judge: <strong>{correctMarksTarget.evalItem.judgeName} ({correctMarksTarget.evalItem.judgeId})</strong> • Max: {correctMarksTarget.maxMarks} Marks
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCorrectMarksTarget(null)}
+                  className="p-1 rounded-lg text-stone-400 hover:bg-stone-100"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {correctMarksError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold">
+                  {correctMarksError}
+                </div>
+              )}
+
+              <form onSubmit={handleSaveMarkCorrectionSubmit} className="space-y-4 text-xs">
+                <div className="overflow-x-auto rounded-xl border border-stone-200">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#FAF7F0] text-stone-600 text-[10px] font-bold uppercase border-b border-stone-200">
+                      <tr>
+                        <th className="py-2.5 px-3">Chest / Entry</th>
+                        <th className="py-2.5 px-3">Participant / Team</th>
+                        <th className="py-2.5 px-3 text-center">Corrected Score (0–{correctMarksTarget.maxMarks})</th>
+                        <th className="py-2.5 px-3">Remarks</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-stone-100">
+                      {correctMarksTarget.rows.map((row, idx) => (
+                        <tr key={row.studentId || `${row.teamId}-${row.entryIndex || idx}`}>
+                          <td className="py-2.5 px-3 font-mono font-bold text-[#A91F35]">
+                            {row.chestNo || `${row.teamId}-E${row.entryIndex || 1}`}
+                          </td>
+                          <td className="py-2.5 px-3 font-bold text-stone-900">
+                            {row.entryLabel || row.name}
+                          </td>
+                          <td className="py-2.5 px-3 text-center">
+                            <input
+                              type="number"
+                              min="0"
+                              max={correctMarksTarget.maxMarks}
+                              step="0.5"
+                              required
+                              value={row.total}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setCorrectMarksTarget(prev => ({
+                                  ...prev,
+                                  rows: prev.rows.map((r, i) => (i === idx ? { ...r, total: val } : r))
+                                }));
+                              }}
+                              className="w-24 px-2.5 py-1.5 rounded-lg border border-stone-300 text-center font-mono font-bold focus:outline-none focus:border-[#A91F35]"
+                            />
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <input
+                              type="text"
+                              value={row.remarks || ''}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setCorrectMarksTarget(prev => ({
+                                  ...prev,
+                                  rows: prev.rows.map((r, i) => (i === idx ? { ...r, remarks: val } : r))
+                                }));
+                              }}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 focus:outline-none focus:border-[#A91F35]"
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-stone-700 mb-1">
+                    Mandatory Correction Reason *
+                  </label>
+                  <textarea
+                    rows={2}
+                    required
+                    placeholder="Document why these marks are being corrected (saved permanently in audit history)..."
+                    value={correctMarksTarget.reason}
+                    onChange={(e) => setCorrectMarksTarget(prev => ({ ...prev, reason: e.target.value }))}
+                    className="w-full px-3.5 py-2 rounded-xl border border-stone-300 focus:outline-none focus:border-[#A91F35]"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-100">
+                  <button
+                    type="button"
+                    onClick={() => setCorrectMarksTarget(null)}
+                    className="px-4 py-2 rounded-xl font-bold text-stone-600 hover:bg-stone-100"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2 rounded-xl font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] shadow-md"
+                  >
+                    Save Correction & Recalculate
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* ========================================================================= */}
+      {/* MODAL 7: REVERT / CANCEL / REOPEN CONFIRMATION MODAL                      */}
+      {/* ========================================================================= */}
+      <AnimatePresence>
+        {actionReasonModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-stone-200 space-y-4"
+            >
+              <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+                <h3 className="text-base font-bold text-stone-900 font-serif">
+                  {actionReasonModal.type === 'revert'
+                    ? 'Revert / Unpublish Official Result'
+                    : actionReasonModal.type === 'cancel'
+                    ? 'Cancel Competition Scoring Session'
+                    : 'Reopen Judge Evaluation Sheet'}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setActionReasonModal(null)}
+                  className="p-1 rounded-lg text-stone-400 hover:bg-stone-100"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {actionReasonError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold">
+                  {actionReasonError}
+                </div>
+              )}
+
+              <form onSubmit={handleActionReasonSubmit} className="space-y-3.5 text-xs">
+                <p className="text-stone-600 leading-relaxed">
+                  {actionReasonModal.type === 'revert'
+                    ? `Confirm reverting published results for "${actionReasonModal.comp?.competitionTitle}". Public result displays and team leaderboard points for this event will be suspended until republished.`
+                    : actionReasonModal.type === 'cancel'
+                    ? `Confirm cancelling the active scoring session for "${actionReasonModal.comp?.competitionTitle}". Scores will be excluded from rankings and team points while preserving historical records.`
+                    : `Reopen evaluation sheet (${actionReasonModal.evalItem?.judgeName}) for "${actionReasonModal.comp?.competitionTitle}" so marks can be corrected.`}
+                </p>
+
+                <div>
+                  <label className="block font-bold text-stone-700 mb-1">Mandatory Reason *</label>
+                  <textarea
+                    rows={3}
+                    required
+                    placeholder="Enter exact administrative reason for audit history..."
+                    value={actionReasonModal.reason}
+                    onChange={(e) => setActionReasonModal(prev => ({ ...prev, reason: e.target.value }))}
+                    className="w-full px-3.5 py-2 rounded-xl border border-stone-300 focus:outline-none focus:border-[#A91F35]"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-100">
+                  <button
+                    type="button"
+                    onClick={() => setActionReasonModal(null)}
+                    className="px-4 py-2 rounded-xl font-bold text-stone-600 hover:bg-stone-100"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C]"
+                  >
+                    {actionReasonModal.type === 'revert'
+                      ? 'Confirm Revert Result'
+                      : actionReasonModal.type === 'cancel'
+                      ? 'Confirm Cancel Session'
+                      : 'Reopen Sheet'}
+                  </button>
+                </div>
+              </form>
             </motion.div>
           </div>
         )}

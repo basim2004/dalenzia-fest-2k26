@@ -16,7 +16,7 @@ import {
   Download
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
-import { resolveCompetitionTaxonomy, resolveEligibleTeamIds } from '../../admin/data/scoringEngine';
+import { resolveCompetitionTaxonomy, resolveEligibleTeamIds, isGroupOrGeneralProgramme } from '../../admin/data/scoringEngine';
 import UnifiedCompetitionFormModal from '../../components/UnifiedCompetitionFormModal';
 import { generateCompetitionParticipationPdf } from '../../services/dalenziaPdfReportService';
 
@@ -350,17 +350,33 @@ export default function ConvenerEvents({ convenerSession = null }) {
 
     try {
       const compId = activeEnrollmentComp.id || activeEnrollmentComp.competitionId;
-      await festivalStore.assignStudentToProgramme(
-        {
-          studentId: student.id,
-          programmeId: compId
-        },
-        actorInfo
-      );
-      reloadData();
-      const msg = `Enrolled ${student.name} (${student.chestNo}) in ${activeEnrollmentComp.title || activeEnrollmentComp.competitionTitle}.`;
-      setModalSuccess(msg);
-      showToast(msg);
+      const isGroupMode = isGroupOrGeneralProgramme(activeEnrollmentComp);
+      if (isGroupMode) {
+        await festivalStore.registerGeneralTeamEntry(
+          {
+            competitionId: compId,
+            teamId: student.teamId,
+            leaderStudentId: student.id
+          },
+          actorInfo
+        );
+        reloadData();
+        const msg = `Registered Group Leader ${student.name} (${student.chestNo}, ${student.teamName}) in ${activeEnrollmentComp.title || activeEnrollmentComp.competitionTitle}.`;
+        setModalSuccess(msg);
+        showToast(msg);
+      } else {
+        await festivalStore.assignStudentToProgramme(
+          {
+            studentId: student.id,
+            programmeId: compId
+          },
+          actorInfo
+        );
+        reloadData();
+        const msg = `Enrolled ${student.name} (${student.chestNo}) in ${activeEnrollmentComp.title || activeEnrollmentComp.competitionTitle}.`;
+        setModalSuccess(msg);
+        showToast(msg);
+      }
     } catch (err) {
       setModalError(err?.message || 'Failed to save student enrollment to Firebase.');
     } finally {
@@ -1053,7 +1069,7 @@ export default function ConvenerEvents({ convenerSession = null }) {
                       );
                     })()}
 
-                    {selectedStudentIds.length > 0 && !isCompLocked && (
+                    {selectedStudentIds.length > 0 && !isCompLocked && !isGroupOrGeneralProgramme(activeEnrollmentComp) && (
                       <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-emerald-900">
                           {selectedStudentIds.length} student(s) selected
@@ -1084,18 +1100,16 @@ export default function ConvenerEvents({ convenerSession = null }) {
                     <div className="p-2.5 rounded-xl bg-amber-50/80 border border-[#E6A916]/40 text-[11px] text-amber-950 space-y-1">
                       <div className="flex flex-wrap items-center justify-between gap-1 font-bold">
                         <span>
-                          General Programme ({activeEnrollmentComp.classification === 'Off Stage' ? 'Off Stage' : 'On Stage'}) • {activeEnrollmentComp.type || 'Group'}
-                          {activeEnrollmentComp.requiredMembers ? ` (${activeEnrollmentComp.requiredMembers} Members/Entry)` : ''}
+                          General Programme ({activeEnrollmentComp.classification === 'Off Stage' ? 'OFF STAGE' : 'ON STAGE'}) • {isGroupOrGeneralProgramme(activeEnrollmentComp) ? 'GROUP (Leader Only)' : 'INDIVIDUAL'}
                         </span>
                         <span className="text-[10px] font-mono text-[#A91F35]">
                           {activeEnrollmentComp.eligibility || 'Dazzlers & Dynamos'}
                         </span>
                       </div>
                       <div className="text-[10px] text-amber-900">
-                        All Sub Junior, Junior &amp; Senior students are eligible without altering their profile category.
-                        {activeEnrollmentComp.requiredMembers
-                          ? ` Team limit: max ${activeEnrollmentComp.maxEntriesPerTeam || 2} entries × ${activeEnrollmentComp.requiredMembers} = ${(activeEnrollmentComp.maxEntriesPerTeam || 2) * activeEnrollmentComp.requiredMembers} per team.`
-                          : ''}
+                        {isGroupOrGeneralProgramme(activeEnrollmentComp)
+                          ? 'Select one student as Group Leader to represent their team. Leader Name, Chest No & Team are saved automatically; no extra member names needed.'
+                          : 'All Sub Junior, Junior & Senior students are eligible without altering their profile category.'}
                       </div>
                     </div>
                   )}
@@ -1129,7 +1143,7 @@ export default function ConvenerEvents({ convenerSession = null }) {
                             }`}
                           >
                             <div className="flex items-start gap-2.5 min-w-0">
-                              {!alreadyEnrolled && !isCompLocked && (
+                              {!alreadyEnrolled && !isCompLocked && !isGroupOrGeneralProgramme(activeEnrollmentComp) && (
                                 <input
                                   type="checkbox"
                                   checked={selectedStudentIds.includes(stu.id)}
@@ -1176,7 +1190,7 @@ export default function ConvenerEvents({ convenerSession = null }) {
                                 ) : (
                                   <UserPlus className="w-3.5 h-3.5" />
                                 )}
-                                <span>{isAdding ? 'Saving...' : 'Add'}</span>
+                                <span>{isAdding ? 'Saving...' : isGroupOrGeneralProgramme(activeEnrollmentComp) ? 'Select Leader' : 'Add'}</span>
                               </button>
                             )}
                           </div>

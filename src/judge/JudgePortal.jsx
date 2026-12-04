@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Shield,
@@ -33,6 +33,7 @@ import {
   RotateCcw
 } from 'lucide-react';
 import { festivalStore } from '../admin/data/festivalStore';
+import { isGroupOrGeneralProgramme, resolveCompetitionTaxonomy } from '../admin/data/scoringEngine';
 import ConvenerHelpdesk from '../components/ConvenerHelpdesk';
 import { unifiedLogin, unifiedChangePassword } from '../services/unifiedAuthService';
 import UnifiedPasswordModal from '../components/auth/UnifiedPasswordModal';
@@ -95,6 +96,20 @@ export default function JudgePortal({ onNavigatePublic }) {
     setStoreData({ ...festivalStore.loadData() });
   };
 
+  useEffect(() => {
+    const unsub = festivalStore.subscribe(() => {
+      setStoreData({ ...festivalStore.loadData() });
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    if (isAuthenticated && currentJudgeId) {
+      festivalStore.setCloudSyncScope({ role: 'JUDGE', judgeId: currentJudgeId });
+      festivalStore.refreshEvaluationsAndResultsFromFirebase({ role: 'JUDGE', judgeId: currentJudgeId }).catch(() => {});
+    }
+  }, [isAuthenticated, currentJudgeId]);
+
   const handleJudgePdf = async (type, download = false) => {
     setPdfGenerating(true);
     try {
@@ -154,16 +169,16 @@ export default function JudgePortal({ onNavigatePublic }) {
     );
   }, [storeData?.programmeAssignments, currentJudgeId]);
 
-  // My submitted evaluations
+  // My submitted evaluations (active session only)
   const mySubmittedEvaluations = useMemo(() => {
-    return (storeData?.submittedEvaluations || []).filter(e => e.judgeId === currentJudgeId);
+    return (storeData?.submittedEvaluations || []).filter(e =>
+      e && e.judgeId === currentJudgeId && e.sessionCancelled !== true && String(e.status || '').toLowerCase() !== 'cancelled'
+    );
   }, [storeData?.submittedEvaluations, currentJudgeId]);
 
-  // Published posters for events THIS judge evaluated (Section 9 & 12)
+  // Published posters for events THIS judge evaluated (excludes reverted/cancelled/unpublished posters)
   const myResultPosters = useMemo(() => {
-    return (storeData?.resultPosters || []).filter(p =>
-      Array.isArray(p.assignedJudgeIds) && p.assignedJudgeIds.includes(currentJudgeId)
-    );
+    return festivalStore.getPosters(currentJudgeId) || [];
   }, [storeData?.resultPosters, currentJudgeId]);
 
   // My notifications
@@ -223,6 +238,7 @@ export default function JudgePortal({ onNavigatePublic }) {
     if (typeof window !== 'undefined') {
       sessionStorage.removeItem('dalenzia_judge_session');
     }
+    festivalStore.setCloudSyncScope({ role: 'PUBLIC' });
     setJudgeSession(null);
     setIsAuthenticated(false);
   };
@@ -329,10 +345,20 @@ export default function JudgePortal({ onNavigatePublic }) {
 
   // Submit Mark Sheet (Handles both Individual and Group / General)
   const handleSubmitMarkSheet = (assignment) => {
-    const isGeneral =
-      (assignment.type || '').toLowerCase() === 'general' ||
-      (assignment.type || '').toLowerCase() === 'group' ||
-      (assignment.category || '').toLowerCase() === 'general';
+    if (assignment?.scoringSessionCancelled || String(assignment?.status || '').toLowerCase() === 'cancelled') {
+      alert('This scoring session has been cancelled by Admin / Convener.');
+      return;
+    }
+    const existingForComp = mySubmittedEvaluations.find(e => e.competitionId === assignment.competitionId);
+    const isReopenedSheet = existingForComp && (
+      existingForComp.isLocked === false ||
+      ['returned', 'correction requested', 'reopened'].includes(String(existingForComp.status || '').toLowerCase())
+    );
+    if (existingForComp && !isReopenedSheet) {
+      alert('This evaluation sheet is already submitted and locked. Only Admin or Convener can reopen it for correction.');
+      return;
+    }
+    const isGeneral = isGroupOrGeneralProgramme(assignment);
     const evalCriteria = assignment.evaluationCriteria || assignment.criteria || [];
 
     let candidateList = [];
@@ -385,6 +411,10 @@ export default function JudgePortal({ onNavigatePublic }) {
           entryIndex: t.entryIndex || 1,
           entryLabel: t.name,
           name: t.name,
+          leaderStudentId: t.leaderStudentId || null,
+          leaderName: t.leaderName || null,
+          leaderChestNo: t.leaderChestNo || null,
+          chestNo: t.leaderChestNo || t.chestNo || '',
           memberIds: t.memberIds || [],
           memberNames: t.memberNames || [],
           criteriaMarks,
@@ -422,7 +452,8 @@ export default function JudgePortal({ onNavigatePublic }) {
         judgeName: currentJudge.name,
         type: assignment.type,
         category: assignment.category,
-        scores: scoresPayload
+        scores: scoresPayload,
+        actorSession: judgeSession || { role: 'JUDGE', id: currentJudge.id }
       });
       refreshState();
       setActiveTab('submitted');
@@ -1123,14 +1154,15 @@ export default function JudgePortal({ onNavigatePublic }) {
                   e => e.competitionId === currentAssignment.competitionId
                 );
 
-                const isReturned = existingSheet && (existingSheet.status === 'RETURNED' || existingSheet.status === 'Correction Requested');
+                const isReturned = existingSheet && (
+                  existingSheet.isLocked === false ||
+                  ['returned', 'correction requested', 'reopened'].includes(String(existingSheet.status || '').toLowerCase())
+                );
                 const isApproved = existingSheet && (existingSheet.status === 'APPROVED' || existingSheet.status === 'Approved');
-                const isLocked = existingSheet && !isReturned;
+                const isCancelled = currentAssignment.scoringSessionCancelled === true || String(currentAssignment.status || '').toLowerCase() === 'cancelled';
+                const isLocked = Boolean((existingSheet && !isReturned) || isCancelled);
 
-                const isGeneral =
-                  (currentAssignment.type || '').toLowerCase() === 'general' ||
-                  (currentAssignment.type || '').toLowerCase() === 'group' ||
-                  (currentAssignment.category || '').toLowerCase() === 'general';
+                const isGeneral = isGroupOrGeneralProgramme(currentAssignment);
                 const evalCriteria = currentAssignment.evaluationCriteria || currentAssignment.criteria || [];
 
                 // Determine active candidates list
@@ -1142,8 +1174,13 @@ export default function JudgePortal({ onNavigatePublic }) {
                       teamId: ge.teamId,
                       teamName: ge.teamName,
                       entryIndex: ge.entryIndex || 1,
-                      name: ge.entryLabel || `${ge.teamName} (Entry #${ge.entryIndex || 1})`,
-                      chestNo: `${ge.teamId === 'team-1' ? 'T1' : 'T2'}-E${ge.entryIndex || 1}`
+                      leaderStudentId: ge.leaderStudentId || null,
+                      leaderName: ge.leaderName || null,
+                      leaderChestNo: ge.leaderChestNo || null,
+                      name: ge.entryLabel || (ge.leaderName ? `${ge.teamName} — Leader: ${ge.leaderName} (${ge.leaderChestNo || ''})` : `${ge.teamName} (Entry #${ge.entryIndex || 1})`),
+                      chestNo: ge.leaderChestNo || `${ge.teamId === 'team-1' ? 'T1' : 'T2'}-E${ge.entryIndex || 1}`,
+                      memberIds: ge.memberIds || [],
+                      memberNames: ge.memberNames || []
                     }));
                   } else {
                     activeCandidatesList = (storeData.teams || []).map(t => ({
@@ -1260,9 +1297,10 @@ export default function JudgePortal({ onNavigatePublic }) {
                             <option value="">-- Choose Registered Student --</option>
                             {(storeData.registeredStudents || [])
                               .filter(s => {
-                                if (currentAssignment.category && currentAssignment.category !== 'General') {
+                                const tax = resolveCompetitionTaxonomy(currentAssignment);
+                                if (tax.competitionCategory !== 'GENERAL' && tax.studentAgeCategory) {
                                   const sCat = (s.classCategory || s.category || '').toLowerCase().replace(/[\s_-]/g, '');
-                                  const cCat = (currentAssignment.category || '').toLowerCase().replace(/[\s_-]/g, '');
+                                  const cCat = tax.studentAgeCategory.toLowerCase().replace(/[\s_-]/g, '');
                                   if (sCat && sCat !== cCat) return false;
                                 }
                                 if (!candidateSearchQuery.trim()) return true;
@@ -1524,7 +1562,7 @@ export default function JudgePortal({ onNavigatePublic }) {
                   {mySubmittedEvaluations.map((ev) => {
                     const comp = (storeData.programmeAssignments || []).find(a => a.competitionId === ev.competitionId || a.id === ev.assignmentId);
                     const isApproved = ev.status === 'APPROVED' || ev.status === 'Approved';
-                    const isReturned = ev.status === 'RETURNED' || ev.status === 'Correction Requested';
+                    const isReturned = ev.isLocked === false || ['returned', 'correction requested', 'reopened'].includes(String(ev.status || '').toLowerCase());
 
                     return (
                       <div

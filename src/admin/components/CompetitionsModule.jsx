@@ -6,7 +6,7 @@ import {
   BookOpen, Mic, FileText, Loader2
 } from 'lucide-react';
 import { festivalStore } from '../data/festivalStore';
-import { normalizeCategoryName, resolveCompetitionTaxonomy, resolveEligibleTeamIds } from '../data/scoringEngine';
+import { normalizeCategoryName, resolveCompetitionTaxonomy, resolveEligibleTeamIds, isGroupOrGeneralProgramme } from '../data/scoringEngine';
 import ProgrammeChartDualModal from '../../components/ProgrammeChartDualModal';
 import UnifiedCompetitionFormModal from '../../components/UnifiedCompetitionFormModal';
 import {
@@ -313,26 +313,50 @@ export default function CompetitionsModule({ activeSection, userSession }) {
     setIsEnrollModalOpen(true);
   };
 
-  // Submit Enroll Participant(s)
+  // Submit Enroll Participant(s) or Group Leader
   const handleEnrollSubmit = async (e) => {
     e.preventDefault();
     if (enrollSelectedIds.length === 0) {
-      setFormError('Please select at least one eligible student candidate.');
+      setFormError(isGroupOrGeneralProgramme(activeComp)
+        ? 'Please select one student from the Student List as the Group Leader.'
+        : 'Please select at least one eligible student candidate.');
       return;
     }
     setFormError('');
     setIsParticipantSaving(true);
     try {
       const actor = userSession || { role: 'MAIN_ADMIN', name: 'Main Admin' };
-      const res = await festivalStore.enrollMultipleParticipantsForCompetition(activeComp.id, enrollSelectedIds, actor);
-      if (res.success) {
-        const count = res.enrolled?.length || 0;
-        const skippedNote = res.errors?.length ? ` (${res.errors.length} skipped: ${res.errors[0].reason})` : '';
-        showToast(`Saved to Firebase: Enrolled ${count} student(s) into ${activeComp.title || activeComp.competitionTitle}!${skippedNote}`);
-        setIsEnrollModalOpen(false);
-        refreshData();
-        if (isDetailsModalOpen && activeCompDetails) {
-          setActiveCompDetails(festivalStore.getCompetitionById(activeCompDetails.id));
+      const isGroupComp = isGroupOrGeneralProgramme(activeComp);
+      if (isGroupComp) {
+        const leaderId = enrollSelectedIds[0];
+        const leaderStu = students.find(s => s.id === leaderId);
+        if (!leaderStu) {
+          throw new Error('Selected Group Leader could not be found.');
+        }
+        const gRes = await festivalStore.registerGeneralTeamEntry({
+          competitionId: activeComp.id,
+          teamId: leaderStu.teamId,
+          leaderStudentId: leaderStu.id
+        }, actor);
+        if (gRes.success) {
+          showToast(`Group Entry registered: ${leaderStu.teamName} represented by Leader ${leaderStu.name} (${leaderStu.chestNo})!`);
+          setIsEnrollModalOpen(false);
+          refreshData();
+          if (isDetailsModalOpen && activeCompDetails) {
+            setActiveCompDetails(festivalStore.getCompetitionById(activeCompDetails.id));
+          }
+        }
+      } else {
+        const res = await festivalStore.enrollMultipleParticipantsForCompetition(activeComp.id, enrollSelectedIds, actor);
+        if (res.success) {
+          const count = res.enrolled?.length || 0;
+          const skippedNote = res.errors?.length ? ` (${res.errors.length} skipped: ${res.errors[0].reason})` : '';
+          showToast(`Saved to Firebase: Enrolled ${count} student(s) into ${activeComp.title || activeComp.competitionTitle}!${skippedNote}`);
+          setIsEnrollModalOpen(false);
+          refreshData();
+          if (isDetailsModalOpen && activeCompDetails) {
+            setActiveCompDetails(festivalStore.getCompetitionById(activeCompDetails.id));
+          }
         }
       }
     } catch (err) {
@@ -1332,8 +1356,8 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                           <th className="p-3">#</th>
                           <th className="p-3">Reg ID</th>
                           <th className="p-3">Chest No</th>
-                          <th className="p-3">Candidate Name</th>
-                          <th className="p-3">Team</th>
+                          <th className="p-3">{isGroupOrGeneralProgramme(activeCompDetails) ? 'Group Leader' : 'Candidate Name'}</th>
+                          <th className="p-3">{isGroupOrGeneralProgramme(activeCompDetails) ? 'Represented Team' : 'Team'}</th>
                           <th className="p-3">Category</th>
                           <th className="p-3 text-right">Actions</th>
                         </tr>
@@ -1489,8 +1513,12 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                 <UserPlus className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-stone-900">Enroll Candidate</h3>
-                <p className="text-xs text-stone-600 line-clamp-1">{activeComp.title || activeComp.competitionTitle}</p>
+                <h3 className="text-base font-bold text-stone-900">
+                  {isGroupOrGeneralProgramme(activeComp) ? 'Register Group Entry (Leader Only)' : 'Enroll Candidate'}
+                </h3>
+                <p className="text-xs text-stone-600 line-clamp-1">
+                  {activeComp.title || activeComp.competitionTitle} • {activeComp.classification === 'Off Stage' ? 'OFF STAGE' : 'ON STAGE'} • {isGroupOrGeneralProgramme(activeComp) ? 'GROUP' : 'INDIVIDUAL'}
+                </p>
               </div>
             </div>
 
@@ -1586,6 +1614,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                     );
                   }
 
+                  const isGroupMode = isGroupOrGeneralProgramme(activeComp);
                   return filteredList.map((s) => {
                     const alreadyIn = enrolledIds.has(s.id);
                     const isChecked = enrollSelectedIds.includes(s.id);
@@ -1598,14 +1627,19 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <input
-                            type="checkbox"
+                            type={isGroupMode ? 'radio' : 'checkbox'}
+                            name={isGroupMode ? 'groupLeaderSelect' : undefined}
                             disabled={alreadyIn}
                             checked={alreadyIn || isChecked}
                             onChange={() => {
                               if (alreadyIn) return;
-                              setEnrollSelectedIds((prev) =>
-                                prev.includes(s.id) ? prev.filter((id) => id !== s.id) : [...prev, s.id]
-                              );
+                              if (isGroupMode) {
+                                setEnrollSelectedIds([s.id]);
+                              } else {
+                                setEnrollSelectedIds((prev) =>
+                                  prev.includes(s.id) ? prev.filter((id) => id !== s.id) : [...prev, s.id]
+                                );
+                              }
                             }}
                             className="w-4 h-4 accent-[#A91F35] rounded shrink-0"
                           />
@@ -1621,7 +1655,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                         </div>
                         {alreadyIn && (
                           <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full shrink-0">
-                            Enrolled
+                            {isGroupMode ? 'Registered Leader' : 'Enrolled'}
                           </span>
                         )}
                       </label>
@@ -1630,15 +1664,44 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                 })()}
               </div>
 
+              {isGroupOrGeneralProgramme(activeComp) && (() => {
+                const selectedLeader = enrollSelectedIds[0] ? students.find(s => s.id === enrollSelectedIds[0]) : null;
+                return (
+                  <div className="p-3 rounded-xl bg-amber-50/80 border border-[#E6A916]/50 text-[11px] text-stone-800 space-y-1.5">
+                    <div className="font-bold text-[#A91F35] uppercase text-[10px] tracking-wider">
+                      Group Leader Summary (1 Leader = 1 Team Group Entry)
+                    </div>
+                    {selectedLeader ? (
+                      <div className="grid grid-cols-3 gap-2 pt-0.5">
+                        <div>
+                          <div className="text-[10px] text-stone-500">Leader Name</div>
+                          <div className="font-bold text-stone-900 truncate">{selectedLeader.name}</div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] text-stone-500">Chest No</div>
+                          <div className="font-mono font-bold text-[#A91F35]">{selectedLeader.chestNo}</div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] text-stone-500">Team</div>
+                          <div className="font-bold text-stone-900 truncate">{selectedLeader.teamName}</div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="text-stone-600">
+                        Select one student above as the Group Leader. Other group members are not required.
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 text-[11px] text-stone-600 space-y-1">
                 <div>
-                  • Classification: <strong>{activeComp.classification === 'Off Stage' ? 'OFF STAGE' : 'ON STAGE'}</strong> • Category: <strong>{activeComp.category}</strong> • Mode: <strong>{activeComp.type || 'Individual'}</strong>
-                  {activeComp.requiredMembers && (activeComp.type === 'Group' || activeComp.type === 'Team') ? ` (${activeComp.requiredMembers} Members/Entry)` : ''}
+                  • Classification: <strong>{activeComp.classification === 'Off Stage' ? 'OFF STAGE' : 'ON STAGE'}</strong> • Category: <strong>{activeComp.category}</strong> • Mode: <strong>{isGroupOrGeneralProgramme(activeComp) ? 'GROUP (Leader Only)' : (activeComp.type || 'Individual')}</strong>
                 </div>
                 <div>• Team Applicability: <strong>{activeComp.eligibility || 'Dazzlers & Dynamos'}</strong> (Dazzlers: {activeComp.dazzlersCount || 0}, Dynamos: {activeComp.dynamosCount || 0})</div>
                 <div>
-                  • Current enrollment: {activeComp.registeredCount || 0} candidate(s)
-                  {activeComp.maxParticipants ? ` (Capacity limit: ${activeComp.maxParticipants} max)` : ''}.
+                  • Current enrollment: {activeComp.registeredCount || 0} {isGroupOrGeneralProgramme(activeComp) ? 'group leader entry(s)' : 'candidate(s)'}.
                 </div>
               </div>
 

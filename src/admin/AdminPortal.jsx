@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { ShieldAlert } from 'lucide-react';
 import { signOut } from 'firebase/auth';
 import { auth } from '../firebase/config';
+import { festivalStore } from './data/festivalStore';
 import { getFirebaseAuthStatus } from '../services/unifiedAuthService';
 import AdminLogin from './components/AdminLogin';
 import AdminLayout from './components/AdminLayout';
@@ -91,11 +92,21 @@ export default function AdminPortal({ onNavigatePublic }) {
 
   const handleLoginSuccess = (session) => {
     setUserSession(session);
+    festivalStore.setCloudSyncScope({ role: 'MAIN_ADMIN' });
+    festivalStore.refreshEvaluationsAndResultsFromFirebase({ role: 'MAIN_ADMIN' }).catch(() => {});
     setActiveModule('dashboard');
   };
 
+  useEffect(() => {
+    if (userSession) {
+      festivalStore.setCloudSyncScope({ role: 'MAIN_ADMIN' });
+      festivalStore.refreshEvaluationsAndResultsFromFirebase({ role: 'MAIN_ADMIN' }).catch(() => {});
+    }
+  }, [userSession]);
+
   const handleLogout = async () => {
     sessionStorage.removeItem('dalenzia_admin_session');
+    festivalStore.setCloudSyncScope({ role: 'PUBLIC' });
     setFirebaseBlockedRole(null);
     setUserSession(null);
     try {
@@ -288,7 +299,7 @@ export default function AdminPortal({ onNavigatePublic }) {
       ) : activeModule === 'registration' || activeModule.startsWith('registration') ? (
         <RegistrationDeskModule userSession={userSession} portalRole="admin" />
       ) : activeModule.startsWith('judges') ? (
-        <JudgeManagementModule initialTab={getJudgeSubTab()} />
+        <JudgeManagementModule initialTab={getJudgeSubTab()} actorSession={userSession} portalRole="admin" />
       ) : activeModule === 'students' || activeModule.startsWith('students') ? (
         <StudentsModule activeSection={activeModule} />
       ) : activeModule === 'competitions' || activeModule.startsWith('competitions') ? (

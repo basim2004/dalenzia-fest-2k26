@@ -40,7 +40,9 @@ import {
   deleteCompetitionFromFirebase,
   fetchCompetitionsFromFirebase,
   syncEvaluationToFirebase,
+  fetchEvaluationsFromFirebase,
   syncPublishedResultToFirebase,
+  fetchPublishedResultsFromFirebase,
   syncScoringConfigToFirebase,
   syncCharterMigrationBackupToFirebase,
   subscribeToCompetitions,
@@ -641,6 +643,8 @@ class FestivalStore {
     if (conv) return { role: 'CONVENER' };
     const tl = readKey('dalenzia_teamleader_session');
     if (tl?.teamId) return { role: 'TEAM_LEADER', teamId: tl.teamId };
+    const jdg = readKey('dalenzia_judge_session');
+    if (jdg?.id || jdg?.judgeId) return { role: 'JUDGE', judgeId: jdg.id || jdg.judgeId };
     const stu = readKey('dalenzia_student_session');
     if (stu?.studentId || stu?.id) return { role: 'STUDENT', studentId: stu.studentId || stu.id };
     return { role: 'PUBLIC' };
@@ -658,7 +662,7 @@ class FestivalStore {
   setCloudSyncScope(scope = null) {
     if (typeof window === 'undefined') return;
     const resolvedScope = scope || this._detectActiveSessionScope();
-    const scopeKey = `${resolvedScope.role || 'PUBLIC'}::${resolvedScope.teamId || resolvedScope.studentId || ''}`;
+    const scopeKey = `${resolvedScope.role || 'PUBLIC'}::${resolvedScope.teamId || resolvedScope.judgeId || resolvedScope.studentId || ''}`;
     if (this._activeCloudScopeKey === scopeKey) return;
     this._activeCloudScopeKey = scopeKey;
     this._clearProtectedCloudListeners();
@@ -667,27 +671,36 @@ class FestivalStore {
     const noop = () => {};
 
     try {
-      if (role === 'MAIN_ADMIN' || role === 'SUPER_ADMIN' || role === 'ADMIN' || role === 'DEVELOPER' || role === 'CONVENER') {
+      if (role === 'MAIN_ADMIN' || role === 'SUPER_ADMIN' || role === 'ADMIN' || role === 'DEVELOPER' || role === 'CONVENER' || (role === 'JUDGE' && resolvedScope.judgeId)) {
         const unsubEvals = subscribeToEvaluations((cloudEvals) => {
           if (!Array.isArray(cloudEvals) || cloudEvals.length === 0) return;
           let changed = false;
+          const touchedCompIds = new Set();
           const map = new Map((this.data.submittedEvaluations || []).map(e => [e.id, e]));
           cloudEvals.forEach(ce => {
             if (!ce?.id) return;
+            if (role === 'JUDGE' && resolvedScope.judgeId && ce.judgeId !== resolvedScope.judgeId) return;
             const local = map.get(ce.id);
-            const remoteTs = new Date(ce.approvedAt || ce.submittedAt || ce.returnedAt || 0).getTime();
-            const localTs = local ? new Date(local.approvedAt || local.submittedAt || local.returnedAt || 0).getTime() : -1;
-            if (!local || remoteTs > localTs) {
+            const remoteTs = new Date(ce.correctedAt || ce.reopenedAt || ce.approvedAt || ce.submittedAt || ce.returnedAt || 0).getTime();
+            const localTs = local ? new Date(local.correctedAt || local.reopenedAt || local.approvedAt || local.submittedAt || local.returnedAt || 0).getTime() : -1;
+            if (!local || remoteTs > localTs || local.status !== ce.status) {
               map.set(ce.id, { ...ce });
+              if (ce.competitionId) touchedCompIds.add(ce.competitionId);
               changed = true;
             }
           });
           if (changed) {
             this.data.submittedEvaluations = Array.from(map.values());
+            if (role !== 'JUDGE') {
+              touchedCompIds.forEach(cid => {
+                try { this.recalculateCompetitionWorkflow(cid, { silent: true, skipFirebaseSync: true }); } catch {}
+              });
+            }
             this._recomputeStandingsIntoData(this.data);
             this.saveData();
+            this._notify();
           }
-        }, noop);
+        }, noop, resolvedScope);
         this._protectedCloudUnsubs.push(unsubEvals);
       }
 
@@ -773,14 +786,40 @@ class FestivalStore {
           const key = cr?.competitionId || cr?.id;
           if (!key) return;
           const local = map.get(key);
-          if (!local || Boolean(cr.isPublished) !== Boolean(local.isPublished) || cr.publishedAt !== local.publishedAt) {
-            map.set(key, { ...(local || {}), ...cr, id: cr.id || key, isPublished: cr.isPublished !== false });
+          const statusLower = String(cr.status || '').toLowerCase();
+          const normalizedPub = cr.isPublished === true && statusLower !== 'correction required' && statusLower !== 'cancelled';
+          if (
+            !local ||
+            Boolean(normalizedPub) !== Boolean(local.isPublished) ||
+            cr.publishedAt !== local.publishedAt ||
+            cr.status !== local.status ||
+            Number(cr.version || 0) !== Number(local.version || 0)
+          ) {
+            map.set(key, { ...(local || {}), ...cr, id: cr.id || key, isPublished: normalizedPub });
+            const comp = (this.data.programmeAssignments || []).find(a => a && (a.competitionId === key || a.id === key));
+            if (comp) {
+              comp.isPublished = normalizedPub;
+              if (statusLower === 'correction required') {
+                comp.status = 'Correction Required';
+                comp.resultStatus = 'Correction Required';
+                comp.wasReverted = true;
+              } else if (statusLower === 'cancelled') {
+                comp.status = 'Cancelled';
+                comp.resultStatus = 'Cancelled';
+                comp.scoringSessionCancelled = true;
+              } else if (normalizedPub) {
+                comp.status = 'APPROVED';
+                comp.resultStatus = 'Published';
+              }
+            }
             changed = true;
           }
         });
         if (changed) {
           this.data.resultPosters = Array.from(map.values());
+          this._recomputeStandingsIntoData(this.data);
           this.saveData();
+          this._notify();
         }
       }, noop);
       this._cloudUnsubs.push(unsubComps, unsubCfg, unsubSchedules, unsubPubResults);
@@ -1792,28 +1831,143 @@ class FestivalStore {
   }
 
   // =========================================================================
-  // METRICS & KPIS (Section 2: Judge Management Dashboard)
+  // ROLE-BASED AUTHORIZATION & METRICS (Judge Management Dashboard)
   // =========================================================================
+  _resolveJudgeControlActor(actorSession) {
+    if (actorSession !== undefined && actorSession !== null) {
+      const roleUpper = String(actorSession.role || actorSession.portalRole || '').toUpperCase();
+      const allowed = ['MAIN_ADMIN', 'SUPER_ADMIN', 'ADMIN', 'DEVELOPER', 'CONVENER'];
+      if (!allowed.includes(roleUpper)) {
+        throw new Error(`Unauthorized: Role "${roleUpper || 'UNKNOWN'}" does not have Judge Management or result control permissions.`);
+      }
+      return {
+        role: roleUpper === 'CONVENER' ? 'CONVENER' : 'ADMIN',
+        name: actorSession.user || actorSession.name || actorSession.displayName || (roleUpper === 'CONVENER' ? 'Festival Convener' : 'Main Admin'),
+        id: actorSession.id || actorSession.uid || ''
+      };
+    }
+    if (typeof window !== 'undefined') {
+      const detected = this._detectActiveSessionScope();
+      const roleUpper = String(detected?.role || '').toUpperCase();
+      if (!['MAIN_ADMIN', 'SUPER_ADMIN', 'ADMIN', 'DEVELOPER', 'CONVENER'].includes(roleUpper)) {
+        throw new Error('Unauthorized: Main Admin or Festival Convener authorization is required.');
+      }
+      const rawKey = roleUpper === 'CONVENER' ? 'dalenzia_convener_session' : 'dalenzia_admin_session';
+      let parsed = null;
+      try { parsed = JSON.parse(sessionStorage.getItem(rawKey) || 'null'); } catch {}
+      return {
+        role: roleUpper === 'CONVENER' ? 'CONVENER' : 'ADMIN',
+        name: parsed?.user || parsed?.name || (roleUpper === 'CONVENER' ? 'Festival Convener' : 'Main Admin'),
+        id: parsed?.id || ''
+      };
+    }
+    return { role: 'ADMIN', name: 'Fest Administrator', id: 'ADMIN' };
+  }
+
+  getCompetitionWorkflowStatus(comp = {}) {
+    if (!comp) return 'Pending Judge Marks';
+    if (comp.scoringSessionCancelled === true || String(comp.status || '').toLowerCase() === 'cancelled' || String(comp.resultStatus || '').toLowerCase() === 'cancelled') {
+      return 'Cancelled';
+    }
+    const activeEvals = (this.data.submittedEvaluations || []).filter(e =>
+      e &&
+      (e.competitionId === comp.competitionId || e.assignmentId === comp.id) &&
+      e.sessionCancelled !== true &&
+      String(e.status || '').toLowerCase() !== 'cancelled'
+    );
+    const hasReopened = activeEvals.some(e =>
+      ['reopened', 'returned', 'correction requested', 'correction required'].includes(String(e.status || '').toLowerCase())
+    );
+    if (hasReopened || comp.needsCorrectionRecalc === true || String(comp.resultStatus || '').toLowerCase() === 'correction required' || String(comp.status || '').toLowerCase() === 'correction required') {
+      return 'Correction Required';
+    }
+    if (comp.isPublished === true) {
+      return 'Published';
+    }
+    if (comp.resultStatus && ['Calculating', 'Calculated', 'Validation Required', 'Ready for Approval', 'Pending Judge Marks'].includes(comp.resultStatus)) {
+      return comp.resultStatus;
+    }
+    const assignedCount = Array.isArray(comp.assignedJudgeIds) ? comp.assignedJudgeIds.filter(Boolean).length : 0;
+    if (activeEvals.length === 0) return 'Pending Judge Marks';
+    if (assignedCount > 0 && activeEvals.length < assignedCount) return 'Validation Required';
+    return 'Ready for Approval';
+  }
+
   getJudgeStats() {
     const judges = Array.isArray(this.data.judges) ? this.data.judges : [];
     const assignments = Array.isArray(this.data.programmeAssignments) ? this.data.programmeAssignments : [];
-    const evaluations = Array.isArray(this.data.submittedEvaluations) ? this.data.submittedEvaluations : [];
+    const evaluations = (Array.isArray(this.data.submittedEvaluations) ? this.data.submittedEvaluations : [])
+      .filter(e => e && e.sessionCancelled !== true && String(e.status || '').toLowerCase() !== 'cancelled');
+
+    const activeAssignments = assignments.filter(a => a && a.scoringSessionCancelled !== true && String(a.status || '').toLowerCase() !== 'cancelled');
     const totalJudges = judges.length;
     const activeJudges = judges.filter(j => (j?.status || 'Active') === 'Active').length;
-    const assignedProgrammes = assignments.filter(a => Array.isArray(a?.assignedJudgeIds) && a.assignedJudgeIds.length > 0).length;
-    const pendingEvaluations = assignments.filter(a =>
-      Array.isArray(a?.assignedJudgeIds) && a.assignedJudgeIds.length > 0 && (a.status === 'In Progress' || a.status === 'Assigned' || a.status === 'Pending Approval')
+
+    const assignedJudgeSet = new Set();
+    let expectedSheets = 0;
+    let submittedSheetsCount = 0;
+    let pendingJudgeAssignments = 0;
+    let assignedProgrammes = 0;
+    let competitionsAwaitingResults = 0;
+    let resultsReadyForApproval = 0;
+    let publishedResults = 0;
+    let resultsRequiringCorrection = 0;
+    let pendingEvaluations = 0;
+
+    activeAssignments.forEach((a) => {
+      const judgeIds = Array.isArray(a.assignedJudgeIds) ? Array.from(new Set(a.assignedJudgeIds.filter(Boolean))) : [];
+      if (judgeIds.length > 0) {
+        assignedProgrammes += 1;
+        judgeIds.forEach(jId => assignedJudgeSet.add(jId));
+      } else {
+        pendingJudgeAssignments += 1;
+      }
+
+      const compEvals = evaluations.filter(e =>
+        (e.competitionId === a.competitionId || e.assignmentId === a.id) &&
+        !['reopened', 'returned', 'correction requested', 'correction required'].includes(String(e.status || '').toLowerCase())
+      );
+      expectedSheets += judgeIds.length;
+      submittedSheetsCount += compEvals.length;
+
+      const wfStatus = this.getCompetitionWorkflowStatus(a);
+      if (wfStatus === 'Published') {
+        publishedResults += 1;
+      } else if (wfStatus === 'Ready for Approval') {
+        resultsReadyForApproval += 1;
+        competitionsAwaitingResults += 1;
+        pendingEvaluations += 1;
+      } else if (wfStatus === 'Correction Required') {
+        resultsRequiringCorrection += 1;
+        competitionsAwaitingResults += 1;
+        pendingEvaluations += 1;
+      } else {
+        competitionsAwaitingResults += 1;
+        if (judgeIds.length > 0) pendingEvaluations += 1;
+      }
+    });
+
+    const cancelledSessions = assignments.filter(a =>
+      a && (a.scoringSessionCancelled === true || String(a.status || '').toLowerCase() === 'cancelled')
     ).length;
-    const submittedResults = evaluations.length;
-    const completedEvaluations = assignments.filter(a => a?.status === 'Approved' || a?.isPublished).length;
 
     return {
       totalJudges,
       activeJudges,
+      assignedJudges: assignedJudgeSet.size,
+      pendingJudgeAssignments,
       assignedProgrammes,
+      expectedSheets,
+      submittedSheets: submittedSheetsCount,
+      marksSubmissionRate: expectedSheets > 0 ? Math.min(100, Math.round((submittedSheetsCount / expectedSheets) * 100)) : 0,
+      competitionsAwaitingResults,
+      resultsReadyForApproval,
+      publishedResults,
+      resultsRequiringCorrection,
+      cancelledSessions,
       pendingEvaluations,
-      submittedResults,
-      completedEvaluations
+      submittedResults: evaluations.length,
+      completedEvaluations: publishedResults
     };
   }
 
@@ -1913,7 +2067,8 @@ class FestivalStore {
     return this.data.programmeAssignments.find(a => a.id === id);
   }
 
-  async assignJudgesToProgramme({ competitionId, judgeIds, criteria, instructions, mode = 'replace' } = {}) {
+  async assignJudgesToProgramme({ competitionId, judgeIds, criteria, instructions, mode = 'replace', actorSession } = {}) {
+    const actor = this._resolveJudgeControlActor(actorSession);
     const targetCompId = String(competitionId || '').trim();
     if (!targetCompId) {
       throw new Error('Please select a competition / programme to assign.');
@@ -1983,6 +2138,7 @@ class FestivalStore {
 
     // Update each judge's assignedCompIds safely & notify newly added judges
     this._syncJudgeAssignedCompIdsFromAssignments(this.data);
+    this.recalculateCompetitionWorkflow(assignment.competitionId || assignment.id, { silent: true, skipFirebaseSync: true });
     const newlyAddedIds = nextJudgeIds.filter(jId => !previousJudgeIds.includes(jId));
     newlyAddedIds.forEach(jId => {
       const judge = judges.find(j => j && j.id === jId);
@@ -2002,13 +2158,16 @@ class FestivalStore {
 
     this.addAuditLog(
       'PROGRAMME_ASSIGNED',
-      `Assigned ${nextJudgeIds.length} judge(s) to ${assignment.competitionTitle || assignment.title} (${assignment.competitionCode || assignment.code})`
+      `Assigned ${nextJudgeIds.length} judge(s) to ${assignment.competitionTitle || assignment.title} (${assignment.competitionCode || assignment.code})`,
+      actor.name
     );
     this.saveData();
+    this._notify();
     return { success: true, assignment };
   }
 
-  removeJudgeFromProgramme(assignmentId, judgeId) {
+  removeJudgeFromProgramme(assignmentId, judgeId, actorSession) {
+    const actor = this._resolveJudgeControlActor(actorSession);
     const assignment = (this.data.programmeAssignments || []).find(a =>
       a && (a.id === assignmentId || a.competitionId === assignmentId)
     );
@@ -2018,10 +2177,12 @@ class FestivalStore {
     assignment.assignedJudgeIds = prevJudgeIds.filter(id => id !== judgeId);
     assignment.updatedAt = new Date().toISOString();
     this._syncJudgeAssignedCompIdsFromAssignments(this.data);
+    this.recalculateCompetitionWorkflow(assignment.competitionId || assignment.id, { silent: true, skipFirebaseSync: true });
     syncCompetitionToFirebase(assignment).catch(() => {});
 
-    this.addAuditLog('JUDGE_REMOVED', `Removed judge ${judgeId} from assignment ${assignmentId}`);
+    this.addAuditLog('JUDGE_REMOVED', `Removed judge ${judgeId} from competition ${assignment.competitionTitle || assignmentId}`, actor.name);
     this.saveData();
+    this._notify();
     return { success: true, assignment };
   }
 
@@ -2130,13 +2291,36 @@ class FestivalStore {
     type = 'Individual',
     category = 'General',
     scores = [],
-    remarks = ''
+    remarks = '',
+    actorSession = null
   }) {
     const compId = competitionId || assignmentId;
     const assignment = (this.data.programmeAssignments || []).find(a =>
       a.competitionId === compId || a.id === compId || a.competitionCode === compId
     );
     if (!assignment) throw new Error('Target competition not found.');
+    if (assignment.scoringSessionCancelled === true || String(assignment.status || '').toLowerCase() === 'cancelled') {
+      throw new Error('This scoring session has been cancelled. Marks cannot be submitted unless Admin/Convener starts a replacement scoring session.');
+    }
+
+    const assignedJudgeIds = Array.isArray(assignment.assignedJudgeIds) ? assignment.assignedJudgeIds.filter(Boolean) : [];
+    const callerRole = String(actorSession?.role || (typeof window !== 'undefined' ? this._detectActiveSessionScope()?.role : '') || '').toUpperCase();
+    const isAdminOrConvener = ['MAIN_ADMIN', 'SUPER_ADMIN', 'ADMIN', 'DEVELOPER', 'CONVENER'].includes(callerRole);
+    if (!isAdminOrConvener && assignedJudgeIds.length > 0 && !assignedJudgeIds.includes(judgeId)) {
+      throw new Error(`Unauthorized: Judge ${judgeId} is not assigned to evaluate ${assignment.competitionTitle || assignment.title}.`);
+    }
+
+    let existing = (this.data.submittedEvaluations || []).find(
+      e => (e.competitionId === assignment.competitionId || e.assignmentId === assignment.id) &&
+        e.judgeId === judgeId &&
+        e.sessionCancelled !== true &&
+        String(e.status || '').toLowerCase() !== 'cancelled'
+    );
+
+    const isExistingReopened = existing && ['returned', 'correction requested', 'correction required', 'reopened', 'draft'].includes(String(existing.status || '').toLowerCase());
+    if (existing && !isExistingReopened && !isAdminOrConvener) {
+      throw new Error('Submission Locked: Marks have already been submitted and cannot be edited or deleted by a judge. Only Admin or Convener can reopen for correction.');
+    }
 
     const now = new Date().toISOString();
     const isGroup = isGroupOrGeneralProgramme({
@@ -2234,28 +2418,27 @@ class FestivalStore {
       registeredStudents: this.data.registeredStudents || []
     });
 
-    // Check if an existing evaluation sheet exists for this judge & competition
-    let existing = (this.data.submittedEvaluations || []).find(
-      e => (e.competitionId === assignment.competitionId || e.assignmentId === assignment.id) && e.judgeId === judgeId
-    );
-
     if (existing) {
       existing.revisionHistory = existing.revisionHistory || [];
+      existing.correctionHistory = existing.correctionHistory || [];
       if (existing.scores && existing.scores.length > 0) {
-        existing.revisionHistory.push({
+        const snapshot = {
+          id: `REV-${Date.now().toString().slice(-5)}`,
           scores: JSON.parse(JSON.stringify(existing.scores)),
           submittedAt: existing.submittedAt,
           previousStatus: existing.status,
-          returnReason: existing.returnReason || null,
-          returnedByName: existing.returnedByName || null,
+          returnReason: existing.returnReason || existing.reopenReason || null,
+          returnedByName: existing.returnedByName || existing.reopenedBy || null,
           resubmittedAt: now
-        });
+        };
+        existing.revisionHistory.push(snapshot);
       }
       existing.scores = validatedScores;
       existing.calculatedResults = previewCalc;
       existing.submittedAt = now;
-      existing.status = 'Pending Approval';
-      existing.statusNote = 'Submitted via Judge Portal (Awaiting Admin / Convener Approval)';
+      existing.status = 'Calculated';
+      existing.isLocked = true;
+      existing.statusNote = 'Submitted & Automatically Calculated (Locked against Judge edits)';
       existing.remarks = remarks;
       existing.type = isGroup ? 'Group' : 'Individual';
       existing.category = normalizeCategoryName(assignment.category, { migrateLegacy: true });
@@ -2263,9 +2446,12 @@ class FestivalStore {
       existing.returnReason = null;
       existing.returnedByRole = null;
       existing.returnedByName = null;
+      existing.reopenReason = null;
+      existing.reopenedAt = null;
+      existing.reopenedBy = null;
     } else {
       existing = {
-        id: `EVAL-${Date.now().toString().slice(-6)}`,
+        id: `EVAL-${assignment.competitionId}-${judgeId}-${Date.now().toString().slice(-5)}`,
         assignmentId: assignment.id,
         competitionId: assignment.competitionId,
         competitionCode: assignment.competitionCode,
@@ -2273,15 +2459,19 @@ class FestivalStore {
         type: isGroup ? 'Group' : 'Individual',
         category: normalizeCategoryName(assignment.category, { migrateLegacy: true }),
         classification: assignment.classification,
+        sessionNumber: assignment.scoringSessionNumber || 1,
+        sessionCancelled: false,
         judgeId,
         judgeName,
         submittedAt: now,
-        status: 'Pending Approval',
-        statusNote: 'Submitted via Judge Portal (Awaiting Admin / Convener Approval)',
+        status: 'Calculated',
+        isLocked: true,
+        statusNote: 'Submitted & Automatically Calculated (Locked against Judge edits)',
         scores: validatedScores,
         calculatedResults: previewCalc,
         remarks,
-        revisionHistory: []
+        revisionHistory: [],
+        correctionHistory: []
       };
       if (!Array.isArray(this.data.submittedEvaluations)) {
         this.data.submittedEvaluations = [];
@@ -2289,8 +2479,7 @@ class FestivalStore {
       this.data.submittedEvaluations.push(existing);
     }
 
-    // Pending approval: unapproved submissions never credit standings
-    assignment.status = 'Pending Approval';
+    assignment.needsCorrectionRecalc = false;
     assignment.convenerApproved = false;
     assignment.adminApproved = false;
     assignment.approvedByRole = null;
@@ -2306,7 +2495,10 @@ class FestivalStore {
       judge.evaluationStatus = 'Submitted';
     }
 
+    // Routine automatic calculation & validation immediately upon submission
+    const workflow = this.recalculateCompetitionWorkflow(assignment.competitionId, { skipFirebaseSync: true });
     this.recalculateApprovedTeamPoints();
+
     syncEvaluationToFirebase(existing).catch(() => {});
     syncCompetitionToFirebase(assignment).catch(() => {});
 
@@ -2314,18 +2506,404 @@ class FestivalStore {
       judgeId,
       recipientName: judgeName,
       type: 'Submission',
-      title: 'Marks Submitted Successfully',
-      message: `Your evaluation sheet for ${assignment.competitionTitle} has been submitted and is pending Admin / Convener approval.`
+      title: 'Marks Submitted & Automatically Calculated',
+      message: `Your evaluation sheet for ${assignment.competitionTitle} is locked and queued (${workflow.resultStatus}).`
     });
 
     this.addAuditLog(
       'MARKS_SUBMITTED',
-      `${judgeName} (${judgeId}) submitted marks for ${assignment.competitionTitle} (${validatedScores.length} entries, Pending Approval)`
+      `${judgeName} (${judgeId}) submitted marks for ${assignment.competitionTitle} (${validatedScores.length} entries, Auto-Status: ${workflow.resultStatus})`,
+      judgeName
     );
 
     this.saveData();
     this._notify();
-    return { success: true, evaluation: existing, assignment, calculatedPreview: previewCalc, tieWarnings: entryValidation.warnings };
+    return {
+      success: true,
+      evaluation: existing,
+      assignment,
+      workflow,
+      calculatedPreview: workflow.calculatedResults || previewCalc,
+      tieWarnings: entryValidation.warnings
+    };
+  }
+
+  // =========================================================================
+  // AUTOMATIC CALCULATION & WORKFLOW STATUS ENGINE (ZERO MANUAL VERIFY NEEDED)
+  // =========================================================================
+  recalculateCompetitionWorkflow(competitionId, { aggregationMode, tieBreakerRule, silent = false, skipFirebaseSync = false } = {}) {
+    const assignment = (this.data.programmeAssignments || []).find(a =>
+      a && (a.competitionId === competitionId || a.id === competitionId || a.competitionCode === competitionId)
+    );
+    if (!assignment) return null;
+
+    const resolvedMode = aggregationMode || assignment.aggregationMode || 'average';
+    assignment.aggregationMode = resolvedMode;
+
+    if (assignment.scoringSessionCancelled === true || String(assignment.status || '').toLowerCase() === 'cancelled') {
+      assignment.calculationStatus = 'Cancelled';
+      assignment.resultStatus = 'Cancelled';
+      assignment.isPublished = false;
+      if (!skipFirebaseSync) syncCompetitionToFirebase(assignment).catch(() => {});
+      return {
+        competitionId: assignment.competitionId,
+        calculationStatus: 'Cancelled',
+        resultStatus: 'Cancelled',
+        calculatedResults: null,
+        validationSummary: { errors: [], warnings: ['Scoring session cancelled.'] }
+      };
+    }
+
+    const sessionEvals = (this.data.submittedEvaluations || []).filter(e =>
+      e &&
+      (e.competitionId === assignment.competitionId || e.assignmentId === assignment.id) &&
+      e.sessionCancelled !== true &&
+      String(e.status || '').toLowerCase() !== 'cancelled'
+    );
+
+    const assignedJudgeIds = Array.isArray(assignment.assignedJudgeIds)
+      ? Array.from(new Set(assignment.assignedJudgeIds.filter(Boolean)))
+      : [];
+
+    const reopenedEvals = sessionEvals.filter(e =>
+      ['reopened', 'returned', 'correction requested', 'correction required'].includes(String(e.status || '').toLowerCase())
+    );
+    const activeEvals = sessionEvals.filter(e => !reopenedEvals.includes(e));
+
+    const submittedJudgeIds = activeEvals.map(e => e.judgeId).filter(Boolean);
+    const missingJudgeIds = assignedJudgeIds.filter(jId => !submittedJudgeIds.includes(jId));
+
+    const agg = this.calculateAggregatedResults(assignment.competitionId, {
+      aggregationMode: resolvedMode,
+      tieBreakerRule: tieBreakerRule || 'criteria_weight'
+    });
+
+    const validationErrors = [];
+    const validationWarnings = [];
+
+    if (activeEvals.length === 0 && reopenedEvals.length === 0) {
+      assignment.calculationStatus = 'Pending Judge Marks';
+      assignment.resultStatus = assignment.wasReverted ? 'Correction Required' : 'Pending Judge Marks';
+      if (!assignment.isPublished && !assignment.wasReverted) {
+        assignment.status = assignedJudgeIds.length > 0 ? 'Assigned' : 'Pending Judge Marks';
+      }
+      assignment.calculatedResults = null;
+      assignment.validationSummary = {
+        expectedJudgesCount: assignedJudgeIds.length,
+        submittedJudgesCount: 0,
+        missingJudgeIds,
+        reopenedCount: 0,
+        errors: [],
+        warnings: assignedJudgeIds.length === 0 ? ['No judges assigned yet.'] : ['Awaiting judge mark submissions.'],
+        hasTie: false,
+        tieDetails: []
+      };
+      if (!skipFirebaseSync) syncCompetitionToFirebase(assignment).catch(() => {});
+      if (!silent) this._notify();
+      return {
+        competitionId: assignment.competitionId,
+        calculationStatus: assignment.calculationStatus,
+        resultStatus: assignment.resultStatus,
+        calculatedResults: null,
+        validationSummary: assignment.validationSummary
+      };
+    }
+
+    // Check participant score consistency & missing judge coverage
+    if (missingJudgeIds.length > 0) {
+      validationWarnings.push(`Missing marks from ${missingJudgeIds.length} assigned judge(s): ${missingJudgeIds.join(', ')}.`);
+    }
+
+    const expectedEntryCount = agg?.rankedParticipants?.length || 0;
+    activeEvals.forEach(ev => {
+      const sheetCount = Array.isArray(ev.scores) ? ev.scores.length : 0;
+      if (sheetCount === 0) {
+        validationErrors.push(`Empty score sheet submitted by ${ev.judgeName || ev.judgeId}.`);
+      } else if (expectedEntryCount > 0 && sheetCount < expectedEntryCount) {
+        validationWarnings.push(`Partial participant coverage in ${ev.judgeName || ev.judgeId}'s sheet (${sheetCount}/${expectedEntryCount}).`);
+      }
+    });
+
+    const tieMode = this.getScoringConfig()?.tieHandlingMode || 'FLAG_FOR_ADMIN';
+    if (agg?.hasTie) {
+      validationWarnings.push(`Tie detected across ${agg.tieDetails.length} podium rank(s) (Mode: ${tieMode}).`);
+    }
+
+    const calculatedPayload = agg
+      ? {
+          competitionId: assignment.competitionId,
+          competitionCode: assignment.competitionCode,
+          competitionTitle: assignment.competitionTitle || assignment.title,
+          category: assignment.category,
+          classification: assignment.classification,
+          isGroup: isGroupOrGeneralProgramme(assignment),
+          maxMarks: Number(assignment.maxMarks || assignment.totalMaxMarks || 100),
+          aggregationMode: resolvedMode,
+          positionPointRule: agg.positionPointRule,
+          hasTie: agg.hasTie,
+          tieDetails: agg.tieDetails,
+          isGradePointsActive: agg.isGradePointsActive,
+          hasConfiguredGradeThresholds: agg.hasConfiguredGradeThresholds,
+          entries: agg.rankedParticipants,
+          winners: {
+            first: agg.rankedParticipants[0] || null,
+            second: agg.rankedParticipants[1] || null,
+            third: agg.rankedParticipants[2] || null
+          },
+          calculatedAt: new Date().toISOString()
+        }
+      : null;
+
+    assignment.calculatedResults = calculatedPayload;
+    assignment.calculationStatus = validationErrors.length > 0 ? 'Validation Required' : 'Calculated';
+
+    if (reopenedEvals.length > 0 || assignment.needsCorrectionRecalc === true) {
+      assignment.resultStatus = 'Correction Required';
+      if (!assignment.isPublished) assignment.status = 'Correction Required';
+    } else if (assignment.isPublished === true) {
+      assignment.resultStatus = 'Published';
+      assignment.status = 'APPROVED';
+    } else if (validationErrors.length > 0 || missingJudgeIds.length > 0 || (agg?.hasTie && tieMode === 'FLAG_FOR_ADMIN')) {
+      assignment.resultStatus = 'Validation Required';
+      assignment.status = 'Validation Required';
+    } else {
+      assignment.resultStatus = 'Ready for Approval';
+      assignment.status = 'Ready for Approval';
+    }
+
+    assignment.validationSummary = {
+      expectedJudgesCount: assignedJudgeIds.length,
+      submittedJudgesCount: activeEvals.length,
+      missingJudgeIds,
+      reopenedCount: reopenedEvals.length,
+      errors: validationErrors,
+      warnings: validationWarnings,
+      hasTie: Boolean(agg?.hasTie),
+      tieDetails: agg?.tieDetails || []
+    };
+
+    if (!skipFirebaseSync) {
+      syncCompetitionToFirebase(assignment).catch(() => {});
+    }
+    if (!silent) {
+      this.saveData();
+      this._notify();
+    }
+
+    return {
+      competitionId: assignment.competitionId,
+      calculationStatus: assignment.calculationStatus,
+      resultStatus: assignment.resultStatus,
+      calculatedResults: assignment.calculatedResults,
+      validationSummary: assignment.validationSummary,
+      agg
+    };
+  }
+
+  reopenJudgeEvaluation(competitionId, evalIdOrJudgeId, { reason = '', actorSession } = {}) {
+    const actor = this._resolveJudgeControlActor(actorSession);
+    const trimmedReason = String(reason || '').trim();
+    if (!trimmedReason) {
+      throw new Error('A mandatory correction reason is required to reopen judge marks.');
+    }
+
+    const assignment = (this.data.programmeAssignments || []).find(a =>
+      a && (a.competitionId === competitionId || a.id === competitionId || a.competitionCode === competitionId)
+    );
+    if (!assignment) throw new Error('Target competition not found.');
+
+    const evalItem = (this.data.submittedEvaluations || []).find(e =>
+      e &&
+      (e.competitionId === assignment.competitionId || e.assignmentId === assignment.id) &&
+      (e.id === evalIdOrJudgeId || e.judgeId === evalIdOrJudgeId) &&
+      e.sessionCancelled !== true &&
+      String(e.status || '').toLowerCase() !== 'cancelled'
+    );
+    if (!evalItem) throw new Error('Target submitted judge sheet not found.');
+
+    const now = new Date().toISOString();
+    const prevSnapshot = {
+      id: `REOPEN-${Date.now().toString().slice(-5)}`,
+      action: 'REOPENED_FOR_CORRECTION',
+      judgeId: evalItem.judgeId,
+      judgeName: evalItem.judgeName,
+      previousScores: JSON.parse(JSON.stringify(evalItem.scores || [])),
+      previousStatus: evalItem.status,
+      reason: trimmedReason,
+      actorName: actor.name,
+      actorRole: actor.role,
+      timestamp: now
+    };
+
+    evalItem.revisionHistory = evalItem.revisionHistory || [];
+    evalItem.revisionHistory.push(prevSnapshot);
+    evalItem.correctionHistory = evalItem.correctionHistory || [];
+    evalItem.correctionHistory.unshift(prevSnapshot);
+
+    evalItem.status = 'Reopened';
+    evalItem.isLocked = false;
+    evalItem.reopenReason = trimmedReason;
+    evalItem.returnReason = trimmedReason;
+    evalItem.reopenedBy = actor.name;
+    evalItem.reopenedByRole = actor.role;
+    evalItem.returnedByName = actor.name;
+    evalItem.returnedByRole = actor.role;
+    evalItem.reopenedAt = now;
+    evalItem.returnedAt = now;
+
+    assignment.correctionHistory = assignment.correctionHistory || [];
+    assignment.correctionHistory.unshift({
+      ...prevSnapshot,
+      evalId: evalItem.id,
+      competitionId: assignment.competitionId,
+      competitionTitle: assignment.competitionTitle || assignment.title
+    });
+
+    this.data.resultCorrectionHistory = this.data.resultCorrectionHistory || [];
+    this.data.resultCorrectionHistory.unshift({
+      ...prevSnapshot,
+      evalId: evalItem.id,
+      competitionId: assignment.competitionId,
+      competitionTitle: assignment.competitionTitle || assignment.title
+    });
+
+    assignment.resultStatus = 'Correction Required';
+    if (!assignment.isPublished) {
+      assignment.status = 'Correction Required';
+    }
+
+    this.recalculateCompetitionWorkflow(assignment.competitionId, { silent: true, skipFirebaseSync: true });
+    syncEvaluationToFirebase(evalItem).catch(() => {});
+    syncCompetitionToFirebase(assignment).catch(() => {});
+
+    this.addNotification({
+      judgeId: evalItem.judgeId,
+      recipientName: evalItem.judgeName,
+      type: 'Correction',
+      title: 'Mark Sheet Reopened for Correction',
+      message: `${actor.name} (${actor.role}) reopened your evaluation for ${assignment.competitionTitle || assignment.title}. Reason: "${trimmedReason}"`
+    });
+    this.addAuditLog(
+      'EVALUATION_REOPENED',
+      `Reopened marksheet ${evalItem.id} (${evalItem.judgeName}) for ${assignment.competitionTitle || assignment.title}. Reason: ${trimmedReason}`,
+      actor.name
+    );
+
+    this.saveData();
+    this._notify();
+    return { success: true, evaluation: evalItem, assignment };
+  }
+
+  adminCorrectJudgeEvaluation({ competitionId, evalId, judgeId, updatedScores = [], reason = '', actorSession, aggregationMode } = {}) {
+    const actor = this._resolveJudgeControlActor(actorSession);
+    const trimmedReason = String(reason || '').trim();
+    if (!trimmedReason) {
+      throw new Error('A mandatory correction reason is required before saving corrected marks.');
+    }
+
+    const assignment = (this.data.programmeAssignments || []).find(a =>
+      a && (a.competitionId === competitionId || a.id === competitionId || a.competitionCode === competitionId)
+    );
+    if (!assignment) throw new Error('Target competition not found.');
+    if (assignment.scoringSessionCancelled === true || String(assignment.status || '').toLowerCase() === 'cancelled') {
+      throw new Error('Cannot correct marks on a cancelled scoring session.');
+    }
+
+    const evalItem = (this.data.submittedEvaluations || []).find(e =>
+      e &&
+      (e.competitionId === assignment.competitionId || e.assignmentId === assignment.id) &&
+      (evalId ? e.id === evalId : e.judgeId === judgeId) &&
+      e.sessionCancelled !== true &&
+      String(e.status || '').toLowerCase() !== 'cancelled'
+    );
+    if (!evalItem) throw new Error('Target judge evaluation sheet not found.');
+
+    const isGroup = isGroupOrGeneralProgramme(assignment);
+    const maxMarks = Number(assignment.maxMarks || assignment.totalMaxMarks || 100);
+    const validation = validateMarkEntries(updatedScores, { maxMarks, isGroup });
+    if (!validation.isValid) {
+      throw new Error(validation.errors[0] || 'Corrected marks payload failed validation.');
+    }
+
+    const sanitizedScores = updatedScores.map(sc => {
+      const total = Number(sc.total ?? sc.score ?? sc.marks ?? 0);
+      return {
+        ...sc,
+        total,
+        criteriaMarks: sc.criteriaMarks || {},
+        remarks: sc.remarks || 'Admin/Convener Verified Correction'
+      };
+    }).sort((a, b) => b.total - a.total);
+
+    const now = new Date().toISOString();
+    const historyRecord = {
+      id: `MCOR-${Date.now().toString().slice(-6)}`,
+      action: 'MARKS_CORRECTED',
+      competitionId: assignment.competitionId,
+      competitionTitle: assignment.competitionTitle || assignment.title,
+      evalId: evalItem.id,
+      judgeId: evalItem.judgeId,
+      judgeName: evalItem.judgeName,
+      previousScores: JSON.parse(JSON.stringify(evalItem.scores || [])),
+      correctedScores: JSON.parse(JSON.stringify(sanitizedScores)),
+      reason: trimmedReason,
+      actorName: actor.name,
+      actorRole: actor.role,
+      correctedBy: `${actor.name} (${actor.role})`,
+      timestamp: now
+    };
+
+    evalItem.correctionHistory = evalItem.correctionHistory || [];
+    evalItem.correctionHistory.unshift(historyRecord);
+    evalItem.revisionHistory = evalItem.revisionHistory || [];
+    evalItem.revisionHistory.push(historyRecord);
+
+    evalItem.scores = sanitizedScores;
+    evalItem.status = 'Calculated';
+    evalItem.isLocked = true;
+    evalItem.correctedAt = now;
+    evalItem.correctedBy = actor.name;
+    evalItem.correctedByRole = actor.role;
+    evalItem.correctionReason = trimmedReason;
+    evalItem.reopenReason = null;
+    evalItem.returnReason = null;
+
+    assignment.correctionHistory = assignment.correctionHistory || [];
+    assignment.correctionHistory.unshift(historyRecord);
+    assignment.needsCorrectionRecalc = false;
+    assignment.wasCorrectedAfterRevert = Boolean(assignment.wasReverted);
+
+    this.data.resultCorrectionHistory = this.data.resultCorrectionHistory || [];
+    this.data.resultCorrectionHistory.unshift(historyRecord);
+
+    // Recalculate competition averages, grades, ties, and ranks automatically (Ready for Approval)
+    const wf = this.recalculateCompetitionWorkflow(assignment.competitionId, {
+      aggregationMode: aggregationMode || assignment.aggregationMode,
+      silent: true,
+      skipFirebaseSync: true
+    });
+
+    // If not published right now, ensure status transitions to Ready for Approval when complete
+    if (!assignment.isPublished) {
+      const activeMissing = wf?.validationSummary?.missingJudgeIds?.length || 0;
+      const errLen = wf?.validationSummary?.errors?.length || 0;
+      assignment.resultStatus = (errLen === 0 && activeMissing === 0) ? 'Ready for Approval' : 'Validation Required';
+      assignment.status = assignment.resultStatus;
+    }
+
+    this.recalculateApprovedTeamPoints();
+    syncEvaluationToFirebase(evalItem).catch(() => {});
+    syncCompetitionToFirebase(assignment).catch(() => {});
+
+    this.addAuditLog(
+      'JUDGE_MARKS_CORRECTED',
+      `Corrected marks for ${assignment.competitionTitle || assignment.title} (${evalItem.judgeName}) by ${actor.name} (${actor.role}). Reason: ${trimmedReason}`,
+      actor.name
+    );
+
+    this.saveData();
+    this._notify();
+    return { success: true, evaluation: evalItem, assignment, workflow: wf, historyRecord };
   }
 
   // =========================================================================
@@ -2622,79 +3200,113 @@ class FestivalStore {
   // [Delegated to authoritative calculateAggregatedResults below]
 
   // =========================================================================
-  // RESULT PUBLICATION & POSTER GENERATION (Sections 8 & 9)
+  // RESULT PUBLICATION, REVERT, REPUBLISH & SESSION CANCELLATION
   // =========================================================================
-  verifyAndPublishResult(competitionId) {
-    const agg = this.calculateAggregatedResults(competitionId);
-    if (!agg) throw new Error('No evaluation sheets available to calculate results');
+  _publishCompetitionResultInternal(competitionId, { actorSession, aggregationMode, tieBreakerRule, notes = '', isRepublish = false } = {}) {
+    const actor = this._resolveJudgeControlActor(actorSession);
+    const assignment = (this.data.programmeAssignments || []).find(a =>
+      a && (a.competitionId === competitionId || a.id === competitionId || a.competitionCode === competitionId)
+    );
+    if (!assignment) throw new Error('Assignment / competition not found.');
+    if (assignment.scoringSessionCancelled === true || String(assignment.status || '').toLowerCase() === 'cancelled') {
+      throw new Error('Cannot publish a cancelled scoring session. Start a replacement scoring session first.');
+    }
 
-    const assignment = this.data.programmeAssignments.find(a => a.competitionId === competitionId);
-    if (!assignment) throw new Error('Assignment not found');
+    const wf = this.recalculateCompetitionWorkflow(assignment.competitionId, {
+      aggregationMode: aggregationMode || assignment.aggregationMode,
+      tieBreakerRule: tieBreakerRule || 'criteria_weight',
+      silent: true,
+      skipFirebaseSync: true
+    });
+    const agg = wf?.agg;
+    if (!agg || !Array.isArray(agg.rankedParticipants) || agg.rankedParticipants.length === 0) {
+      throw new Error('No evaluation sheets available to calculate or publish results.');
+    }
+    if ((wf.validationSummary?.reopenedCount || 0) > 0) {
+      throw new Error('One or more judge evaluation sheets are currently reopened for correction. Complete or save the correction before publishing.');
+    }
+    if ((wf.validationSummary?.errors?.length || 0) > 0) {
+      throw new Error(wf.validationSummary.errors[0]);
+    }
 
-    const now = new Date().toLocaleDateString('en-US', {
+    const nowIso = new Date().toISOString();
+    const nowDisplay = new Date().toLocaleDateString('en-US', {
       month: 'short',
       day: 'numeric',
       year: 'numeric'
     }) + ', ' + new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
 
-    assignment.status = 'Approved';
-    assignment.isPublished = true;
-    assignment.publishedAt = now;
-
-    // Check if poster exists; if not, generate one
-    let poster = this.data.resultPosters.find(p => p.competitionId === competitionId);
+    const maxMarks = Number(assignment.maxMarks || assignment.totalMaxMarks || 100);
     const p1 = agg.rankedParticipants[0];
     const p2 = agg.rankedParticipants[1];
     const p3 = agg.rankedParticipants[2];
 
+    const formatPrize = (p) => p ? {
+      studentId: p.studentId || null,
+      name: p.entryLabel || p.name,
+      chestNo: p.chestNo || '',
+      teamId: p.teamId || null,
+      teamName: p.teamName || 'Unassigned',
+      grade: p.grade && p.grade !== 'Pending Admin' ? p.grade : null,
+      memberIds: p.memberIds || [],
+      memberNames: p.memberNames || [],
+      numericScore: p.averageScore,
+      score: `${p.averageScore} / ${maxMarks}`,
+      points: p.pointsAwarded,
+      positionPoints: p.positionPoints,
+      gradePoints: p.gradePoints || 0
+    } : null;
+
+    let poster = (this.data.resultPosters || []).find(p =>
+      p && (p.competitionId === assignment.competitionId || p.competitionCode === assignment.competitionCode)
+    );
+
+    const prevVersion = Number(poster?.version || assignment.publishVersion || 0);
+    const nextVersion = prevVersion + 1;
+    const prevVersionHistory = Array.isArray(poster?.versionHistory) ? [...poster.versionHistory] : [];
+    if (poster && (poster.isPublished || poster.firstPrize)) {
+      prevVersionHistory.unshift({
+        version: prevVersion || 1,
+        status: poster.status,
+        publishedAt: poster.publishedAt,
+        publishedBy: poster.publishedBy || assignment.approvedByName || 'Secretariat',
+        revertedAt: poster.revertedAt || null,
+        revertReason: poster.revertReason || null,
+        firstPrize: poster.firstPrize ? JSON.parse(JSON.stringify(poster.firstPrize)) : null,
+        secondPrize: poster.secondPrize ? JSON.parse(JSON.stringify(poster.secondPrize)) : null,
+        thirdPrize: poster.thirdPrize ? JSON.parse(JSON.stringify(poster.thirdPrize)) : null,
+        snapshotAt: nowIso
+      });
+    }
+
     const posterData = {
-      id: poster ? poster.id : `POS-${(this.data.resultPosters.length + 1).toString().padStart(2, '0')}`,
-      competitionId,
-      competitionCode: assignment.competitionCode,
-      competitionTitle: assignment.competitionTitle,
+      id: poster ? poster.id : `POS-${((this.data.resultPosters || []).length + 1).toString().padStart(2, '0')}`,
+      competitionId: assignment.competitionId,
+      competitionCode: assignment.competitionCode || assignment.code,
+      competitionTitle: assignment.competitionTitle || assignment.title,
       category: assignment.category,
+      classification: assignment.classification,
+      type: assignment.type,
       venue: assignment.venue,
       date: assignment.date,
-      assignedJudgeIds: assignment.assignedJudgeIds,
-      publishedAt: now,
+      maxMarks,
+      assignedJudgeIds: Array.isArray(assignment.assignedJudgeIds) ? assignment.assignedJudgeIds : [],
+      publishedAt: nowDisplay,
+      publishedAtIso: nowIso,
+      publishedBy: actor.name,
+      publishedByRole: actor.role,
       templateStyle: 'editorial_crimson',
       status: 'Published',
-      firstPrize: p1 ? {
-        studentId: p1.studentId || null,
-        name: p1.name,
-        chestNo: p1.chestNo,
-        teamId: p1.teamId,
-        teamName: p1.teamName,
-        grade: p1.grade,
-        memberIds: p1.memberIds || [],
-        memberNames: p1.memberNames || [],
-        score: `${p1.averageScore} / 100`,
-        points: p1.pointsAwarded
-      } : null,
-      secondPrize: p2 ? {
-        studentId: p2.studentId || null,
-        name: p2.name,
-        chestNo: p2.chestNo,
-        teamId: p2.teamId,
-        teamName: p2.teamName,
-        grade: p2.grade,
-        memberIds: p2.memberIds || [],
-        memberNames: p2.memberNames || [],
-        score: `${p2.averageScore} / 100`,
-        points: p2.pointsAwarded
-      } : null,
-      thirdPrize: p3 ? {
-        studentId: p3.studentId || null,
-        name: p3.name,
-        chestNo: p3.chestNo,
-        teamId: p3.teamId,
-        teamName: p3.teamName,
-        grade: p3.grade,
-        memberIds: p3.memberIds || [],
-        memberNames: p3.memberNames || [],
-        score: `${p3.averageScore} / 100`,
-        points: p3.pointsAwarded
-      } : null
+      isPublished: true,
+      version: nextVersion,
+      aggregationMode: wf.calculatedResults?.aggregationMode || 'average',
+      calculatedResults: wf.calculatedResults,
+      versionHistory: prevVersionHistory,
+      revertedAt: null,
+      revertReason: null,
+      firstPrize: formatPrize(p1),
+      secondPrize: formatPrize(p2),
+      thirdPrize: formatPrize(p3)
     };
 
     posterData.podium = {
@@ -2706,46 +3318,368 @@ class FestivalStore {
     if (poster) {
       Object.assign(poster, posterData);
     } else {
+      this.data.resultPosters = this.data.resultPosters || [];
       this.data.resultPosters.unshift(posterData);
     }
 
     assignment.status = 'APPROVED';
+    assignment.resultStatus = 'Published';
+    assignment.calculationStatus = 'Calculated';
     assignment.isPublished = true;
+    assignment.wasReverted = false;
+    assignment.needsCorrectionRecalc = false;
+    assignment.publishedAt = nowDisplay;
+    assignment.approvedAt = nowIso;
+    assignment.approvedByRole = actor.role;
+    assignment.approvedByName = actor.name;
+    assignment.approvalNotes = notes || '';
+    assignment.publishVersion = nextVersion;
+    if (actor.role === 'CONVENER') assignment.convenerApproved = true;
+    else assignment.adminApproved = true;
+
+    assignment.publicationHistory = assignment.publicationHistory || [];
+    assignment.publicationHistory.unshift({
+      id: `PUB-V${nextVersion}-${Date.now().toString().slice(-4)}`,
+      version: nextVersion,
+      action: isRepublish || prevVersion > 0 ? 'REPUBLISHED' : 'PUBLISHED',
+      actorName: actor.name,
+      actorRole: actor.role,
+      timestamp: nowIso,
+      notes: notes || '',
+      posterSnapshot: {
+        firstPrize: posterData.firstPrize,
+        secondPrize: posterData.secondPrize,
+        thirdPrize: posterData.thirdPrize
+      }
+    });
+
+    // Sync active evaluations for this competition to Published/APPROVED
+    const updatedEvals = [];
+    (this.data.submittedEvaluations || []).forEach(e => {
+      if (
+        e &&
+        (e.competitionId === assignment.competitionId || e.assignmentId === assignment.id) &&
+        e.sessionCancelled !== true &&
+        String(e.status || '').toLowerCase() !== 'cancelled'
+      ) {
+        e.status = 'APPROVED';
+        e.isPublished = true;
+        e.isLocked = true;
+        e.approvedByRole = actor.role;
+        e.approvedByName = actor.name;
+        e.approvedAt = nowIso;
+        e.calculatedResults = wf.calculatedResults;
+        updatedEvals.push(e);
+      }
+    });
+
     this.recalculateApprovedTeamPoints();
     syncPublishedResultToFirebase(posterData).catch(() => {});
+    syncCompetitionToFirebase(assignment).catch(() => {});
+    updatedEvals.forEach(e => syncEvaluationToFirebase(e).catch(() => {}));
 
-    // Notify all assigned judges that the official poster has been published
-    assignment.assignedJudgeIds.forEach(jId => {
-      const judge = this.data.judges.find(j => j.id === jId);
+    (assignment.assignedJudgeIds || []).forEach(jId => {
+      const judge = (this.data.judges || []).find(j => j && j.id === jId);
       if (judge) {
         this.addNotification({
           judgeId: jId,
           recipientName: judge.name,
           type: 'Publication',
-          title: 'Official Result Published',
-          message: `Official results & award poster for ${assignment.competitionTitle} are now live on the Public Website and your Judge Portal.`
+          title: isRepublish ? 'Corrected Result Republished' : 'Official Result Published',
+          message: `Official v${nextVersion} results for ${assignment.competitionTitle || assignment.title} are now live.`
         });
       }
     });
 
-    this.addAuditLog('RESULT_PUBLISHED', `Published official results and generated poster for ${assignment.competitionTitle}`);
+    this.addAuditLog(
+      isRepublish || prevVersion > 0 ? 'RESULT_REPUBLISHED' : 'RESULT_PUBLISHED',
+      `${isRepublish || prevVersion > 0 ? 'Republished (v' + nextVersion + ')' : 'Published'} official results for ${assignment.competitionTitle || assignment.title} by ${actor.name} (${actor.role})`,
+      actor.name
+    );
     this.saveData();
-    return { success: true, poster: posterData, assignment };
+    this._notify();
+    return { success: true, poster: posterData, assignment, calculatedResults: wf.calculatedResults, version: nextVersion };
+  }
+
+  verifyAndPublishResult(competitionId, options = {}) {
+    return this._publishCompetitionResultInternal(competitionId, { ...options, isRepublish: false });
+  }
+
+  republishCompetitionResult(competitionId, options = {}) {
+    return this._publishCompetitionResultInternal(competitionId, { ...options, isRepublish: true });
+  }
+
+  revertPublishedResult(competitionId, { reason = '', actorSession } = {}) {
+    const actor = this._resolveJudgeControlActor(actorSession);
+    const trimmedReason = String(reason || '').trim();
+    if (!trimmedReason) {
+      throw new Error('A mandatory correction reason is required to revert a published result.');
+    }
+
+    const assignment = (this.data.programmeAssignments || []).find(a =>
+      a && (a.competitionId === competitionId || a.id === competitionId || a.competitionCode === competitionId)
+    );
+    if (!assignment) throw new Error('Target competition not found.');
+
+    const poster = (this.data.resultPosters || []).find(p =>
+      p && (p.competitionId === assignment.competitionId || p.competitionCode === assignment.competitionCode)
+    );
+    if (!assignment.isPublished && !poster?.isPublished) {
+      throw new Error('This competition does not currently have an active published result to revert.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const revertEntry = {
+      id: `REV-${Date.now().toString().slice(-6)}`,
+      action: 'PUBLISHED_RESULT_REVERTED',
+      competitionId: assignment.competitionId,
+      competitionTitle: assignment.competitionTitle || assignment.title,
+      previousVersion: Number(poster?.version || assignment.publishVersion || 1),
+      reason: trimmedReason,
+      actorName: actor.name,
+      actorRole: actor.role,
+      revertedBy: `${actor.name} (${actor.role})`,
+      timestamp: nowIso,
+      previousPoster: poster ? JSON.parse(JSON.stringify(poster)) : null,
+      previousCalculatedResults: assignment.calculatedResults ? JSON.parse(JSON.stringify(assignment.calculatedResults)) : null
+    };
+
+    assignment.publicationHistory = assignment.publicationHistory || [];
+    assignment.publicationHistory.unshift(revertEntry);
+    assignment.correctionHistory = assignment.correctionHistory || [];
+    assignment.correctionHistory.unshift(revertEntry);
+
+    this.data.resultCorrectionHistory = this.data.resultCorrectionHistory || [];
+    this.data.resultCorrectionHistory.unshift(revertEntry);
+
+    if (poster) {
+      poster.versionHistory = poster.versionHistory || [];
+      poster.versionHistory.unshift({
+        version: Number(poster.version || 1),
+        status: poster.status,
+        publishedAt: poster.publishedAt,
+        publishedBy: poster.publishedBy || 'Secretariat',
+        revertedAt: nowIso,
+        revertedBy: actor.name,
+        revertReason: trimmedReason,
+        firstPrize: poster.firstPrize ? JSON.parse(JSON.stringify(poster.firstPrize)) : null,
+        secondPrize: poster.secondPrize ? JSON.parse(JSON.stringify(poster.secondPrize)) : null,
+        thirdPrize: poster.thirdPrize ? JSON.parse(JSON.stringify(poster.thirdPrize)) : null
+      });
+      poster.isPublished = false;
+      poster.status = 'Correction Required';
+      poster.revertedAt = nowIso;
+      poster.revertedBy = actor.name;
+      poster.revertedByRole = actor.role;
+      poster.revertReason = trimmedReason;
+      syncPublishedResultToFirebase(poster).catch(() => {});
+    }
+
+    assignment.isPublished = false;
+    assignment.wasReverted = true;
+    assignment.needsCorrectionRecalc = true;
+    assignment.status = 'Correction Required';
+    assignment.resultStatus = 'Correction Required';
+    assignment.revertReason = trimmedReason;
+    assignment.revertedAt = nowIso;
+    assignment.revertedBy = actor.name;
+    assignment.convenerApproved = false;
+    assignment.adminApproved = false;
+    assignment.approvedByRole = null;
+    assignment.approvedByName = null;
+    assignment.approvedAt = null;
+
+    (this.data.submittedEvaluations || []).forEach(e => {
+      if (e && (e.competitionId === assignment.competitionId || e.assignmentId === assignment.id) && e.sessionCancelled !== true) {
+        e.isPublished = false;
+        e.isLocked = true;
+        e.status = 'Calculated';
+        e.approvedByRole = null;
+        e.approvedByName = null;
+        e.approvedAt = null;
+        syncEvaluationToFirebase(e).catch(() => {});
+      }
+    });
+
+    this.recalculateApprovedTeamPoints();
+    syncCompetitionToFirebase(assignment).catch(() => {});
+
+    this.addAuditLog(
+      'RESULT_REVERTED',
+      `Reverted published result for ${assignment.competitionTitle || assignment.title} by ${actor.name} (${actor.role}). Reason: ${trimmedReason}`,
+      actor.name
+    );
+
+    this.saveData();
+    this._notify();
+    return { success: true, assignment, poster, revertEntry };
+  }
+
+  cancelCompetitionScoringSession(competitionId, { reason = '', actorSession } = {}) {
+    const actor = this._resolveJudgeControlActor(actorSession);
+    const trimmedReason = String(reason || '').trim();
+    if (!trimmedReason) {
+      throw new Error('A mandatory cancellation reason is required to cancel a scoring session.');
+    }
+
+    const assignment = (this.data.programmeAssignments || []).find(a =>
+      a && (a.competitionId === competitionId || a.id === competitionId || a.competitionCode === competitionId)
+    );
+    if (!assignment) throw new Error('Target competition not found.');
+
+    const nowIso = new Date().toISOString();
+    const sessionNum = Number(assignment.scoringSessionNumber || 1);
+    const sessionEvals = (this.data.submittedEvaluations || []).filter(e =>
+      e && (e.competitionId === assignment.competitionId || e.assignmentId === assignment.id) && e.sessionCancelled !== true
+    );
+    const poster = (this.data.resultPosters || []).find(p =>
+      p && (p.competitionId === assignment.competitionId || p.competitionCode === assignment.competitionCode)
+    );
+
+    const cancelRecord = {
+      id: `CANC-${Date.now().toString().slice(-6)}`,
+      action: 'SCORING_SESSION_CANCELLED',
+      sessionNumber: sessionNum,
+      competitionId: assignment.competitionId,
+      competitionTitle: assignment.competitionTitle || assignment.title,
+      reason: trimmedReason,
+      actorName: actor.name,
+      actorRole: actor.role,
+      timestamp: nowIso,
+      archivedEvaluations: JSON.parse(JSON.stringify(sessionEvals)),
+      archivedPoster: poster ? JSON.parse(JSON.stringify(poster)) : null
+    };
+
+    assignment.cancelledSessionsHistory = assignment.cancelledSessionsHistory || [];
+    assignment.cancelledSessionsHistory.unshift(cancelRecord);
+    assignment.correctionHistory = assignment.correctionHistory || [];
+    assignment.correctionHistory.unshift(cancelRecord);
+
+    this.data.resultCorrectionHistory = this.data.resultCorrectionHistory || [];
+    this.data.resultCorrectionHistory.unshift(cancelRecord);
+
+    sessionEvals.forEach(e => {
+      e.previousStatusBeforeCancel = e.status;
+      e.sessionCancelled = true;
+      e.isPublished = false;
+      e.status = 'Cancelled';
+      e.cancelledAt = nowIso;
+      e.cancelReason = trimmedReason;
+      e.cancelledBy = actor.name;
+      syncEvaluationToFirebase(e).catch(() => {});
+    });
+
+    if (poster) {
+      poster.isPublished = false;
+      poster.status = 'Cancelled';
+      poster.cancelledAt = nowIso;
+      poster.cancelReason = trimmedReason;
+      syncPublishedResultToFirebase(poster).catch(() => {});
+    }
+
+    assignment.scoringSessionCancelled = true;
+    assignment.isPublished = false;
+    assignment.status = 'Cancelled';
+    assignment.resultStatus = 'Cancelled';
+    assignment.calculationStatus = 'Cancelled';
+    assignment.cancelReason = trimmedReason;
+    assignment.cancelledAt = nowIso;
+    assignment.cancelledBy = actor.name;
+    assignment.convenerApproved = false;
+    assignment.adminApproved = false;
+
+    this.recalculateApprovedTeamPoints();
+    syncCompetitionToFirebase(assignment).catch(() => {});
+
+    this.addAuditLog(
+      'SCORING_SESSION_CANCELLED',
+      `Cancelled scoring session #${sessionNum} for ${assignment.competitionTitle || assignment.title} by ${actor.name} (${actor.role}). Reason: ${trimmedReason}`,
+      actor.name
+    );
+
+    this.saveData();
+    this._notify();
+    return { success: true, assignment, cancelRecord };
+  }
+
+  startReplacementScoringSession(competitionId, { reason = '', actorSession } = {}) {
+    const actor = this._resolveJudgeControlActor(actorSession);
+    const assignment = (this.data.programmeAssignments || []).find(a =>
+      a && (a.competitionId === competitionId || a.id === competitionId || a.competitionCode === competitionId)
+    );
+    if (!assignment) throw new Error('Target competition not found.');
+
+    const nowIso = new Date().toISOString();
+    const nextSession = Number(assignment.scoringSessionNumber || 1) + 1;
+    assignment.scoringSessionCancelled = false;
+    assignment.scoringSessionNumber = nextSession;
+    assignment.isPublished = false;
+    assignment.wasReverted = false;
+    assignment.needsCorrectionRecalc = false;
+    assignment.calculatedResults = null;
+    assignment.status = (assignment.assignedJudgeIds?.length > 0) ? 'Assigned' : 'Pending Judge Marks';
+    assignment.resultStatus = 'Pending Judge Marks';
+    assignment.calculationStatus = 'Pending Judge Marks';
+    assignment.replacementSessionReason = String(reason || 'Replacement scoring session initiated').trim();
+    assignment.updatedAt = nowIso;
+
+    assignment.correctionHistory = assignment.correctionHistory || [];
+    assignment.correctionHistory.unshift({
+      id: `REPL-${Date.now().toString().slice(-6)}`,
+      action: 'REPLACEMENT_SESSION_STARTED',
+      sessionNumber: nextSession,
+      competitionId: assignment.competitionId,
+      competitionTitle: assignment.competitionTitle || assignment.title,
+      reason: assignment.replacementSessionReason,
+      actorName: actor.name,
+      actorRole: actor.role,
+      timestamp: nowIso
+    });
+
+    this.recalculateCompetitionWorkflow(assignment.competitionId, { silent: true, skipFirebaseSync: true });
+    this.recalculateApprovedTeamPoints();
+    syncCompetitionToFirebase(assignment).catch(() => {});
+
+    this.addAuditLog(
+      'REPLACEMENT_SCORING_SESSION_STARTED',
+      `Started replacement scoring session #${nextSession} for ${assignment.competitionTitle || assignment.title} by ${actor.name} (${actor.role})`,
+      actor.name
+    );
+    this.saveData();
+    this._notify();
+    return { success: true, assignment, sessionNumber: nextSession };
   }
 
   // =========================================================================
   // POSTERS (Section 9: Result Poster Management)
   // =========================================================================
-  getPosters(judgeId = null) {
+  getPosters(judgeId = null, { includeUnpublished = false } = {}) {
+    const list = (this.data.resultPosters || []).filter(p => {
+      if (!p) return false;
+      if (includeUnpublished) return true;
+      const st = String(p.status || '').toLowerCase();
+      return p.isPublished !== false && st !== 'correction required' && st !== 'cancelled';
+    });
     if (judgeId) {
-      // Judge Portal constraint: Judges only see posters for their assigned programmes!
-      return this.data.resultPosters.filter(p => p.assignedJudgeIds.includes(judgeId));
+      // Judge Portal constraint: Judges only see published posters for their assigned programmes!
+      return list.filter(p => Array.isArray(p.assignedJudgeIds) && p.assignedJudgeIds.includes(judgeId));
     }
-    return this.data.resultPosters;
+    return list;
   }
 
-  getPublishedResultPosters() {
-    return this.data.resultPosters || [];
+  getPublishedResultPosters({ includeUnpublished = false } = {}) {
+    const assignments = this.data.programmeAssignments || [];
+    return (this.data.resultPosters || []).filter(p => {
+      if (!p) return false;
+      if (includeUnpublished) return true;
+      const st = String(p.status || '').toLowerCase();
+      if (p.isPublished === false || st === 'correction required' || st === 'cancelled') return false;
+      const comp = assignments.find(a => a && (a.competitionId === p.competitionId || a.id === p.competitionId));
+      if (comp && (comp.scoringSessionCancelled === true || comp.wasReverted === true && comp.isPublished !== true || String(comp.status || '').toLowerCase() === 'cancelled' || String(comp.status || '').toLowerCase() === 'correction required')) {
+        return false;
+      }
+      return true;
+    });
   }
 
   // =========================================================================
@@ -5645,6 +6579,7 @@ class FestivalStore {
       isPublished: Boolean(c.isPublished),
       publishedAt: c.publishedAt || null,
       participants: c.participants || [],
+      generalEntries: Array.isArray(c.generalEntries) ? c.generalEntries : [],
       submittedEvaluations,
       resultPoster
     };
@@ -6251,10 +7186,23 @@ class FestivalStore {
     return { success: true, enrolled, errors };
   }
 
-  async registerGeneralTeamEntry({ competitionId, teamId, memberIds = [], entryIndex = 1 }, actorInfo = null) {
-    const team = (this.data.teams || []).find(t => t.id === teamId);
+  async registerGeneralTeamEntry({ competitionId, teamId, leaderStudentId = null, memberIds = [], entryIndex = null }, actorInfo = null) {
+    const resolvedLeaderId = leaderStudentId || (Array.isArray(memberIds) ? memberIds.find(Boolean) : null);
+    if (!resolvedLeaderId) {
+      throw new Error('Please select one student from the Student List as the Group Leader.');
+    }
+
+    const stu = (this.data.registeredStudents || []).find(s => s.id === resolvedLeaderId || s.chestNo === resolvedLeaderId);
+    if (!stu) throw new Error(`Group Leader "${resolvedLeaderId}" not found in student registry.`);
+
+    const resolvedTeamId = teamId || stu.teamId;
+    const team = (this.data.teams || []).find(t => t.id === resolvedTeamId);
     if (!team) throw new Error('Team not found.');
-    const resolvedActor = actorInfo || { role: 'TEAM_LEADER', teamId, name: team.leader || 'Team Leader' };
+    if (stu.teamId !== resolvedTeamId) {
+      throw new Error(`${stu.name} belongs to ${stu.teamName}, not ${team.name}.`);
+    }
+
+    const resolvedActor = actorInfo || { role: 'MAIN_ADMIN', teamId: resolvedTeamId, name: team.leader || 'Administrator' };
 
     const comp = (this.data.programmeAssignments || []).find(c =>
       c.id === competitionId || c.competitionId === competitionId || c.competitionCode === competitionId
@@ -6264,25 +7212,25 @@ class FestivalStore {
       throw new Error('Selected competition is not a General / Group item.');
     }
 
-    const cleanMemberIds = Array.from(new Set(memberIds)).filter(Boolean);
-    if (comp.requiredMembers && cleanMemberIds.length !== Number(comp.requiredMembers)) {
-      throw new Error(`${comp.competitionTitle} requires exactly ${comp.requiredMembers} members per team entry (selected ${cleanMemberIds.length}).`);
-    }
+    const existingTeamCount = (comp.participants || []).filter(p => p.teamId === resolvedTeamId).length;
+    const resolvedEntryIndex = Number(entryIndex || (existingTeamCount + 1));
 
-    const results = [];
-    for (const mId of cleanMemberIds) {
-      const stu = (this.data.registeredStudents || []).find(s => s.id === mId || s.chestNo === mId);
-      if (!stu) throw new Error(`Member "${mId}" not found in student registry.`);
-      if (stu.teamId !== teamId) throw new Error(`${stu.name} belongs to ${stu.teamName}, not ${team.name}.`);
-      const res = await this.assignStudentToProgramme({
-        studentId: stu.id,
-        programmeId: comp.id,
-        entryIndex
-      }, resolvedActor);
-      results.push(res.allocation);
-    }
+    const res = await this.assignStudentToProgramme({
+      studentId: stu.id,
+      programmeId: comp.id,
+      entryIndex: resolvedEntryIndex,
+      isGroupLeaderOnly: true,
+      notes: `Group Leader Entry (${team.displayName || team.name})`
+    }, resolvedActor);
 
-    return { success: true, entries: results, competition: comp };
+    return {
+      success: true,
+      leader: stu,
+      team,
+      entry: res.allocation,
+      entries: [res.allocation],
+      competition: comp
+    };
   }
 
   async removeParticipantFromCompetition(competitionId, studentId, actorInfo = { role: 'MAIN_ADMIN', name: 'Main Admin' }) {
@@ -6501,18 +7449,76 @@ class FestivalStore {
     return list;
   }
 
-  calculateAggregatedResults(competitionId, options = {}) {
-    const aggregationMode = options.aggregationMode || 'average';
-    const tieBreakerRule = options.tieBreakerRule || 'criteria_weight';
+  async refreshEvaluationsAndResultsFromFirebase(scope = {}) {
+    try {
+      const [evalRes, pubRes] = await Promise.all([
+        fetchEvaluationsFromFirebase(scope),
+        fetchPublishedResultsFromFirebase()
+      ]);
+      const resolvedRole = String(scope?.role || this._detectActiveSessionScope()?.role || 'PUBLIC').toUpperCase();
+      let changed = false;
 
+      if (evalRes?.success && Array.isArray(evalRes.evaluations) && evalRes.evaluations.length > 0) {
+        const map = new Map((this.data.submittedEvaluations || []).map(e => [e.id, e]));
+        evalRes.evaluations.forEach(ce => {
+          if (!ce?.id) return;
+          if (resolvedRole === 'JUDGE' && scope?.judgeId && ce.judgeId !== scope.judgeId) return;
+          map.set(ce.id, { ...ce });
+          changed = true;
+        });
+        this.data.submittedEvaluations = Array.from(map.values());
+      }
+
+      if (pubRes?.success && Array.isArray(pubRes.results) && pubRes.results.length > 0) {
+        const pMap = new Map((this.data.resultPosters || []).map(p => [p.competitionId || p.id, p]));
+        pubRes.results.forEach(cr => {
+          const key = cr?.competitionId || cr?.id;
+          if (!key) return;
+          const stLower = String(cr.status || '').toLowerCase();
+          const isPub = cr.isPublished === true && stLower !== 'correction required' && stLower !== 'cancelled';
+          pMap.set(key, { ...cr, id: cr.id || key, isPublished: isPub });
+          changed = true;
+        });
+        this.data.resultPosters = Array.from(pMap.values());
+      }
+
+      if (changed) {
+        if (resolvedRole !== 'JUDGE') {
+          (this.data.programmeAssignments || []).forEach(a => {
+            if (!a) return;
+            try { this.recalculateCompetitionWorkflow(a.competitionId || a.id, { silent: true, skipFirebaseSync: true }); } catch {}
+          });
+        }
+        this._recomputeStandingsIntoData(this.data);
+        this.saveData();
+        this._notify();
+      }
+      return { success: true, changed };
+    } catch (err) {
+      return { success: false, error: err?.message };
+    }
+  }
+
+  calculateAggregatedResults(competitionId, options = {}) {
     const assignment = (this.data.programmeAssignments || []).find(a =>
-      a.competitionId === competitionId || a.id === competitionId || a.competitionCode === competitionId
+      a && (a.competitionId === competitionId || a.id === competitionId || a.competitionCode === competitionId)
     );
     if (!assignment) return null;
 
+    if (!options.includeCancelled && (assignment.scoringSessionCancelled === true || String(assignment.status || '').toLowerCase() === 'cancelled')) {
+      return null;
+    }
+
+    const aggregationMode = options.aggregationMode || assignment.aggregationMode || 'average';
+    const tieBreakerRule = options.tieBreakerRule || 'criteria_weight';
+
     const evals = (this.data.submittedEvaluations || []).filter(e =>
-      e.competitionId === assignment.competitionId || e.assignmentId === assignment.id
+      e &&
+      (e.competitionId === assignment.competitionId || e.assignmentId === assignment.id) &&
+      (options.includeCancelled || (e.sessionCancelled !== true && String(e.status || '').toLowerCase() !== 'cancelled'))
     );
+
+    if (evals.length === 0) return null;
 
     const isGroup = isGroupOrGeneralProgramme(assignment);
     const participantMap = {};
@@ -6599,13 +7605,16 @@ class FestivalStore {
       }
     });
 
-    const averagedEntries = Object.values(participantMap).map(p => {
+    const scoredParticipants = Object.values(participantMap).filter(p => p.judgeScores.length > 0);
+    if (scoredParticipants.length === 0) return null;
+
+    const averagedEntries = scoredParticipants.map(p => {
       const count = p.judgeScores.length || 1;
       const avg = parseFloat((p.totalSum / count).toFixed(2));
       return {
         ...p,
         averageScore: avg,
-        score: aggregationMode === 'average' ? avg : p.totalSum
+        score: aggregationMode === 'average' ? avg : Number(p.totalSum.toFixed(2))
       };
     });
 
@@ -6625,13 +7634,13 @@ class FestivalStore {
       finalScore: e.totalScore,
       isTie: e.isTied,
       pointsAwarded: e.totalPoints,
-      grade: e.grade || 'Pending Admin',
+      grade: e.grade || null,
       disqualified: false
     }));
 
     return {
       assignment,
-      totalJudgesAssigned: assignment.assignedJudgeIds ? assignment.assignedJudgeIds.length : 1,
+      totalJudgesAssigned: Array.isArray(assignment.assignedJudgeIds) ? assignment.assignedJudgeIds.length : 0,
       judgesSubmitted: evals.length,
       rankedParticipants,
       hasTie: calc.hasTie,
@@ -6645,119 +7654,32 @@ class FestivalStore {
     };
   }
 
-  verifyResult(competitionId, { adminNotes = '', verifiedBy = 'Super Admin' } = {}) {
+  verifyResult(competitionId, { adminNotes = '', verifiedBy = 'Super Admin', actorSession } = {}) {
+    const actor = this._resolveJudgeControlActor(actorSession);
     const assignment = (this.data.programmeAssignments || []).find(a =>
-      a.competitionId === competitionId || a.id === competitionId || a.competitionCode === competitionId
+      a && (a.competitionId === competitionId || a.id === competitionId || a.competitionCode === competitionId)
     );
     if (!assignment) throw new Error('Competition not found.');
 
-    assignment.status = 'Under Verification';
     assignment.verificationStatus = 'Verified';
-    assignment.verifiedAt = new Date().toLocaleString();
-    assignment.verifiedBy = verifiedBy;
+    assignment.verifiedAt = new Date().toISOString();
+    assignment.verifiedBy = verifiedBy || actor.name;
     assignment.verificationNotes = adminNotes;
 
-    (this.data.submittedEvaluations || []).forEach(e => {
-      if (e.competitionId === assignment.competitionId || e.assignmentId === assignment.id) {
-        e.status = 'Verified';
-      }
-    });
+    const wf = this.recalculateCompetitionWorkflow(assignment.competitionId, { silent: true });
 
     this.addAuditLog(
       'RESULT_VERIFIED',
-      `Verified calculations and marks for ${assignment.competitionTitle} by ${verifiedBy}`
+      `Reviewed & verified calculations for ${assignment.competitionTitle || assignment.title} by ${verifiedBy || actor.name}`,
+      actor.name
     );
     this.saveData();
-    return { success: true, assignment };
+    this._notify();
+    return { success: true, assignment, workflow: wf };
   }
 
   approveAndPublishResult(competitionId, options = {}) {
-    const agg = this.calculateAggregatedResults(competitionId, options);
-    if (!agg) throw new Error('No evaluation marks available to calculate result.');
-
-    const assignment = agg.assignment;
-    const now = new Date().toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric'
-    }) + ', ' + new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-
-    const p1 = agg.rankedParticipants[0];
-    const p2 = agg.rankedParticipants[1];
-    const p3 = agg.rankedParticipants[2];
-
-    const posterId = `POS-${(this.data.resultPosters.length + 1).toString().padStart(2, '0')}`;
-    let existingPoster = this.data.resultPosters.find(p =>
-      p.competitionId === assignment.competitionId || p.competitionCode === assignment.competitionCode
-    );
-
-    const isAlreadyPublished = Boolean(existingPoster || assignment.isPublished);
-
-    const posterData = {
-      id: existingPoster ? existingPoster.id : posterId,
-      competitionId: assignment.competitionId,
-      competitionCode: assignment.competitionCode,
-      competitionTitle: assignment.competitionTitle,
-      category: assignment.category,
-      venue: assignment.venue,
-      date: assignment.date,
-      assignedJudgeIds: assignment.assignedJudgeIds || [],
-      publishedAt: now,
-      templateStyle: options.templateStyle || 'editorial_crimson',
-      status: 'Published',
-      firstPrize: p1 ? {
-        name: p1.name,
-        chestNo: p1.chestNo,
-        teamId: p1.teamId,
-        teamName: p1.teamName,
-        score: `${p1.averageScore} / 100`,
-        points: p1.pointsAwarded
-      } : null,
-      secondPrize: p2 ? {
-        name: p2.name,
-        chestNo: p2.chestNo,
-        teamId: p2.teamId,
-        teamName: p2.teamName,
-        score: `${p2.averageScore} / 100`,
-        points: p2.pointsAwarded
-      } : null,
-      thirdPrize: p3 ? {
-        name: p3.name,
-        chestNo: p3.chestNo,
-        teamId: p3.teamId,
-        teamName: p3.teamName,
-        score: `${p3.averageScore} / 100`,
-        points: p3.pointsAwarded
-      } : null
-    };
-
-    posterData.podium = {
-      first: posterData.firstPrize,
-      second: posterData.secondPrize,
-      third: posterData.thirdPrize
-    };
-
-    if (existingPoster) {
-      Object.assign(existingPoster, posterData);
-    } else {
-      this.data.resultPosters.unshift(posterData);
-    }
-
-    assignment.status = 'APPROVED';
-    assignment.isPublished = true;
-    assignment.publishedAt = now;
-
-    // Recompute team & student standings strictly via centralized scoringEngine
-    this.recalculateApprovedTeamPoints();
-    syncPublishedResultToFirebase(posterData).catch(() => {});
-    syncCompetitionToFirebase(assignment).catch(() => {});
-
-    this.addAuditLog(
-      'RESULT_OFFICIALLY_PUBLISHED',
-      `Officially published results and poster for ${assignment.competitionTitle}`
-    );
-    this.saveData();
-    return { success: true, poster: posterData, assignment };
+    return this._publishCompetitionResultInternal(competitionId, options);
   }
 
   correctPublishedResult(competitionId, { reason, correctedParticipants, adminUser = 'Super Admin' } = {}) {
@@ -11865,7 +12787,8 @@ class FestivalStore {
             grade: entry.grade,
             positionPoints: entry.positionPoints,
             gradePoints: entry.gradePoints,
-            points: isOwnGroupMember ? entry.totalPoints : entry.totalPoints,
+            points: isOwnGroupMember ? 0 : entry.totalPoints,
+            teamPointsAwarded: isOwnGroupMember ? entry.totalPoints : 0,
             isOfficial: true,
             status: 'Published'
           });
@@ -14012,17 +14935,23 @@ class FestivalStore {
               teamId: pt.teamId,
               teamName: pt.teamName,
               entryIndex: pt.entryIndex,
-              entryLabel: `${pt.teamName} — Entry #${pt.entryIndex}`,
-              memberIds: [],
-              memberNames: [],
-              chestNos: [],
+              isGroupLeaderEntry: true,
+              leaderStudentId: pt.studentId,
+              leaderName: pt.name,
+              leaderChestNo: pt.chestNo,
+              chestNo: pt.chestNo,
+              entryLabel: `${pt.teamName} — Leader: ${pt.name} (${pt.chestNo})${pt.entryIndex > 1 ? ` #${pt.entryIndex}` : ''}`,
+              memberIds: [pt.studentId],
+              memberNames: [pt.name],
+              chestNos: [pt.chestNo],
               registeredAt: pt.registeredAt
             });
+          } else {
+            const ge = groupSlotMap.get(slotKey);
+            ge.memberIds.push(pt.studentId);
+            ge.memberNames.push(pt.name);
+            ge.chestNos.push(pt.chestNo);
           }
-          const ge = groupSlotMap.get(slotKey);
-          ge.memberIds.push(pt.studentId);
-          ge.memberNames.push(pt.name);
-          ge.chestNos.push(pt.chestNo);
         }
       });
 
@@ -14095,7 +15024,7 @@ class FestivalStore {
    * Manual Student -> Programme assignment.
    * Awaits Firebase write confirmation BEFORE updating local state or returning success.
    */
-  async assignStudentToProgramme({ studentId, programmeId, entryIndex = 1, notes = '' }, actorInfo = {}) {
+  async assignStudentToProgramme({ studentId, programmeId, entryIndex = 1, notes = '', isGroupLeaderOnly = false }, actorInfo = {}) {
     const student = (this.data.registeredStudents || []).find(s => s.id === studentId || s.chestNo === studentId);
     if (!student) throw new Error(`Student "${studentId}" not found in existing Student Master List.`);
 
@@ -14126,7 +15055,8 @@ class FestivalStore {
       student,
       competition: comp,
       allCompetitions: this.data.programmeAssignments || [],
-      scoringConfig: this.getScoringConfig()
+      scoringConfig: this.getScoringConfig(),
+      isGroupLeaderOnly
     });
     if (!check.allowed) {
       throw new Error(check.reason);
@@ -14137,6 +15067,13 @@ class FestivalStore {
     const compCls = normalizeClassification(comp.classification || comp.format, progCat);
     const progType = progCat === 'General' ? 'GENERAL' : compCls === 'Off Stage' ? 'OFF_STAGE' : 'ON_STAGE';
     const now = new Date().toISOString();
+
+    const sameTeamCount = isGroup
+      ? currentAllocs.filter(a => a.programmeId === comp.id && a.teamId === student.teamId).length
+      : 0;
+    const resolvedEntryIndex = isGroup && (!entryIndex || Number(entryIndex) <= 1)
+      ? Math.max(1, sameTeamCount + 1)
+      : Number(entryIndex || 1);
 
     const allocRecord = {
       id: buildAllocationDocId(student.id, comp.id),
@@ -14153,7 +15090,11 @@ class FestivalStore {
       programmeType: progType,
       programmeClassification: compCls,
       entryType: comp.type || (isGroup ? 'Group' : 'Individual'),
-      entryIndex: Number(entryIndex || 1),
+      entryIndex: resolvedEntryIndex,
+      isGroupLeader: isGroup,
+      leaderStudentId: isGroup ? student.id : null,
+      leaderName: isGroup ? student.name : null,
+      leaderChestNo: isGroup ? student.chestNo : null,
       status: 'PUBLISHED',
       notes: String(notes || '').trim(),
       sourceTag: 'Manual Allocation',
