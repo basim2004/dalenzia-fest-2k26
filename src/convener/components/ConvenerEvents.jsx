@@ -16,7 +16,7 @@ import {
   Download
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
-import { resolveEligibleTeamIds } from '../../admin/data/scoringEngine';
+import { resolveCompetitionTaxonomy, resolveEligibleTeamIds } from '../../admin/data/scoringEngine';
 import UnifiedCompetitionFormModal from '../../components/UnifiedCompetitionFormModal';
 import { generateCompetitionParticipationPdf } from '../../services/dalenziaPdfReportService';
 
@@ -187,8 +187,8 @@ export default function ConvenerEvents({ convenerSession = null }) {
     setStudentSearchQuery('');
     setStudentTeamFilter('all');
     setSelectedStudentIds([]);
-    const catNorm = normalizeCat(comp.category);
-    setStudentCategoryScope(catNorm === 'general' || catNorm === 'students' ? 'all' : 'compatible');
+    const tax = resolveCompetitionTaxonomy(comp);
+    setStudentCategoryScope(tax.competitionCategory === 'GENERAL' ? 'all' : 'compatible');
     setConfirmRemoveId(null);
     setModalError(null);
     setModalSuccess(null);
@@ -281,7 +281,9 @@ export default function ConvenerEvents({ convenerSession = null }) {
 
   const filteredRegistryStudents = useMemo(() => {
     if (!activeEnrollmentComp) return [];
-    const compCatNorm = normalizeCat(activeEnrollmentComp.category);
+    const tax = resolveCompetitionTaxonomy(activeEnrollmentComp);
+    const isGeneralComp = tax.competitionCategory === 'GENERAL';
+    const requiredAgeCat = !isGeneralComp && tax.studentAgeCategory ? normalizeCat(tax.studentAgeCategory) : null;
     const eligibleTeamIds = resolveEligibleTeamIds(activeEnrollmentComp);
     const q = studentSearchQuery.trim().toLowerCase();
 
@@ -292,11 +294,9 @@ export default function ConvenerEvents({ convenerSession = null }) {
         if (studentTeamFilter !== 'all' && s.teamId !== studentTeamFilter) return false;
 
         const stuCatNorm = normalizeCat(s.classCategory);
-        if (studentCategoryScope === 'compatible') {
-          if (compCatNorm && compCatNorm !== 'general' && compCatNorm !== 'students' && stuCatNorm !== compCatNorm) {
-            return false;
-          }
-        } else if (studentCategoryScope !== 'all') {
+        if (requiredAgeCat) {
+          if (stuCatNorm !== requiredAgeCat) return false;
+        } else if (studentCategoryScope !== 'all' && studentCategoryScope !== 'compatible') {
           if (stuCatNorm !== normalizeCat(studentCategoryScope)) {
             return false;
           }
@@ -1012,30 +1012,46 @@ export default function ConvenerEvents({ convenerSession = null }) {
                       />
                     </div>
 
-                    {/* Optional Quick Student Filters (UI view filters only; never restricts competition eligibility) */}
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {[
-                        { label: 'All Students', active: studentTeamFilter === 'all' && (studentCategoryScope === 'all' || studentCategoryScope === 'compatible'), onClick: () => { setStudentTeamFilter('all'); setStudentCategoryScope('all'); } },
+                    {/* Quick Student Filters: General allows all 3 age categories; Students restricts strictly to selected age category */}
+                    {(() => {
+                      const activeTax = resolveCompetitionTaxonomy(activeEnrollmentComp);
+                      const isGen = activeTax.competitionCategory === 'GENERAL';
+                      const ageChips = isGen
+                        ? [
+                            { label: 'Sub Junior', active: studentCategoryScope === 'Sub Junior', onClick: () => setStudentCategoryScope(prev => prev === 'Sub Junior' ? 'all' : 'Sub Junior') },
+                            { label: 'Junior', active: studentCategoryScope === 'Junior', onClick: () => setStudentCategoryScope(prev => prev === 'Junior' ? 'all' : 'Junior') },
+                            { label: 'Senior', active: studentCategoryScope === 'Senior', onClick: () => setStudentCategoryScope(prev => prev === 'Senior' ? 'all' : 'Senior') }
+                          ]
+                        : [];
+                      const chips = [
+                        {
+                          label: isGen ? 'All Students' : `All Eligible (${activeTax.studentAgeCategory || 'Students'})`,
+                          active: studentTeamFilter === 'all' && (studentCategoryScope === 'all' || studentCategoryScope === 'compatible'),
+                          onClick: () => { setStudentTeamFilter('all'); setStudentCategoryScope(isGen ? 'all' : 'compatible'); }
+                        },
                         { label: 'Dazzlers', active: studentTeamFilter === 'team-1', onClick: () => setStudentTeamFilter(prev => prev === 'team-1' ? 'all' : 'team-1') },
                         { label: 'Dynamos', active: studentTeamFilter === 'team-2', onClick: () => setStudentTeamFilter(prev => prev === 'team-2' ? 'all' : 'team-2') },
-                        { label: 'Sub Junior', active: studentCategoryScope === 'Sub Junior', onClick: () => setStudentCategoryScope(prev => prev === 'Sub Junior' ? 'all' : 'Sub Junior') },
-                        { label: 'Junior', active: studentCategoryScope === 'Junior', onClick: () => setStudentCategoryScope(prev => prev === 'Junior' ? 'all' : 'Junior') },
-                        { label: 'Senior', active: studentCategoryScope === 'Senior', onClick: () => setStudentCategoryScope(prev => prev === 'Senior' ? 'all' : 'Senior') }
-                      ].map((chip) => (
-                        <button
-                          key={chip.label}
-                          type="button"
-                          onClick={chip.onClick}
-                          className={`px-2.5 py-1 rounded-full text-[10px] font-bold border transition-all cursor-pointer ${
-                            chip.active
-                              ? 'bg-[#A91F35] text-white border-[#A91F35]'
-                              : 'bg-stone-50 text-stone-700 border-stone-200 hover:border-[#A91F35]'
-                          }`}
-                        >
-                          {chip.label}
-                        </button>
-                      ))}
-                    </div>
+                        ...ageChips
+                      ];
+                      return (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {chips.map((chip) => (
+                            <button
+                              key={chip.label}
+                              type="button"
+                              onClick={chip.onClick}
+                              className={`px-2.5 py-1 rounded-full text-[10px] font-bold border transition-all cursor-pointer ${
+                                chip.active
+                                  ? 'bg-[#A91F35] text-white border-[#A91F35]'
+                                  : 'bg-stone-50 text-stone-700 border-stone-200 hover:border-[#A91F35]'
+                              }`}
+                            >
+                              {chip.label}
+                            </button>
+                          ))}
+                        </div>
+                      );
+                    })()}
 
                     {selectedStudentIds.length > 0 && !isCompLocked && (
                       <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2">

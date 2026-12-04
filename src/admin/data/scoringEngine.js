@@ -55,6 +55,45 @@ export function normalizeClassification(classification, category) {
 }
 
 /**
+ * Resolve competition taxonomy into explicit competitionCategory ('STUDENTS' | 'GENERAL')
+ * and studentAgeCategory ('Sub Junior' | 'Junior' | 'Senior' | null).
+ */
+export function resolveCompetitionTaxonomy(competition = {}) {
+  const rawCat = normalizeCategoryName(competition?.category, { migrateLegacy: true });
+  const rawCompCat = String(competition?.competitionCategory || '').trim().toUpperCase();
+  const rawCls = String(competition?.classification || competition?.format || '').trim().toLowerCase().replace(/[\s_-]/g, '');
+  const isGeneral = rawCompCat === 'GENERAL' || rawCat === 'General' || rawCls === 'general';
+
+  const normalizedCls = normalizeClassification(competition?.classification || competition?.format, isGeneral ? 'General' : rawCat);
+  const safeCls = normalizedCls === 'General'
+    ? (String(competition?.format || '').trim().toLowerCase() === 'off stage' ? 'Off Stage' : 'Stage')
+    : normalizedCls;
+
+  if (isGeneral) {
+    return {
+      competitionCategory: 'GENERAL',
+      studentAgeCategory: null,
+      category: 'General',
+      classification: safeCls
+    };
+  }
+
+  const rawAge = competition?.studentAgeCategory
+    ? normalizeCategoryName(competition.studentAgeCategory, { migrateLegacy: true })
+    : '';
+  const ageCat = OFFICIAL_STUDENT_CATEGORIES.includes(rawAge)
+    ? rawAge
+    : (OFFICIAL_STUDENT_CATEGORIES.includes(rawCat) ? rawCat : null);
+
+  return {
+    competitionCategory: 'STUDENTS',
+    studentAgeCategory: ageCat,
+    category: ageCat || 'Students',
+    classification: safeCls
+  };
+}
+
+/**
  * Determine whether a programme or competition uses Group/Team scoring & membership rules.
  * Respects explicit Individual participation type even under General student category.
  */
@@ -63,9 +102,9 @@ export function isGroupOrGeneralProgramme(item = {}) {
   const type = String(item.type || item.eventType || '').trim().toLowerCase();
   if (type === 'individual') return false;
   if (type === 'group' || type === 'team' || type === 'general') return true;
-  const cat = normalizeCategoryName(item.category);
+  const tax = resolveCompetitionTaxonomy(item);
   const cls = String(item.classification || '').trim().toLowerCase();
-  return cat === 'General' || cls === 'general';
+  return tax.competitionCategory === 'GENERAL' || cls === 'general';
 }
 
 /**
@@ -292,7 +331,8 @@ export function validateParticipantRegistration({
   }
 
   const isGroup = isGroupOrGeneralProgramme(competition);
-  const compCat = normalizeCategoryName(competition.category, { migrateLegacy: true });
+  const taxonomy = resolveCompetitionTaxonomy(competition);
+  const compCat = taxonomy.category;
   const stuCat = normalizeCategoryName(student.classCategory || student.category, { migrateLegacy: true });
 
   // Team applicability restriction (supports Dazzlers & Dynamos, Dazzlers Only, Dynamos Only)
@@ -305,19 +345,26 @@ export function validateParticipantRegistration({
   }
 
   // Category eligibility check:
-  // General (and open Students-category competitions without sub-division lock) allow eligible students
-  // from all three existing categories (Sub Junior, Junior, Senior) without changing profile categories.
-  if (compCat === 'General' || compCat === 'Students') {
+  // GENERAL competitions allow eligible students across Sub Junior, Junior, Senior without altering profile categories.
+  // STUDENTS competitions strictly filter by their configured Student Age Category (Sub Junior / Junior / Senior).
+  if (taxonomy.competitionCategory === 'GENERAL') {
     if (!OFFICIAL_STUDENT_CATEGORIES.includes(stuCat)) {
       return {
         allowed: false,
-        reason: `${student.name} must belong to Sub Junior, Junior, or Senior to participate in this competition.`,
+        reason: `${student.name} must belong to Sub Junior, Junior, or Senior to participate in this General competition.`,
       };
     }
-  } else if (compCat !== stuCat) {
+  } else if (taxonomy.studentAgeCategory) {
+    if (stuCat !== taxonomy.studentAgeCategory) {
+      return {
+        allowed: false,
+        reason: `Category mismatch: ${student.name} is in ${stuCat}, whereas "${competition.title || competition.name}" is restricted to ${taxonomy.studentAgeCategory}.`,
+      };
+    }
+  } else if (!OFFICIAL_STUDENT_CATEGORIES.includes(stuCat)) {
     return {
       allowed: false,
-      reason: `Category mismatch: ${student.name} is in ${stuCat}, whereas "${competition.title || competition.name}" is for ${compCat}.`,
+      reason: `${student.name} must belong to Sub Junior, Junior, or Senior to participate in this competition.`,
     };
   }
 

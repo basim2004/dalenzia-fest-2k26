@@ -1,7 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Trophy, AlertCircle, X, CheckCircle2 } from 'lucide-react';
 import { festivalStore } from '../admin/data/festivalStore';
-import { normalizeCategoryName, normalizeClassification, resolveEligibleTeamIds } from '../admin/data/scoringEngine';
+import {
+  OFFICIAL_STUDENT_CATEGORIES,
+  resolveCompetitionTaxonomy,
+  resolveEligibleTeamIds
+} from '../admin/data/scoringEngine';
 
 const DEFAULT_STAGES = [
   'Cordova Grand Stage (Stage 01)',
@@ -25,6 +29,7 @@ export default function UnifiedCompetitionFormModal({
     code: '',
     classification: 'Stage',
     category: 'STUDENTS',
+    studentAgeCategory: 'Sub Junior',
     type: 'Individual',
     requiredMembers: '',
     maxEntriesPerTeam: '',
@@ -44,14 +49,12 @@ export default function UnifiedCompetitionFormModal({
     setIsSaving(false);
 
     if (editingCompetition) {
-      const normCat = normalizeCategoryName(editingCompetition.category, { migrateLegacy: true });
-      const rawCls = normalizeClassification(
-        editingCompetition.classification || editingCompetition.format,
-        normCat
-      );
-      const isGenItem = normCat === 'General' || rawCls === 'General' || String(editingCompetition.competitionCategory || '').toUpperCase() === 'GENERAL';
+      const tax = resolveCompetitionTaxonomy(editingCompetition);
+      const isGenItem = tax.competitionCategory === 'GENERAL';
       const effectiveCat = isGenItem ? 'GENERAL' : 'STUDENTS';
-      const effectiveCls = rawCls === 'General' ? (editingCompetition.format === 'Off Stage' ? 'Off Stage' : 'Stage') : rawCls;
+      const effectiveAgeCat = isGenItem
+        ? ''
+        : (OFFICIAL_STUDENT_CATEGORIES.includes(tax.studentAgeCategory) ? tax.studentAgeCategory : 'Sub Junior');
       const rawType = String(editingCompetition.type || '').trim();
       const effectiveType = ['Individual', 'Group', 'Team'].includes(rawType)
         ? rawType
@@ -61,8 +64,9 @@ export default function UnifiedCompetitionFormModal({
       setFormData({
         title: editingCompetition.title || editingCompetition.competitionTitle || '',
         code: editingCompetition.code || editingCompetition.competitionCode || '',
-        classification: effectiveCls,
+        classification: tax.classification,
         category: effectiveCat,
+        studentAgeCategory: effectiveAgeCat,
         type: effectiveType,
         requiredMembers: editingCompetition.requiredMembers ? String(editingCompetition.requiredMembers) : '',
         maxEntriesPerTeam: editingCompetition.maxEntriesPerTeam ? String(editingCompetition.maxEntriesPerTeam) : '',
@@ -79,6 +83,7 @@ export default function UnifiedCompetitionFormModal({
         code: '',
         classification: 'Stage',
         category: 'STUDENTS',
+        studentAgeCategory: 'Sub Junior',
         type: 'Individual',
         requiredMembers: '',
         maxEntriesPerTeam: '',
@@ -105,6 +110,9 @@ export default function UnifiedCompetitionFormModal({
     setFormData(prev => ({
       ...prev,
       category: nextCat,
+      studentAgeCategory: gen
+        ? ''
+        : (OFFICIAL_STUDENT_CATEGORIES.includes(prev.studentAgeCategory) ? prev.studentAgeCategory : 'Sub Junior'),
       type: gen && !['Individual', 'Group', 'Team'].includes(prev.type) ? 'Group' : prev.type,
       maxEntriesPerTeam: gen && !prev.maxEntriesPerTeam ? '2' : prev.maxEntriesPerTeam
     }));
@@ -142,6 +150,11 @@ export default function UnifiedCompetitionFormModal({
     e.preventDefault();
     setFormError('');
 
+    if (!isGeneralCategory && !OFFICIAL_STUDENT_CATEGORIES.includes(formData.studentAgeCategory)) {
+      setFormError('Please select a Student Age Category (SUB JUNIOR, JUNIOR, or SENIOR).');
+      return;
+    }
+
     if (!Array.isArray(formData.eligibleTeamIds) || formData.eligibleTeamIds.length === 0) {
       setFormError('Select at least one eligible festival team (Dazzlers and/or Dynamos).');
       return;
@@ -167,7 +180,9 @@ export default function UnifiedCompetitionFormModal({
         title: formData.title,
         code: formData.code,
         classification: formData.classification,
-        category: formData.category,
+        competitionCategory: isGeneralCategory ? 'GENERAL' : 'STUDENTS',
+        studentAgeCategory: isGeneralCategory ? null : formData.studentAgeCategory,
+        category: isGeneralCategory ? 'General' : formData.studentAgeCategory,
         type: formData.type,
         requiredMembers: formData.type === 'Individual'
           ? (isGeneralCategory ? 1 : null)
@@ -289,15 +304,32 @@ export default function UnifiedCompetitionFormModal({
             </div>
           </div>
 
-          {isGeneralCategory && (
+          {isGeneralCategory ? (
             <div className="p-3 rounded-2xl bg-amber-50/90 border border-[#E6A916]/50 text-[11px] text-amber-950 flex items-start gap-2">
               <CheckCircle2 className="w-4 h-4 text-[#A91F35] shrink-0 mt-0.5" />
               <div>
-                <div className="font-bold">General Category Participation</div>
+                <div className="font-bold">General Category — All Age Categories Eligible</div>
                 <div className="text-amber-900/90 mt-0.5">
-                  Eligible students from <strong>Sub Junior, Junior &amp; Senior</strong> can participate while keeping their original student profile category.
+                  Students from <strong>Sub Junior, Junior &amp; Senior</strong> are all eligible while preserving their original student profile categories.
                 </div>
               </div>
+            </div>
+          ) : (
+            <div className="space-y-1 p-3 rounded-2xl bg-[#FAF7F0] border border-[#A91F35]/20">
+              <label className="text-[11px] font-bold text-stone-700">Student Age Category *</label>
+              <select
+                required
+                value={formData.studentAgeCategory}
+                onChange={(e) => setFormData(prev => ({ ...prev, studentAgeCategory: e.target.value }))}
+                className="w-full bg-white px-3.5 py-2 rounded-xl border border-stone-300 text-xs font-bold text-stone-900 focus:outline-none focus:border-[#A91F35]"
+              >
+                <option value="Sub Junior">SUB JUNIOR</option>
+                <option value="Junior">JUNIOR</option>
+                <option value="Senior">SENIOR</option>
+              </select>
+              <p className="text-[10px] text-stone-500 pt-0.5">
+                Only students registered under <strong>{formData.studentAgeCategory}</strong> will be eligible for enrolment.
+              </p>
             </div>
           )}
 

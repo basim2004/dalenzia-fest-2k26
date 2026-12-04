@@ -6,7 +6,7 @@ import {
   BookOpen, Mic, FileText, Loader2
 } from 'lucide-react';
 import { festivalStore } from '../data/festivalStore';
-import { normalizeCategoryName, resolveEligibleTeamIds } from '../data/scoringEngine';
+import { normalizeCategoryName, resolveCompetitionTaxonomy, resolveEligibleTeamIds } from '../data/scoringEngine';
 import ProgrammeChartDualModal from '../../components/ProgrammeChartDualModal';
 import UnifiedCompetitionFormModal from '../../components/UnifiedCompetitionFormModal';
 import {
@@ -1513,35 +1513,52 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                 />
               </div>
 
-              {/* Optional Quick Student Filters */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                {[
-                  { label: 'All Students', active: enrollTeamFilter === 'all' && enrollCatFilter === 'all', onClick: () => { setEnrollTeamFilter('all'); setEnrollCatFilter('all'); } },
+              {/* Student Filters (General allows all 3 age categories; Students restricts strictly to selected age category) */}
+              {(() => {
+                const compTax = resolveCompetitionTaxonomy(activeComp);
+                const isGen = compTax.competitionCategory === 'GENERAL';
+                const ageChips = isGen
+                  ? [
+                      { label: 'Sub Junior', active: enrollCatFilter === 'Sub Junior', onClick: () => setEnrollCatFilter(prev => prev === 'Sub Junior' ? 'all' : 'Sub Junior') },
+                      { label: 'Junior', active: enrollCatFilter === 'Junior', onClick: () => setEnrollCatFilter(prev => prev === 'Junior' ? 'all' : 'Junior') },
+                      { label: 'Senior', active: enrollCatFilter === 'Senior', onClick: () => setEnrollCatFilter(prev => prev === 'Senior' ? 'all' : 'Senior') }
+                    ]
+                  : [];
+                const chips = [
+                  {
+                    label: isGen ? 'All Students' : `All Eligible (${compTax.studentAgeCategory || 'Students'})`,
+                    active: enrollTeamFilter === 'all' && enrollCatFilter === 'all',
+                    onClick: () => { setEnrollTeamFilter('all'); setEnrollCatFilter('all'); }
+                  },
                   { label: 'Dazzlers', active: enrollTeamFilter === 'team-1', onClick: () => setEnrollTeamFilter(prev => prev === 'team-1' ? 'all' : 'team-1') },
                   { label: 'Dynamos', active: enrollTeamFilter === 'team-2', onClick: () => setEnrollTeamFilter(prev => prev === 'team-2' ? 'all' : 'team-2') },
-                  { label: 'Sub Junior', active: enrollCatFilter === 'Sub Junior', onClick: () => setEnrollCatFilter(prev => prev === 'Sub Junior' ? 'all' : 'Sub Junior') },
-                  { label: 'Junior', active: enrollCatFilter === 'Junior', onClick: () => setEnrollCatFilter(prev => prev === 'Junior' ? 'all' : 'Junior') },
-                  { label: 'Senior', active: enrollCatFilter === 'Senior', onClick: () => setEnrollCatFilter(prev => prev === 'Senior' ? 'all' : 'Senior') }
-                ].map((chip) => (
-                  <button
-                    key={chip.label}
-                    type="button"
-                    onClick={chip.onClick}
-                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold border transition-all cursor-pointer ${
-                      chip.active
-                        ? 'bg-[#A91F35] text-white border-[#A91F35]'
-                        : 'bg-white text-stone-700 border-stone-200 hover:border-[#A91F35]'
-                    }`}
-                  >
-                    {chip.label}
-                  </button>
-                ))}
-              </div>
+                  ...ageChips
+                ];
+                return (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {chips.map((chip) => (
+                      <button
+                        key={chip.label}
+                        type="button"
+                        onClick={chip.onClick}
+                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold border transition-all cursor-pointer ${
+                          chip.active
+                            ? 'bg-[#A91F35] text-white border-[#A91F35]'
+                            : 'bg-white text-stone-700 border-stone-200 hover:border-[#A91F35]'
+                        }`}
+                      >
+                        {chip.label}
+                      </button>
+                    ))}
+                  </div>
+                );
+              })()}
 
               <div className="max-h-56 overflow-y-auto border border-stone-200 rounded-2xl divide-y divide-stone-100">
                 {(() => {
                   const eligibleTeams = resolveEligibleTeamIds(activeComp);
-                  const compCat = normalizeCategoryName(activeComp.category, { migrateLegacy: true });
+                  const compTax = resolveCompetitionTaxonomy(activeComp);
+                  const requiredAgeCat = compTax.competitionCategory === 'GENERAL' ? null : compTax.studentAgeCategory;
                   const q = enrollSearchQuery.trim().toLowerCase();
                   const enrolledIds = new Set((activeComp.participants || []).map((p) => p.studentId));
                   const filteredList = students
@@ -1550,8 +1567,8 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                       if (s.teamId && eligibleTeams.length > 0 && !eligibleTeams.includes(s.teamId)) return false;
                       if (enrollTeamFilter !== 'all' && s.teamId !== enrollTeamFilter) return false;
                       const stuCat = normalizeCategoryName(s.classCategory || s.category, { migrateLegacy: true });
-                      if (compCat !== 'General' && compCat !== 'Students' && compCat !== stuCat) return false;
-                      if (enrollCatFilter !== 'all' && stuCat.toLowerCase() !== enrollCatFilter.toLowerCase()) return false;
+                      if (requiredAgeCat && stuCat !== requiredAgeCat) return false;
+                      if (!requiredAgeCat && enrollCatFilter !== 'all' && stuCat.toLowerCase() !== enrollCatFilter.toLowerCase()) return false;
                       if (!q) return true;
                       return (
                         (s.name || '').toLowerCase().includes(q) ||

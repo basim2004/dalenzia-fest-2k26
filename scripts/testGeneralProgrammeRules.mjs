@@ -195,14 +195,16 @@ async function run() {
     {
       title: 'Custom Students Open Quiz',
       classification: 'Stage',
-      category: 'STUDENTS',
+      competitionCategory: 'STUDENTS',
+      studentAgeCategory: 'Junior',
+      category: 'Junior',
       type: 'Individual',
       eligibility: 'Dazzlers & Dynamos',
       eligibleTeamIds: ['team-1', 'team-2']
     },
     { role: 'CONVENER', name: 'Festival Convener' }
   );
-  assert(newStudentsComp.success && newStudentsComp.competition.competitionCategory === 'STUDENTS', 'New STUDENTS competition failed');
+  assert(newStudentsComp.success && newStudentsComp.competition.competitionCategory === 'STUDENTS' && newStudentsComp.competition.studentAgeCategory === 'Junior', 'New STUDENTS competition failed');
 
   // 9. Test batch enrollment (selected students only, duplicate prevention, original student category preserved)
   const batchRes = await festivalStore.enrollMultipleParticipantsForCompetition(

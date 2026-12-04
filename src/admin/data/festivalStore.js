@@ -14,6 +14,7 @@ import {
   OFFICIAL_CLASSIFICATIONS,
   normalizeCategoryName,
   normalizeClassification,
+  resolveCompetitionTaxonomy,
   isGroupOrGeneralProgramme,
   resolveEligibleTeamIds,
   getPositionPointsTable,
@@ -897,6 +898,13 @@ class FestivalStore {
           const cleanVenue = hasExplicitSchedule ? (p.venue || null) : null;
           const cleanDate = hasExplicitSchedule ? (p.date || null) : null;
           const cleanTime = hasExplicitSchedule ? (p.time || null) : null;
+          const tax = resolveCompetitionTaxonomy({
+            category: normCat,
+            competitionCategory: p.competitionCategory,
+            studentAgeCategory: p.studentAgeCategory,
+            classification: normCls,
+            format: normCls === 'Off Stage' ? 'Off Stage' : 'On Stage'
+          });
           return {
             ...p,
             competitionId: p.competitionId || p.id,
@@ -905,7 +913,9 @@ class FestivalStore {
             competitionTitle: resolvedTitle,
             title: resolvedTitle,
             name: resolvedTitle,
-            category: normCat,
+            category: tax.category,
+            competitionCategory: tax.competitionCategory,
+            studentAgeCategory: tax.studentAgeCategory,
             classification: normCls,
             format: normCls === 'Off Stage' ? 'Off Stage' : 'On Stage',
             type: resolvedType,
@@ -947,6 +957,8 @@ class FestivalStore {
           competitionTitle: cp.name,
           name: cp.name,
           category: cp.category,
+          competitionCategory: cp.category === 'General' ? 'GENERAL' : 'STUDENTS',
+          studentAgeCategory: cp.category === 'General' ? null : cp.category,
           categoryCode: cp.category === 'Sub Junior' ? 'SUB' : cp.category === 'Junior' ? 'JUN' : cp.category === 'Senior' ? 'SEN' : 'GEN',
           classification: cp.classification,
           format: cp.classification === 'Off Stage' ? 'Off Stage' : 'On Stage',
@@ -5329,10 +5341,10 @@ class FestivalStore {
         rp.competitionId === c.competitionId || rp.competitionCode === c.competitionCode
       ) || null;
 
-      const compCategory = normalizeCategoryName(c.category || 'Senior', { migrateLegacy: true });
-      const rawCls = normalizeClassification(c.classification || c.format, compCategory);
-      const compClassification = rawCls === 'General' ? 'Stage' : rawCls;
-      const compType = c.type || (compCategory === 'General' ? 'Group' : 'Individual');
+      const tax = resolveCompetitionTaxonomy(c);
+      const compCategory = tax.category;
+      const compClassification = tax.classification;
+      const compType = c.type || (tax.competitionCategory === 'GENERAL' ? 'Group' : 'Individual');
       const hasSchedule = Boolean(c.scheduleManuallyConfigured && (c.venue || c.date || c.time));
 
       return {
@@ -5347,7 +5359,8 @@ class FestivalStore {
         classification: compClassification,
         format: compClassification === 'Off Stage' ? 'Off Stage' : 'On Stage',
         category: compCategory,
-        competitionCategory: compCategory === 'General' ? 'GENERAL' : 'STUDENTS',
+        competitionCategory: tax.competitionCategory,
+        studentAgeCategory: tax.studentAgeCategory,
         type: compType,
         requiredMembers: c.requiredMembers ?? null,
         maxEntriesPerTeam: Number(c.maxEntriesPerTeam) > 0
@@ -5498,9 +5511,11 @@ class FestivalStore {
       competitionCode: c.competitionCode || c.code,
       title: c.competitionTitle || c.title || c.name,
       competitionTitle: c.competitionTitle || c.title || c.name,
-      classification: normalizeClassification(c.classification || c.format, c.category),
-      format: normalizeClassification(c.classification || c.format, c.category) === 'Off Stage' ? 'Off Stage' : 'On Stage',
-      category: c.category || 'General',
+      classification: resolveCompetitionTaxonomy(c).classification,
+      format: resolveCompetitionTaxonomy(c).classification === 'Off Stage' ? 'Off Stage' : 'On Stage',
+      category: resolveCompetitionTaxonomy(c).category,
+      competitionCategory: resolveCompetitionTaxonomy(c).competitionCategory,
+      studentAgeCategory: resolveCompetitionTaxonomy(c).studentAgeCategory,
       type: c.type || 'Individual',
       requiredMembers: c.requiredMembers ?? null,
       maxEntriesPerTeam: Number(c.maxEntriesPerTeam) > 0
@@ -5568,11 +5583,17 @@ class FestivalStore {
       const charterLookupByCode = new Map(OFFICIAL_CHARTER_PROGRAMMES.map(p => [p.code, p]));
       const masterMatch = charterLookupById.get(cc.id) || charterLookupByCode.get(cc.competitionCode || cc.code);
 
-      const normCat = normalizeCategoryName(cleanMeta.category || existing?.category || masterMatch?.category, { migrateLegacy: true });
-      const rawRemoteCls = normalizeClassification(cleanMeta.classification || cleanMeta.format || existing?.classification, normCat);
-      const normCls = rawRemoteCls === 'General' && masterMatch
+      const remoteTax = resolveCompetitionTaxonomy({
+        category: cleanMeta.category || existing?.category || masterMatch?.category,
+        competitionCategory: cleanMeta.competitionCategory ?? existing?.competitionCategory,
+        studentAgeCategory: cleanMeta.studentAgeCategory !== undefined ? cleanMeta.studentAgeCategory : existing?.studentAgeCategory,
+        classification: cleanMeta.classification || cleanMeta.format || existing?.classification || masterMatch?.classification,
+        format: cleanMeta.format || existing?.format
+      });
+      const normCat = remoteTax.category;
+      const normCls = masterMatch && remoteTax.classification === 'General'
         ? masterMatch.classification
-        : (rawRemoteCls === 'General' ? 'Stage' : rawRemoteCls);
+        : remoteTax.classification;
       const remoteTs = new Date(cleanMeta.updatedAt?.seconds ? cleanMeta.updatedAt.seconds * 1000 : (cleanMeta.updatedAt || 0)).getTime();
       const localTs = new Date(existing?.updatedAt || 0).getTime();
 
@@ -5590,6 +5611,8 @@ class FestivalStore {
         (cleanMeta.competitionCode || cleanMeta.code) !== (existing.competitionCode || existing.code) ||
         normCls !== existing.classification ||
         normCat !== existing.category ||
+        remoteTax.competitionCategory !== (existing.competitionCategory || (existing.category === 'General' ? 'GENERAL' : 'STUDENTS')) ||
+        (remoteTax.studentAgeCategory ?? null) !== (existing.studentAgeCategory ?? null) ||
         cleanMeta.type !== existing.type ||
         (cleanMeta.requiredMembers ?? null) !== (existing.requiredMembers ?? null) ||
         (cleanMeta.maxEntriesPerTeam ?? null) !== (existing.maxEntriesPerTeam ?? null) ||
@@ -5622,6 +5645,8 @@ class FestivalStore {
           classification: normCls,
           format: normCls === 'Off Stage' ? 'Off Stage' : 'On Stage',
           category: normCat,
+          competitionCategory: remoteTax.competitionCategory,
+          studentAgeCategory: remoteTax.studentAgeCategory,
           type: mergedType,
           requiredMembers: cleanMeta.requiredMembers !== undefined
             ? (cleanMeta.requiredMembers ? Number(cleanMeta.requiredMembers) : null)
@@ -5683,27 +5708,47 @@ class FestivalStore {
       throw new Error('Unsupported category field. Select official Student Category (SUB JUNIOR, JUNIOR, SENIOR) and Competition Type (ON STAGE, OFF STAGE, GENERAL).');
     }
 
-    const rawCat = normalizeCategoryName(compData.category || '', { migrateLegacy: true });
+    const rawCat = compData.category ? normalizeCategoryName(compData.category, { migrateLegacy: true }) : '';
+    const rawCompCat = String(compData.competitionCategory || '').trim().toUpperCase();
+    const rawAgeCat = compData.studentAgeCategory || compData.ageCategory || '';
     const rawCls = String(compData.classification || compData.competitionType || compData.format || 'Stage').trim().toLowerCase().replace(/[\s_-]/g, '');
 
-    let category = OFFICIAL_ALL_CATEGORIES.includes(rawCat) ? rawCat : '';
+    let isGeneral = rawCompCat === 'GENERAL' || rawCat === 'General' || rawCls === 'general';
     let finalClassification = '';
     if (rawCls === 'stage' || rawCls === 'onstage') finalClassification = 'Stage';
     else if (rawCls === 'offstage') finalClassification = 'Off Stage';
     else if (rawCls === 'general') {
-      // Support legacy callers passing classification='General' without forcing all items to Stage if Off Stage was intended
-      category = category || 'General';
+      isGeneral = true;
       finalClassification = compData.format === 'Off Stage' ? 'Off Stage' : 'Stage';
     } else {
       throw new Error('Competition Type must be ON STAGE or OFF STAGE.');
     }
 
-    if (!category || !OFFICIAL_ALL_CATEGORIES.includes(category)) {
-      throw new Error('Competition Category must be STUDENTS or GENERAL.');
+    let competitionCategory = isGeneral ? 'GENERAL' : 'STUDENTS';
+    let studentAgeCategory = null;
+    let category = '';
+
+    if (isGeneral) {
+      competitionCategory = 'GENERAL';
+      studentAgeCategory = null;
+      category = 'General';
+    } else {
+      const requestedCompCat = rawCompCat || (rawCat ? 'STUDENTS' : '');
+      if (requestedCompCat && requestedCompCat !== 'STUDENTS' && !OFFICIAL_ALL_CATEGORIES.includes(rawCat)) {
+        throw new Error('Competition Category must be STUDENTS or GENERAL.');
+      }
+      const rawAgeInput = rawAgeCat || (OFFICIAL_STUDENT_CATEGORIES.includes(rawCat) ? rawCat : '');
+      const ageCandidate = rawAgeInput
+        ? normalizeCategoryName(rawAgeInput, { migrateLegacy: true })
+        : '';
+      if (!OFFICIAL_STUDENT_CATEGORIES.includes(ageCandidate)) {
+        throw new Error('Student Age Category (SUB JUNIOR, JUNIOR, or SENIOR) is required when Competition Category is STUDENTS.');
+      }
+      competitionCategory = 'STUDENTS';
+      studentAgeCategory = ageCandidate;
+      category = ageCandidate;
     }
 
-    const isGeneral = category === 'General';
-    const competitionCategory = isGeneral ? 'GENERAL' : 'STUDENTS';
     const rawType = String(compData.type || '').trim().toLowerCase();
     const type = rawType === 'team' ? 'Team' : rawType === 'group' ? 'Group' : (rawType === 'individual' ? 'Individual' : (isGeneral ? 'Group' : 'Individual'));
     const format = finalClassification === 'Off Stage' ? 'Off Stage' : 'On Stage';
@@ -5779,6 +5824,7 @@ class FestivalStore {
       format,
       category,
       competitionCategory,
+      studentAgeCategory,
       type,
       requiredMembers,
       venue: (cleanVenue && cleanVenue !== 'Not Configured') ? cleanVenue : null,
@@ -5862,7 +5908,6 @@ class FestivalStore {
       if (rawCls === 'stage' || rawCls === 'onstage') comp.classification = 'Stage';
       else if (rawCls === 'offstage') comp.classification = 'Off Stage';
       else if (rawCls === 'general') {
-        comp.category = 'General';
         comp.classification = updateFields.format === 'Off Stage' ? 'Off Stage' : (comp.classification === 'Off Stage' ? 'Off Stage' : 'Stage');
       } else {
         throw new Error('Competition Type must be ON STAGE or OFF STAGE.');
@@ -5870,19 +5915,43 @@ class FestivalStore {
       comp.format = comp.classification === 'Off Stage' ? 'Off Stage' : 'On Stage';
     }
 
-    if (updateFields.category !== undefined) {
-      const normCat = normalizeCategoryName(updateFields.category, { migrateLegacy: true });
-      if (!OFFICIAL_ALL_CATEGORIES.includes(normCat)) {
-        throw new Error('Competition Category must be STUDENTS or GENERAL.');
-      }
-      if (normCat === 'Students') {
-        // Preserve existing age-specific division ('Sub Junior', 'Junior', 'Senior') if already set on Charter record
-        const existingNorm = normalizeCategoryName(existingComp.category, { migrateLegacy: true });
-        comp.category = OFFICIAL_STUDENT_CATEGORIES.includes(existingNorm) ? existingNorm : 'Students';
-        comp.competitionCategory = 'STUDENTS';
+    if (
+      updateFields.competitionCategory !== undefined ||
+      updateFields.category !== undefined ||
+      updateFields.studentAgeCategory !== undefined
+    ) {
+      const existingTax = resolveCompetitionTaxonomy(existingComp);
+      const rawCompCat = updateFields.competitionCategory !== undefined
+        ? String(updateFields.competitionCategory || '').trim().toUpperCase()
+        : '';
+      const normCat = updateFields.category !== undefined
+        ? normalizeCategoryName(updateFields.category, { migrateLegacy: true })
+        : existingTax.category;
+
+      const nextIsGeneral =
+        rawCompCat === 'GENERAL' ||
+        (rawCompCat === '' && normCat === 'General');
+
+      if (nextIsGeneral) {
+        comp.competitionCategory = 'GENERAL';
+        comp.studentAgeCategory = null;
+        comp.category = 'General';
       } else {
-        comp.category = normCat;
-        comp.competitionCategory = normCat === 'General' ? 'GENERAL' : 'STUDENTS';
+        if (updateFields.category !== undefined && !OFFICIAL_ALL_CATEGORIES.includes(normCat)) {
+          throw new Error('Competition Category must be STUDENTS or GENERAL.');
+        }
+        const rawAgeInput = updateFields.studentAgeCategory !== undefined
+          ? updateFields.studentAgeCategory
+          : (OFFICIAL_STUDENT_CATEGORIES.includes(normCat)
+              ? normCat
+              : (existingTax.studentAgeCategory || ''));
+        const resolvedAge = rawAgeInput ? normalizeCategoryName(rawAgeInput, { migrateLegacy: true }) : '';
+        if (!OFFICIAL_STUDENT_CATEGORIES.includes(resolvedAge)) {
+          throw new Error('Student Age Category (SUB JUNIOR, JUNIOR, or SENIOR) is required when Competition Category is STUDENTS.');
+        }
+        comp.competitionCategory = 'STUDENTS';
+        comp.studentAgeCategory = resolvedAge;
+        comp.category = resolvedAge;
       }
     }
 
