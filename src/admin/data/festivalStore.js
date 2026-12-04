@@ -400,11 +400,16 @@ const INITIAL_DATA = {
       passwordChanged: false,
       role: 'JUDGE',
       status: 'Active',
+      evaluationStatus: 'Not Started',
       category: 'General Adjudication',
       designation: 'Festival Jury Head',
       institution: 'Dalailussunna Dars, Ayiroor',
+      qualification: 'Scholastic Adjudicator',
       phone: '+91 98470 30001',
+      avatarColor: '#A91F35',
       avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=256',
+      assignedCompIds: [],
+      submittedCompIds: [],
       assignedProgrammesCount: 0
     }
   ],
@@ -995,9 +1000,11 @@ class FestivalStore {
     (currentData.programmeAssignments || []).forEach(a => {
       if (!Array.isArray(a.assignedJudgeIds)) {
         a.assignedJudgeIds = [];
+      } else {
+        a.assignedJudgeIds = Array.from(new Set(a.assignedJudgeIds.filter(Boolean)));
       }
       if (!Array.isArray(a.evaluationCriteria) || a.evaluationCriteria.length === 0) {
-        a.evaluationCriteria = a.criteria || [
+        a.evaluationCriteria = Array.isArray(a.criteria) && a.criteria.length > 0 ? a.criteria : [
           { id: 'c1', name: 'Content & Expression / തനിമ & പ്രമേയം', maxMarks: 40 },
           { id: 'c2', name: 'Presentation & Pronunciation / ശൈലി & ഉച്ചാരണം', maxMarks: 30 },
           { id: 'c3', name: 'Accuracy & Grammar / കൃത്യത & വ്യാകരണം', maxMarks: 20 },
@@ -1011,6 +1018,7 @@ class FestivalStore {
       if (!Array.isArray(a.participants)) a.participants = [];
       a.totalParticipants = a.participants.length;
     });
+    this._syncJudgeAssignedCompIdsFromAssignments(currentData);
     // Canonical student & team mapping respecting manual edits and deleted records
     if (!Array.isArray(currentData.deletedStudentIds)) {
       currentData.deletedStudentIds = [];
@@ -1148,16 +1156,27 @@ class FestivalStore {
       if (!currentData.convenerUser.phone) currentData.convenerUser.phone = '+91 90481 31562';
     }
 
-    // Reconcile Judges
-    if (Array.isArray(currentData.judges)) {
-      currentData.judges.forEach((j, idx) => {
-        if (!j.loginUsername) {
-          j.loginUsername = (j.username ? `${j.username}@judge` : `judge0${idx + 1}@judge`);
-        }
-        if (!j.phone) j.phone = '+91 98470 30001';
-        j.role = 'JUDGE';
-      });
+    // Reconcile Judges safely (always initialize optional fields & assignedCompIds)
+    if (!Array.isArray(currentData.judges)) {
+      currentData.judges = [];
     }
+    currentData.judges.forEach((j, idx) => {
+      if (!j) return;
+      if (!j.loginUsername) {
+        j.loginUsername = (j.username ? `${j.username}@judge` : `judge0${idx + 1}@judge`);
+      }
+      if (!j.phone) j.phone = '+91 98470 30001';
+      if (!j.name) j.name = `Judge ${j.id || idx + 1}`;
+      if (!j.email) j.email = '';
+      if (!j.designation) j.designation = 'Adjudicator';
+      if (!j.institution) j.institution = 'Dalailussunna Academic Council';
+      if (!j.status) j.status = 'Active';
+      if (!j.evaluationStatus) j.evaluationStatus = 'Not Started';
+      if (!Array.isArray(j.assignedCompIds)) j.assignedCompIds = [];
+      if (!Array.isArray(j.submittedCompIds)) j.submittedCompIds = [];
+      j.role = 'JUDGE';
+    });
+    this._syncJudgeAssignedCompIdsFromAssignments(currentData);
 
     // Reconcile Stage Controllers
     if (!currentData.stageControllers || !Array.isArray(currentData.stageControllers) || currentData.stageControllers.length === 0) {
@@ -1623,16 +1642,54 @@ class FestivalStore {
     return { success: true, competition: newComp };
   }
 
+  _syncJudgeAssignedCompIdsFromAssignments(targetData = this.data) {
+    if (!targetData) return;
+    if (!Array.isArray(targetData.judges)) targetData.judges = [];
+    const assignments = Array.isArray(targetData.programmeAssignments) ? targetData.programmeAssignments : [];
+
+    targetData.judges.forEach((judge, idx) => {
+      if (!judge) return;
+      if (!Array.isArray(judge.submittedCompIds)) judge.submittedCompIds = [];
+      if (!Array.isArray(judge.assignedCompIds)) judge.assignedCompIds = [];
+      if (!judge.status) judge.status = 'Active';
+      if (!judge.name) judge.name = `Judge ${judge.id || idx + 1}`;
+      if (!judge.email) judge.email = '';
+      if (!judge.designation) judge.designation = 'Adjudicator';
+
+      const derivedCompIds = [];
+      const seen = new Set();
+      assignments.forEach((a) => {
+        if (!a) return;
+        const jIds = Array.isArray(a.assignedJudgeIds) ? a.assignedJudgeIds : [];
+        if (jIds.includes(judge.id)) {
+          const cid = a.competitionId || a.id;
+          if (cid && !seen.has(cid)) {
+            seen.add(cid);
+            derivedCompIds.push(cid);
+          }
+        }
+      });
+
+      judge.assignedCompIds = derivedCompIds;
+      judge.assignedProgrammesCount = derivedCompIds.length;
+    });
+  }
+
   // =========================================================================
   // METRICS & KPIS (Section 2: Judge Management Dashboard)
   // =========================================================================
   getJudgeStats() {
-    const totalJudges = this.data.judges.length;
-    const activeJudges = this.data.judges.filter(j => j.status === 'Active').length;
-    const assignedProgrammes = this.data.programmeAssignments.length;
-    const pendingEvaluations = this.data.programmeAssignments.filter(a => a.status === 'In Progress' || a.status === 'Assigned').length;
-    const submittedResults = this.data.submittedEvaluations.length;
-    const completedEvaluations = this.data.programmeAssignments.filter(a => a.status === 'Approved' || a.isPublished).length;
+    const judges = Array.isArray(this.data.judges) ? this.data.judges : [];
+    const assignments = Array.isArray(this.data.programmeAssignments) ? this.data.programmeAssignments : [];
+    const evaluations = Array.isArray(this.data.submittedEvaluations) ? this.data.submittedEvaluations : [];
+    const totalJudges = judges.length;
+    const activeJudges = judges.filter(j => (j?.status || 'Active') === 'Active').length;
+    const assignedProgrammes = assignments.filter(a => Array.isArray(a?.assignedJudgeIds) && a.assignedJudgeIds.length > 0).length;
+    const pendingEvaluations = assignments.filter(a =>
+      Array.isArray(a?.assignedJudgeIds) && a.assignedJudgeIds.length > 0 && (a.status === 'In Progress' || a.status === 'Assigned' || a.status === 'Pending Approval')
+    ).length;
+    const submittedResults = evaluations.length;
+    const completedEvaluations = assignments.filter(a => a?.status === 'Approved' || a?.isPublished).length;
 
     return {
       totalJudges,
@@ -1648,13 +1705,17 @@ class FestivalStore {
   // JUDGE ACCOUNTS (Section 3: Judge Account Management)
   // =========================================================================
   getJudges(searchQuery = '', statusFilter = 'All') {
-    return this.data.judges.filter(j => {
+    const q = String(searchQuery || '').toLowerCase().trim();
+    return (this.data.judges || []).filter(j => {
+      if (!j) return false;
       const matchSearch =
-        j.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        j.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        j.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        j.designation.toLowerCase().includes(searchQuery.toLowerCase());
-      const matchStatus = statusFilter === 'All' || j.status === statusFilter;
+        !q ||
+        String(j.name || '').toLowerCase().includes(q) ||
+        String(j.id || '').toLowerCase().includes(q) ||
+        String(j.email || '').toLowerCase().includes(q) ||
+        String(j.designation || '').toLowerCase().includes(q) ||
+        String(j.institution || '').toLowerCase().includes(q);
+      const matchStatus = statusFilter === 'All' || (j.status || 'Active') === statusFilter;
       return matchSearch && matchStatus;
     });
   }
@@ -1736,52 +1797,81 @@ class FestivalStore {
     return this.data.programmeAssignments.find(a => a.id === id);
   }
 
-  assignJudgesToProgramme({ competitionId, judgeIds, criteria, instructions }) {
-    let assignment = this.data.programmeAssignments.find(a => a.competitionId === competitionId);
-    if (assignment) {
-      assignment.assignedJudgeIds = Array.from(new Set([...assignment.assignedJudgeIds, ...judgeIds]));
-      if (criteria) assignment.evaluationCriteria = criteria;
-      if (instructions) assignment.instructions = instructions;
-    } else {
-      // Find competition details
-      const newAsg = {
-        id: `ASG-${(this.data.programmeAssignments.length + 1).toString().padStart(3, '0')}`,
-        competitionId,
-        competitionCode: competitionId.toUpperCase(),
-        competitionTitle: competitionId,
-        category: 'Fest Competition',
-        type: 'Individual',
-        venue: 'Grand Fest Stage',
-        date: 'Dec 21, 2026',
-        time: '10:00 AM',
-        totalParticipants: 3,
-        assignedJudgeIds: judgeIds,
-        evaluationCriteria: criteria || [
-          { id: 'c1', name: 'Presentation & Rigor', maxMarks: 50 },
-          { id: 'c2', name: 'Originality & Depth', maxMarks: 50 }
-        ],
-        totalMaxMarks: 100,
-        instructions: instructions || 'Adjudicate with objectivity and integrity.',
-        status: 'Assigned',
-        isPublished: false,
-        publishedAt: null,
-        participants: [
-          { studentId: 'STU-1001', chestNo: 'C-101', name: 'Ahmad Rayan K.', teamId: 'team-01', teamName: 'Team A' },
-          { studentId: 'STU-1005', chestNo: 'C-201', name: 'Muhammed Sinan T.', teamId: 'team-02', teamName: 'Team B' }
-        ]
-      };
-      this.data.programmeAssignments.push(newAsg);
-      assignment = newAsg;
+  async assignJudgesToProgramme({ competitionId, judgeIds, criteria, instructions, mode = 'replace' } = {}) {
+    const targetCompId = String(competitionId || '').trim();
+    if (!targetCompId) {
+      throw new Error('Please select a competition / programme to assign.');
     }
 
-    // Update each judge's assignedCompIds & notify them
-    judgeIds.forEach(jId => {
-      const judge = this.data.judges.find(j => j.id === jId);
+    const cleanJudgeIds = Array.isArray(judgeIds)
+      ? Array.from(new Set(judgeIds.map(id => String(id || '').trim()).filter(Boolean)))
+      : [];
+    if (cleanJudgeIds.length === 0) {
+      throw new Error('Please select at least one judge for the adjudication panel.');
+    }
+
+    const assignments = Array.isArray(this.data.programmeAssignments) ? this.data.programmeAssignments : [];
+    const targetCodeUpper = targetCompId.toUpperCase();
+    const assignment = assignments.find(a =>
+      a && (
+        a.id === targetCompId ||
+        a.competitionId === targetCompId ||
+        String(a.competitionCode || a.code || '').toUpperCase() === targetCodeUpper
+      )
+    );
+    if (!assignment) {
+      throw new Error(`Competition "${targetCompId}" was not found in the active registry.`);
+    }
+
+    const judges = Array.isArray(this.data.judges) ? this.data.judges : [];
+    const validJudgeIds = cleanJudgeIds.filter(jId => judges.some(j => j && j.id === jId));
+    if (validJudgeIds.length === 0) {
+      throw new Error('Selected judge record(s) could not be found.');
+    }
+
+    const previousJudgeIds = Array.isArray(assignment.assignedJudgeIds)
+      ? assignment.assignedJudgeIds.filter(Boolean)
+      : [];
+    const previousInstructions = assignment.instructions;
+    const previousCriteria = assignment.evaluationCriteria;
+    const previousStatus = assignment.status;
+    const previousUpdatedAt = assignment.updatedAt;
+
+    const nextJudgeIds = mode === 'append'
+      ? Array.from(new Set([...previousJudgeIds, ...validJudgeIds]))
+      : validJudgeIds;
+
+    assignment.assignedJudgeIds = nextJudgeIds;
+    if (Array.isArray(criteria) && criteria.length > 0) {
+      assignment.evaluationCriteria = criteria;
+      assignment.criteria = criteria;
+    }
+    if (instructions !== undefined) {
+      assignment.instructions = instructions || 'Adjudicate with objectivity and integrity.';
+    }
+    if (!assignment.status || assignment.status === 'Upcoming' || assignment.status === 'Draft' || assignment.status === 'Registration Open') {
+      assignment.status = 'Assigned';
+    }
+    assignment.updatedAt = new Date().toISOString();
+    assignment.syncedToFirebase = true;
+
+    const syncRes = await syncCompetitionToFirebase(assignment);
+    if (!syncRes?.success) {
+      assignment.assignedJudgeIds = previousJudgeIds;
+      assignment.instructions = previousInstructions;
+      assignment.evaluationCriteria = previousCriteria;
+      assignment.status = previousStatus;
+      assignment.updatedAt = previousUpdatedAt;
+      throw new Error(syncRes?.error || 'Failed to save judge assignment to Firebase.');
+    }
+
+    // Update each judge's assignedCompIds safely & notify newly added judges
+    this._syncJudgeAssignedCompIdsFromAssignments(this.data);
+    const newlyAddedIds = nextJudgeIds.filter(jId => !previousJudgeIds.includes(jId));
+    newlyAddedIds.forEach(jId => {
+      const judge = judges.find(j => j && j.id === jId);
       if (judge) {
-        if (!judge.assignedCompIds.includes(competitionId)) {
-          judge.assignedCompIds.push(competitionId);
-        }
-        if (judge.evaluationStatus === 'Not Started') {
+        if (judge.evaluationStatus === 'Not Started' || !judge.evaluationStatus) {
           judge.evaluationStatus = 'In Progress';
         }
         this.addNotification({
@@ -1789,25 +1879,30 @@ class FestivalStore {
           recipientName: judge.name,
           type: 'Assignment',
           title: 'New Competition Assignment',
-          message: `You have been assigned to evaluate: ${assignment.competitionTitle}. Check your Judge Portal.`
+          message: `You have been assigned to evaluate: ${assignment.competitionTitle || assignment.title}. Check your Judge Portal.`
         });
       }
     });
 
-    this.addAuditLog('PROGRAMME_ASSIGNED', `Assigned ${judgeIds.length} judges to ${assignment.competitionTitle}`);
+    this.addAuditLog(
+      'PROGRAMME_ASSIGNED',
+      `Assigned ${nextJudgeIds.length} judge(s) to ${assignment.competitionTitle || assignment.title} (${assignment.competitionCode || assignment.code})`
+    );
     this.saveData();
     return { success: true, assignment };
   }
 
   removeJudgeFromProgramme(assignmentId, judgeId) {
-    const assignment = this.data.programmeAssignments.find(a => a.id === assignmentId);
+    const assignment = (this.data.programmeAssignments || []).find(a =>
+      a && (a.id === assignmentId || a.competitionId === assignmentId)
+    );
     if (!assignment) throw new Error('Assignment not found');
 
-    assignment.assignedJudgeIds = assignment.assignedJudgeIds.filter(id => id !== judgeId);
-    const judge = this.data.judges.find(j => j.id === judgeId);
-    if (judge) {
-      judge.assignedCompIds = judge.assignedCompIds.filter(cId => cId !== assignment.competitionId);
-    }
+    const prevJudgeIds = Array.isArray(assignment.assignedJudgeIds) ? assignment.assignedJudgeIds : [];
+    assignment.assignedJudgeIds = prevJudgeIds.filter(id => id !== judgeId);
+    assignment.updatedAt = new Date().toISOString();
+    this._syncJudgeAssignedCompIdsFromAssignments(this.data);
+    syncCompetitionToFirebase(assignment).catch(() => {});
 
     this.addAuditLog('JUDGE_REMOVED', `Removed judge ${judgeId} from assignment ${assignmentId}`);
     this.saveData();
@@ -5481,6 +5576,14 @@ class FestivalStore {
       const remoteTs = new Date(cleanMeta.updatedAt?.seconds ? cleanMeta.updatedAt.seconds * 1000 : (cleanMeta.updatedAt || 0)).getTime();
       const localTs = new Date(existing?.updatedAt || 0).getTime();
 
+      const remoteJudges = Array.isArray(cleanMeta.assignedJudgeIds)
+        ? Array.from(new Set(cleanMeta.assignedJudgeIds.filter(Boolean)))
+        : null;
+      const localJudges = Array.isArray(existing?.assignedJudgeIds)
+        ? Array.from(new Set(existing.assignedJudgeIds.filter(Boolean)))
+        : [];
+      const judgesDiffer = remoteJudges !== null && JSON.stringify(remoteJudges) !== JSON.stringify(localJudges);
+
       const differs = !existing ||
         remoteTs > localTs ||
         (cleanMeta.competitionTitle || cleanMeta.title) !== (existing.competitionTitle || existing.title) ||
@@ -5497,12 +5600,15 @@ class FestivalStore {
         cleanMeta.status !== existing.status ||
         Boolean(cleanMeta.isPublished) !== Boolean(existing.isPublished) ||
         cleanMeta.rules !== existing.rules ||
-        cleanMeta.eligibility !== existing.eligibility;
+        cleanMeta.eligibility !== existing.eligibility ||
+        (cleanMeta.instructions !== undefined && cleanMeta.instructions !== existing.instructions) ||
+        judgesDiffer;
 
       if (differs) {
         const mergedType = ['Individual', 'Group', 'Team'].includes(cleanMeta.type)
           ? cleanMeta.type
           : (existing?.type || masterMatch?.type || (normCat === 'General' ? 'Group' : 'Individual'));
+        const mergedJudgeIds = remoteJudges !== null ? remoteJudges : localJudges;
         map.set(cc.id, {
           ...(existing || {}),
           ...cleanMeta,
@@ -5526,6 +5632,7 @@ class FestivalStore {
             eligibility: cleanMeta.eligibility || existing?.eligibility,
             eligibleTeamIds: cleanMeta.eligibleTeamIds || existing?.eligibleTeamIds
           }),
+          assignedJudgeIds: mergedJudgeIds,
           scheduleManuallyConfigured: Boolean(cleanMeta.scheduleManuallyConfigured || cleanMeta.venue || cleanMeta.date || cleanMeta.time),
           capacityManuallyConfigured: Boolean(cleanMeta.capacityManuallyConfigured || (Number(cleanMeta.maxParticipants) > 0)),
           participants: existing?.participants || [],
@@ -5548,6 +5655,7 @@ class FestivalStore {
     if (changed) {
       targetData.programmeAssignments = Array.from(map.values());
       this._rebuildProgrammeParticipantsFromAllocations(targetData);
+      this._syncJudgeAssignedCompIdsFromAssignments(targetData);
       this.saveData();
     }
     return changed;
@@ -6069,7 +6177,12 @@ class FestivalStore {
     );
     if (!comp) throw new Error('Competition not found.');
 
-    comp.assignedJudgeIds = Array.isArray(judgeIds) ? judgeIds : [];
+    comp.assignedJudgeIds = Array.isArray(judgeIds)
+      ? Array.from(new Set(judgeIds.filter(Boolean)))
+      : [];
+    comp.updatedAt = new Date().toISOString();
+    this._syncJudgeAssignedCompIdsFromAssignments(this.data);
+    syncCompetitionToFirebase(comp).catch(() => {});
 
     this.addAuditLog(
       'JUDGES_ASSIGNED',
@@ -10174,18 +10287,22 @@ class FestivalStore {
     );
     if (!assignment) throw new Error('Competition not found.');
 
-    const previousJudges = assignment.assignedJudgeIds || [];
-    assignment.assignedJudgeIds = Array.from(new Set(judgeIds));
+    const cleanJudgeIds = Array.isArray(judgeIds) ? Array.from(new Set(judgeIds.filter(Boolean))) : [];
+    const previousJudges = Array.isArray(assignment.assignedJudgeIds) ? assignment.assignedJudgeIds : [];
+    assignment.assignedJudgeIds = cleanJudgeIds;
     if (criteria && criteria.length > 0) assignment.criteria = criteria;
     if (instructions) assignment.instructions = instructions;
     assignment.assignedBy = assignedBy;
     assignment.assignedAt = new Date().toISOString();
-    if (assignment.status === 'Draft' || assignment.status === 'Registration Open') {
+    assignment.updatedAt = new Date().toISOString();
+    if (assignment.status === 'Draft' || assignment.status === 'Registration Open' || assignment.status === 'Upcoming') {
       assignment.status = 'Assigned';
     }
+    this._syncJudgeAssignedCompIdsFromAssignments(this.data);
+    syncCompetitionToFirebase(assignment).catch(() => {});
 
     // Notify newly assigned judges
-    const newlyAssigned = judgeIds.filter(id => !previousJudges.includes(id));
+    const newlyAssigned = cleanJudgeIds.filter(id => !previousJudges.includes(id));
     newlyAssigned.forEach(jId => {
       this.addNotification({
         title: 'New Evaluation Assignment',

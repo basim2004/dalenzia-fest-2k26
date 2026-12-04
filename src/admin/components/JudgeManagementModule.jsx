@@ -34,6 +34,7 @@ import {
   CheckCheck
 } from 'lucide-react';
 import { festivalStore } from '../data/festivalStore';
+import { normalizeCategoryName, normalizeClassification } from '../data/scoringEngine';
 
 export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
   // Navigation tabs matching Section 14
@@ -42,11 +43,26 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
 
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
+    const unsub = festivalStore.subscribe(() => {
+      setStoreData({ ...festivalStore.loadData() });
+    });
+    return () => unsub();
+  }, []);
+
   // Modals state
   const [isAddJudgeModalOpen, setIsAddJudgeModalOpen] = useState(false);
   const [selectedJudgeProfile, setSelectedJudgeProfile] = useState(null);
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
   const [selectedAssignmentForModal, setSelectedAssignmentForModal] = useState(null);
+  const [assignCompFilter, setAssignCompFilter] = useState('all');
+  const [assignPreselectJudgeId, setAssignPreselectJudgeId] = useState('');
+  const [assignError, setAssignError] = useState('');
+  const [isAssignSaving, setIsAssignSaving] = useState(false);
   const [correctionModalItem, setCorrectionModalItem] = useState(null);
   const [correctionReason, setCorrectionReason] = useState('');
   const [previewPosterItem, setPreviewPosterItem] = useState(null);
@@ -68,7 +84,7 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
 
   // Assign Programme Form State
   const [assignForm, setAssignForm] = useState({
-    competitionId: 'COMP-LIT-01',
+    competitionId: '',
     judgeIds: [],
     instructions: 'Grade strictly based on the official rubric. Maintain absolute confidentiality.'
   });
@@ -83,23 +99,106 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
     setTimeout(() => setNotificationToast(null), 3500);
   };
 
+  const allJudges = Array.isArray(storeData?.judges) ? storeData.judges : [];
+  const allAssignments = Array.isArray(storeData?.programmeAssignments) ? storeData.programmeAssignments : [];
+  const allEvaluations = Array.isArray(storeData?.submittedEvaluations) ? storeData.submittedEvaluations : [];
+  const allPosters = Array.isArray(storeData?.resultPosters) ? storeData.resultPosters : [];
+
+  const getSafeAssignedJudgeIds = (comp) => (
+    Array.isArray(comp?.assignedJudgeIds)
+      ? Array.from(new Set(comp.assignedJudgeIds.filter(Boolean)))
+      : []
+  );
+
   // KPI Metrics
   const stats = useMemo(() => {
     return festivalStore.getJudgeStats();
   }, [storeData]);
 
-  // Filtered Judges
+  // Filtered Judges (null-safe on all optional Firebase fields)
   const filteredJudges = useMemo(() => {
-    return (storeData.judges || []).filter(j => {
+    const q = String(searchQuery || '').toLowerCase().trim();
+    return allJudges.filter(j => {
+      if (!j) return false;
       const matchSearch =
-        j.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        j.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        j.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        j.designation.toLowerCase().includes(searchQuery.toLowerCase());
-      const matchStatus = statusFilter === 'All' || j.status === statusFilter;
+        !q ||
+        String(j.name || '').toLowerCase().includes(q) ||
+        String(j.id || '').toLowerCase().includes(q) ||
+        String(j.email || '').toLowerCase().includes(q) ||
+        String(j.designation || '').toLowerCase().includes(q) ||
+        String(j.institution || '').toLowerCase().includes(q);
+      const matchStatus = statusFilter === 'All' || (j.status || 'Active') === statusFilter;
       return matchSearch && matchStatus;
     });
-  }, [storeData.judges, searchQuery, statusFilter]);
+  }, [allJudges, searchQuery, statusFilter]);
+
+  // Filtered competitions inside Assign Programme modal (supports Students, General, On Stage, Off Stage)
+  const modalSelectableCompetitions = useMemo(() => {
+    return allAssignments.filter((prog) => {
+      if (!prog) return false;
+      const normCat = normalizeCategoryName(prog.category, { migrateLegacy: true });
+      const normCls = normalizeClassification(prog.classification || prog.format, normCat);
+      if (assignCompFilter === 'general') return normCat === 'General';
+      if (assignCompFilter === 'students') return normCat !== 'General';
+      if (assignCompFilter === 'on_stage') return normCls === 'Stage';
+      if (assignCompFilter === 'off_stage') return normCls === 'Off Stage';
+      return true;
+    });
+  }, [allAssignments, assignCompFilter]);
+
+  const selectedModalCompetition = useMemo(() => {
+    const targetId = String(assignForm?.competitionId || '').trim();
+    if (!targetId) return null;
+    return allAssignments.find(a =>
+      a && (a.competitionId === targetId || a.id === targetId || a.competitionCode === targetId)
+    ) || null;
+  }, [allAssignments, assignForm?.competitionId]);
+
+  const openAssignModal = ({ competitionId = '', judgeIdToInclude = '', filter = 'all' } = {}) => {
+    const normalizedFilter = filter || 'all';
+    setAssignCompFilter(normalizedFilter);
+    setAssignError('');
+    setAssignPreselectJudgeId(judgeIdToInclude || '');
+
+    const targetComp =
+      (competitionId
+        ? allAssignments.find(a => a && (a.competitionId === competitionId || a.id === competitionId || a.competitionCode === competitionId))
+        : null) ||
+      allAssignments[0] ||
+      null;
+
+    const resolvedCompId = targetComp ? (targetComp.competitionId || targetComp.id || '') : '';
+    const existingIds = getSafeAssignedJudgeIds(targetComp);
+    const initialJudgeIds = judgeIdToInclude
+      ? Array.from(new Set([...existingIds, judgeIdToInclude]))
+      : existingIds;
+
+    setSelectedAssignmentForModal(targetComp);
+    setAssignForm({
+      competitionId: resolvedCompId,
+      judgeIds: initialJudgeIds,
+      instructions: targetComp?.instructions || 'Grade strictly based on the official rubric. Maintain absolute confidentiality.'
+    });
+    setIsAssignModalOpen(true);
+  };
+
+  const handleAssignCompetitionChange = (newCompId) => {
+    setAssignError('');
+    const targetComp = allAssignments.find(a =>
+      a && (a.competitionId === newCompId || a.id === newCompId || a.competitionCode === newCompId)
+    ) || null;
+    const existingIds = getSafeAssignedJudgeIds(targetComp);
+    const nextJudgeIds = assignPreselectJudgeId
+      ? Array.from(new Set([...existingIds, assignPreselectJudgeId]))
+      : existingIds;
+
+    setSelectedAssignmentForModal(targetComp);
+    setAssignForm({
+      competitionId: newCompId,
+      judgeIds: nextJudgeIds,
+      instructions: targetComp?.instructions || assignForm.instructions || 'Grade strictly based on the official rubric. Maintain absolute confidentiality.'
+    });
+  };
 
   // Handle Add Judge
   const handleAddJudgeSubmit = (e) => {
@@ -150,23 +249,37 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
   };
 
   // Handle Programme Assignment
-  const handleAssignSubmit = (e) => {
+  const handleAssignSubmit = async (e) => {
     e.preventDefault();
-    if (assignForm.judgeIds.length === 0) {
-      alert('Please select at least one judge for the adjudication panel.');
+    setAssignError('');
+    const targetCompId = String(assignForm?.competitionId || '').trim();
+    const safeJudgeIds = Array.isArray(assignForm?.judgeIds)
+      ? Array.from(new Set(assignForm.judgeIds.filter(Boolean)))
+      : [];
+
+    if (!targetCompId) {
+      setAssignError('Please select a valid competition or programme from the list.');
       return;
     }
+    if (safeJudgeIds.length === 0) {
+      setAssignError('Please select at least one judge for the adjudication panel.');
+      return;
+    }
+    setIsAssignSaving(true);
     try {
-      festivalStore.assignJudgesToProgramme({
-        competitionId: assignForm.competitionId,
-        judgeIds: assignForm.judgeIds,
+      const res = await festivalStore.assignJudgesToProgramme({
+        competitionId: targetCompId,
+        judgeIds: safeJudgeIds,
         instructions: assignForm.instructions
       });
       refreshState();
       setIsAssignModalOpen(false);
-      showToast(`Programme successfully assigned to ${assignForm.judgeIds.length} judges!`);
+      setAssignPreselectJudgeId('');
+      showToast(`Assigned ${safeJudgeIds.length} judge(s) to ${res?.assignment?.competitionTitle || targetCompId} and saved to Firebase!`);
     } catch (err) {
-      alert(err.message);
+      setAssignError(err?.message || 'Failed to save judge assignment. Please try again.');
+    } finally {
+      setIsAssignSaving(false);
     }
   };
 
@@ -359,9 +472,10 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
               </div>
 
               <div className="space-y-3.5">
-                {storeData.programmeAssignments.map((prog) => {
-                  const evalsCount = storeData.submittedEvaluations.filter(e => e.competitionId === prog.competitionId).length;
-                  const totalAssigned = prog.assignedJudgeIds.length;
+                {allAssignments.map((prog) => {
+                  const progJudgeIds = getSafeAssignedJudgeIds(prog);
+                  const evalsCount = allEvaluations.filter(e => e.competitionId === prog.competitionId).length;
+                  const totalAssigned = progJudgeIds.length;
                   const pct = totalAssigned > 0 ? Math.round((evalsCount / totalAssigned) * 100) : 0;
                   return (
                     <div
@@ -448,14 +562,7 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
 
                 <div className="space-y-2">
                   <button
-                    onClick={() => {
-                      setIsAssignModalOpen(true);
-                      setAssignForm({
-                        competitionId: 'COMP-SPK-02',
-                        judgeIds: [],
-                        instructions: 'Adjudicate with objectivity and integrity.'
-                      });
-                    }}
+                    onClick={() => openAssignModal()}
                     className="w-full text-left px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 transition-all text-xs font-bold flex items-center justify-between"
                   >
                     <span>Assign Adjudication Panel</span>
@@ -644,12 +751,11 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
                           <button
                             onClick={() => {
                               setActiveTab('assignments');
-                              setAssignForm({
-                                competitionId: 'COMP-LIT-01',
-                                judgeIds: [judge.id],
-                                instructions: 'Standard adjudication protocol.'
+                              const firstUnassignedComp = allAssignments.find(a => !getSafeAssignedJudgeIds(a).includes(judge.id)) || allAssignments[0];
+                              openAssignModal({
+                                competitionId: firstUnassignedComp ? (firstUnassignedComp.competitionId || firstUnassignedComp.id) : '',
+                                judgeIdToInclude: judge.id
                               });
-                              setIsAssignModalOpen(true);
                             }}
                             title="Assign Programme"
                             className="p-1.5 rounded-lg text-stone-500 hover:bg-[#F7F3E9] hover:text-[#A91F35] transition-all"
@@ -700,14 +806,7 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
               </div>
 
               <button
-                onClick={() => {
-                  setAssignForm({
-                    competitionId: 'COMP-SPK-02',
-                    judgeIds: [],
-                    instructions: 'Evaluate speech delivery, tone modulation, rhetorical strength and time discipline.'
-                  });
-                  setIsAssignModalOpen(true);
-                }}
+                onClick={() => openAssignModal()}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] transition-all shadow-sm"
               >
                 <Plus className="w-3.5 h-3.5 text-[#E6A916]" />
@@ -719,44 +818,41 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
           {/* 1. Programme-wise Assignment View */}
           {assignmentViewMode === 'programme-wise' && (
             <div className="space-y-4">
-              {storeData.programmeAssignments.map((asg) => {
-                const assignedJudges = storeData.judges.filter(j => asg.assignedJudgeIds.includes(j.id));
-                const submittedEvals = storeData.submittedEvaluations.filter(e => e.competitionId === asg.competitionId);
+              {allAssignments.map((asg) => {
+                const asgJudgeIds = getSafeAssignedJudgeIds(asg);
+                const assignedJudges = allJudges.filter(j => j && asgJudgeIds.includes(j.id));
+                const submittedEvals = allEvaluations.filter(e => e.competitionId === asg.competitionId);
+                const asgEvalCriteria = Array.isArray(asg.evaluationCriteria) ? asg.evaluationCriteria : [];
 
                 return (
                   <div
-                    key={asg.id}
+                    key={asg.id || asg.competitionId}
                     className="p-5 rounded-2xl bg-[#F7F3E9]/50 border border-stone-200 hover:border-[#E6A916]/80 transition-all space-y-4"
                   >
                     <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-stone-200/60 pb-3">
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-mono text-xs font-bold text-[#A91F35]">{asg.competitionCode}</span>
-                          <h4 className="font-bold text-sm text-stone-900">{asg.competitionTitle}</h4>
+                          <span className="font-mono text-xs font-bold text-[#A91F35]">{asg.competitionCode || asg.code}</span>
+                          <h4 className="font-bold text-sm text-stone-900">{asg.competitionTitle || asg.title}</h4>
                           <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#E6A916]/20 text-[#A91F35] border border-[#E6A916]/40">
                             {asg.category}
                           </span>
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-white text-stone-600 border border-stone-200">
+                            {normalizeClassification(asg.classification || asg.format, asg.category) === 'Off Stage' ? 'OFF STAGE' : 'ON STAGE'}
+                          </span>
                         </div>
-                        <div className="text-xs text-stone-500 mt-1 flex items-center gap-3">
-                          <span>Venue: <strong>{asg.venue}</strong></span>
+                        <div className="text-xs text-stone-500 mt-1 flex items-center gap-3 flex-wrap">
+                          <span>Venue: <strong>{asg.venue || 'Not Configured'}</strong></span>
                           <span>•</span>
-                          <span>Schedule: <strong>{asg.date}, {asg.time}</strong></span>
+                          <span>Schedule: <strong>{asg.date ? `${asg.date}${asg.time ? `, ${asg.time}` : ''}` : 'Not Scheduled'}</strong></span>
                           <span>•</span>
-                          <span>Participants: <strong>{asg.totalParticipants} Candidates</strong></span>
+                          <span>Participants: <strong>{asg.totalParticipants ?? 0} Candidates</strong></span>
                         </div>
                       </div>
 
                       <div className="flex items-center gap-2">
                         <button
-                          onClick={() => {
-                            setSelectedAssignmentForModal(asg);
-                            setAssignForm({
-                              competitionId: asg.competitionId,
-                              judgeIds: asg.assignedJudgeIds,
-                              instructions: asg.instructions
-                            });
-                            setIsAssignModalOpen(true);
-                          }}
+                          onClick={() => openAssignModal({ competitionId: asg.competitionId || asg.id })}
                           className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white text-stone-700 hover:bg-stone-100 border border-stone-200 flex items-center gap-1.5"
                         >
                           <Edit2 className="w-3 h-3 text-stone-500" />
@@ -822,7 +918,7 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
                         <span className="font-mono text-[#A91F35]">Total: {asg.totalMaxMarks} Marks</span>
                       </div>
                       <div className="flex flex-wrap gap-2 text-xs">
-                        {asg.evaluationCriteria.map((cr) => (
+                        {asgEvalCriteria.map((cr) => (
                           <span
                             key={cr.id}
                             className="px-2.5 py-1 rounded-lg bg-[#F7F3E9] text-stone-800 text-[11px] font-medium border border-stone-200"
@@ -841,9 +937,9 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
           {/* 2. Judge-wise Assignment View */}
           {assignmentViewMode === 'judge-wise' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {storeData.judges.map((judge) => {
-                const assignedProgs = storeData.programmeAssignments.filter(a =>
-                  a.assignedJudgeIds.includes(judge.id)
+              {allJudges.map((judge) => {
+                const assignedProgs = allAssignments.filter(a =>
+                  getSafeAssignedJudgeIds(a).includes(judge.id)
                 );
                 return (
                   <div
@@ -929,26 +1025,27 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100">
-                {storeData.programmeAssignments.map((prog) => {
-                  const evalsCount = storeData.submittedEvaluations.filter(e => e.competitionId === prog.competitionId).length;
-                  const totalAssigned = prog.assignedJudgeIds.length;
+                {allAssignments.map((prog) => {
+                  const progJudgeIds = getSafeAssignedJudgeIds(prog);
+                  const evalsCount = allEvaluations.filter(e => e.competitionId === prog.competitionId).length;
+                  const totalAssigned = progJudgeIds.length;
                   const pct = totalAssigned > 0 ? Math.round((evalsCount / totalAssigned) * 100) : 0;
-                  const missingJudges = storeData.judges.filter(
-                    j => prog.assignedJudgeIds.includes(j.id) &&
-                    !storeData.submittedEvaluations.some(e => e.competitionId === prog.competitionId && e.judgeId === j.id)
+                  const missingJudges = allJudges.filter(
+                    j => j && progJudgeIds.includes(j.id) &&
+                    !allEvaluations.some(e => e.competitionId === prog.competitionId && e.judgeId === j.id)
                   );
 
                   return (
-                    <tr key={prog.id} className="hover:bg-[#F7F3E9]/50 transition-colors">
+                    <tr key={prog.id || prog.competitionId} className="hover:bg-[#F7F3E9]/50 transition-colors">
                       <td className="py-3.5 px-4">
-                        <div className="font-bold text-stone-900">{prog.competitionTitle}</div>
-                        <div className="text-[10px] text-stone-500">{prog.venue} • {prog.date}</div>
+                        <div className="font-bold text-stone-900">{prog.competitionTitle || prog.title}</div>
+                        <div className="text-[10px] text-stone-500">{prog.venue || 'Not Configured'} • {prog.date || 'Not Scheduled'}</div>
                       </td>
 
                       <td className="py-3.5 px-4">
                         <div className="flex -space-x-1.5 overflow-hidden">
-                          {prog.assignedJudgeIds.map((jId) => {
-                            const j = storeData.judges.find(item => item.id === jId);
+                          {progJudgeIds.map((jId) => {
+                            const j = allJudges.find(item => item && item.id === jId);
                             if (!j) return null;
                             return (
                               <div
@@ -957,7 +1054,7 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
                                 className="w-6 h-6 rounded-full border-2 border-white flex items-center justify-center text-[8px] font-bold text-white shadow-xs"
                                 style={{ backgroundColor: j.avatarColor || '#A91F35' }}
                               >
-                                {j.name.slice(0, 1)}
+                                {(j.name || 'J').slice(0, 1)}
                               </div>
                             );
                           })}
@@ -1616,19 +1713,87 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
               </div>
 
               <form onSubmit={handleAssignSubmit} className="space-y-3.5 text-xs">
+                {assignError && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 font-semibold flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span>{assignError}</span>
+                  </div>
+                )}
+
                 <div>
-                  <label className="block font-bold text-stone-700 mb-1">Select Competition / Programme</label>
+                  <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
+                    <label className="font-bold text-stone-700">Select Competition / Programme</label>
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {[
+                        { id: 'all', label: `All (${allAssignments.length})` },
+                        { id: 'students', label: 'Students' },
+                        { id: 'general', label: 'General' },
+                        { id: 'on_stage', label: 'On Stage' },
+                        { id: 'off_stage', label: 'Off Stage' }
+                      ].map(f => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => {
+                            setAssignCompFilter(f.id);
+                            const nextPool = allAssignments.filter((prog) => {
+                              if (!prog) return false;
+                              const normCat = normalizeCategoryName(prog.category, { migrateLegacy: true });
+                              const normCls = normalizeClassification(prog.classification || prog.format, normCat);
+                              if (f.id === 'general') return normCat === 'General';
+                              if (f.id === 'students') return normCat !== 'General';
+                              if (f.id === 'on_stage') return normCls === 'Stage';
+                              if (f.id === 'off_stage') return normCls === 'Off Stage';
+                              return true;
+                            });
+                            if (nextPool.length > 0 && !nextPool.some(p => (p.competitionId || p.id) === assignForm.competitionId)) {
+                              handleAssignCompetitionChange(nextPool[0].competitionId || nextPool[0].id);
+                            }
+                          }}
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-all ${
+                            assignCompFilter === f.id
+                              ? 'bg-[#A91F35] text-white'
+                              : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <select
                     value={assignForm.competitionId}
-                    onChange={(e) => setAssignForm({ ...assignForm, competitionId: e.target.value })}
-                    className="w-full px-3.5 py-2 rounded-xl border border-stone-200 focus:outline-none focus:border-[#A91F35]"
+                    onChange={(e) => handleAssignCompetitionChange(e.target.value)}
+                    className="w-full px-3.5 py-2 rounded-xl border border-stone-200 focus:outline-none focus:border-[#A91F35] bg-white"
                   >
-                    {storeData.programmeAssignments.map((prog) => (
-                      <option key={prog.competitionId} value={prog.competitionId}>
-                        {prog.competitionTitle} ({prog.category})
-                      </option>
-                    ))}
+                    {modalSelectableCompetitions.length === 0 ? (
+                      <option value="">No matching competitions found</option>
+                    ) : (
+                      modalSelectableCompetitions.map((prog) => {
+                        const cid = prog.competitionId || prog.id;
+                        const normCat = normalizeCategoryName(prog.category, { migrateLegacy: true });
+                        const normCls = normalizeClassification(prog.classification || prog.format, normCat);
+                        return (
+                          <option key={cid} value={cid}>
+                            {prog.competitionCode || prog.code || cid} — {prog.competitionTitle || prog.title} ({normCat} • {normCls === 'Off Stage' ? 'OFF STAGE' : 'ON STAGE'})
+                          </option>
+                        );
+                      })
+                    )}
                   </select>
+                  {selectedModalCompetition && (
+                    <div className="mt-1.5 flex items-center gap-2 flex-wrap text-[10px]">
+                      <span className="px-2 py-0.5 rounded bg-[#F7F3E9] text-[#A91F35] font-bold border border-[#E6A916]/40">
+                        {normalizeCategoryName(selectedModalCompetition.category, { migrateLegacy: true })}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-stone-100 text-stone-700 font-bold">
+                        {normalizeClassification(selectedModalCompetition.classification || selectedModalCompetition.format, selectedModalCompetition.category) === 'Off Stage' ? 'OFF STAGE' : 'ON STAGE'}
+                      </span>
+                      <span className="text-stone-500 font-medium">
+                        Already Assigned: <strong>{getSafeAssignedJudgeIds(selectedModalCompetition).length}</strong> judge(s)
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -1636,42 +1801,54 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
                     Select Adjudication Panel (Check multiple judges)
                   </label>
                   <div className="max-h-44 overflow-y-auto border border-stone-200 rounded-xl p-2 space-y-1.5 bg-[#F7F3E9]/30">
-                    {storeData.judges.filter(j => j.status === 'Active').map((judge) => {
-                      const isSelected = assignForm.judgeIds.includes(judge.id);
-                      return (
-                        <label
-                          key={judge.id}
-                          className={`flex items-center justify-between p-2 rounded-lg cursor-pointer transition-all ${
-                            isSelected ? 'bg-[#A91F35] text-white' : 'hover:bg-white text-stone-800'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="checkbox"
-                              checked={isSelected}
-                              onChange={(e) => {
-                                if (e.target.checked) {
-                                  setAssignForm({
-                                    ...assignForm,
-                                    judgeIds: [...assignForm.judgeIds, judge.id]
-                                  });
-                                } else {
-                                  setAssignForm({
-                                    ...assignForm,
-                                    judgeIds: assignForm.judgeIds.filter(id => id !== judge.id)
-                                  });
-                                }
-                              }}
-                              className="accent-[#E6A916]"
-                            />
-                            <span className="font-bold text-xs">{judge.name}</span>
-                          </div>
-                          <span className={`text-[10px] ${isSelected ? 'text-white/80' : 'text-stone-400'}`}>
-                            {judge.id}
-                          </span>
-                        </label>
-                      );
-                    })}
+                    {allJudges
+                      .filter(j => j && ((j.status || 'Active') === 'Active' || getSafeAssignedJudgeIds(selectedModalCompetition).includes(j.id)))
+                      .map((judge) => {
+                        const safeFormJudgeIds = Array.isArray(assignForm?.judgeIds) ? assignForm.judgeIds : [];
+                        const isSelected = safeFormJudgeIds.includes(judge.id);
+                        const wasAlreadyAssigned = getSafeAssignedJudgeIds(selectedModalCompetition).includes(judge.id);
+                        return (
+                          <label
+                            key={judge.id}
+                            className={`flex items-center justify-between p-2 rounded-lg cursor-pointer transition-all ${
+                              isSelected ? 'bg-[#A91F35] text-white' : 'hover:bg-white text-stone-800'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                onChange={(e) => {
+                                  setAssignError('');
+                                  if (e.target.checked) {
+                                    setAssignForm({
+                                      ...assignForm,
+                                      judgeIds: Array.from(new Set([...safeFormJudgeIds, judge.id]))
+                                    });
+                                  } else {
+                                    setAssignForm({
+                                      ...assignForm,
+                                      judgeIds: safeFormJudgeIds.filter(id => id !== judge.id)
+                                    });
+                                  }
+                                }}
+                                className="accent-[#E6A916]"
+                              />
+                              <span className="font-bold text-xs truncate">{judge.name || 'Adjudicator'}</span>
+                              {wasAlreadyAssigned && (
+                                <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold shrink-0 ${
+                                  isSelected ? 'bg-[#E6A916] text-[#A91F35]' : 'bg-emerald-100 text-emerald-800'
+                                }`}>
+                                  Assigned
+                                </span>
+                              )}
+                            </div>
+                            <span className={`text-[10px] shrink-0 ml-2 ${isSelected ? 'text-white/80' : 'text-stone-400'}`}>
+                              {judge.id}
+                            </span>
+                          </label>
+                        );
+                      })}
                   </div>
                 </div>
 
@@ -1689,15 +1866,17 @@ export default function JudgeManagementModule({ initialTab = 'dashboard' }) {
                   <button
                     type="button"
                     onClick={() => setIsAssignModalOpen(false)}
+                    disabled={isAssignSaving}
                     className="px-4 py-2 rounded-xl font-bold text-stone-600 hover:bg-stone-100"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2 rounded-xl font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] shadow-md"
+                    disabled={isAssignSaving}
+                    className="px-5 py-2 rounded-xl font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] shadow-md disabled:opacity-60"
                   >
-                    Confirm Assignment
+                    {isAssignSaving ? 'Saving...' : 'Confirm Assignment'}
                   </button>
                 </div>
               </form>

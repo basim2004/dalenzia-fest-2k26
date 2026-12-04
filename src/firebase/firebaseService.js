@@ -497,8 +497,10 @@ export async function syncCompetitionToFirebase(competitionData) {
     if (isIsolatedTestEnv()) {
       const adapter = getMockFirestoreAdapter();
       if (adapter?.syncCompetition) {
-        await adapter.syncCompetition(docId, cleanCompetition);
-        return { success: true, id: docId };
+        const mockRes = await adapter.syncCompetition(docId, cleanCompetition);
+        return (mockRes && typeof mockRes === 'object')
+          ? { success: mockRes.success !== false, id: docId, ...mockRes }
+          : { success: true, id: docId };
       }
       return { success: false, error: "Mock Firestore adapter unavailable" };
     }

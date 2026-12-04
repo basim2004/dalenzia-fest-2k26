@@ -55,15 +55,16 @@ export default function ConvenerJudges() {
   };
 
   const filteredJudges = useMemo(() => {
-    return judges.filter(j => {
-      const q = searchQuery.toLowerCase().trim();
+    return (judges || []).filter(j => {
+      if (!j) return false;
+      const q = String(searchQuery || '').toLowerCase().trim();
       const matchesSearch =
         q === '' ||
-        j.name.toLowerCase().includes(q) ||
-        (j.institution && j.institution.toLowerCase().includes(q)) ||
-        (j.designation && j.designation.toLowerCase().includes(q));
+        String(j.name || '').toLowerCase().includes(q) ||
+        String(j.institution || '').toLowerCase().includes(q) ||
+        String(j.designation || '').toLowerCase().includes(q);
 
-      const matchesStatus = selectedStatus === 'all' || j.status === selectedStatus;
+      const matchesStatus = selectedStatus === 'all' || (j.status || 'Active') === selectedStatus;
       return matchesSearch && matchesStatus;
     });
   }, [judges, searchQuery, selectedStatus]);

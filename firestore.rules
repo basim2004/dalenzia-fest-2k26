@@ -102,7 +102,7 @@ service cloud.firestore {
     function isValidCompetitionTaxonomy(data) {
       return !data.keys().hasAny(['categoryArena', 'arena'])
         && (!('classification' in data) || data.classification in ['Stage', 'Off Stage', 'General', 'ON STAGE', 'OFF STAGE', 'GENERAL'])
-        && (!('category' in data) || data.category in ['Sub Junior', 'Junior', 'Senior', 'General', 'SUB JUNIOR', 'JUNIOR', 'SENIOR', 'GENERAL']);
+        && (!('category' in data) || data.category in ['Students', 'STUDENTS', 'Sub Junior', 'Junior', 'Senior', 'General', 'SUB JUNIOR', 'JUNIOR', 'SENIOR', 'GENERAL']);
     }
 
     // Never permit plaintext passwords inside any Firestore document
