@@ -3,9 +3,10 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Trophy, Calendar, Clock, MapPin, Eye, X,
   CheckCircle2, AlertCircle, FileText, Search,
-  Filter, Sparkles, Shield
+  Filter, Sparkles, Shield, Download, Printer
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
+import { generateStudentSelfParticipationPdf } from '../../services/dalenziaPdfReportService';
 
 export default function StudentCompetitions({ studentSession }) {
   const [competitions, setCompetitions] = useState([]);
@@ -58,7 +59,51 @@ export default function StudentCompetitions({ studentSession }) {
         </div>
 
         {/* Filters & Search */}
-        <div className="flex items-center gap-2.5 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+          <button
+            type="button"
+            onClick={async () => {
+              if (!studentId) return;
+              await festivalStore.refreshStudentProgrammeAllocationsFromFirebase({ role: 'STUDENT', studentId }).catch(() => {});
+              const rep = festivalStore.getStudentReportData(studentId);
+              const pubProg = festivalStore.getPublishedStudentCentralProgrammes(studentId);
+              await generateStudentSelfParticipationPdf({
+                student: rep.student || studentSession,
+                competitions: rep.competitions || [],
+                programmes: [...(pubProg?.onStage || []), ...(pubProg?.offStage || []), ...(pubProg?.general || [])],
+                results: rep.results || [],
+                stats: rep.stats || {},
+                download: true,
+                print: false
+              });
+            }}
+            className="px-3 py-2 rounded-xl bg-[#A91F35] hover:bg-[#851627] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 text-[#E6A916]" />
+            <span>Download My Report</span>
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              if (!studentId) return;
+              await festivalStore.refreshStudentProgrammeAllocationsFromFirebase({ role: 'STUDENT', studentId }).catch(() => {});
+              const rep = festivalStore.getStudentReportData(studentId);
+              const pubProg = festivalStore.getPublishedStudentCentralProgrammes(studentId);
+              await generateStudentSelfParticipationPdf({
+                student: rep.student || studentSession,
+                competitions: rep.competitions || [],
+                programmes: [...(pubProg?.onStage || []), ...(pubProg?.offStage || []), ...(pubProg?.general || [])],
+                results: rep.results || [],
+                stats: rep.stats || {},
+                download: false,
+                print: true
+              });
+            }}
+            className="px-3 py-2 rounded-xl bg-white border border-stone-200 hover:border-[#A91F35] text-stone-700 hover:text-[#A91F35] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>Print Report</span>
+          </button>
           <div className="relative flex-1 sm:w-56">
             <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-3" />
             <input

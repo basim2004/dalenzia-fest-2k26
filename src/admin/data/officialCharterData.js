@@ -2,12 +2,12 @@
 // Verified against Dalenzia_2K26_Festival_Charter_Updated.pdf, dalenzia_team_tick_charts.pdf, dalenzia_general_tick_chart.pdf
 
 export const OFFICIAL_CHARTER_METADATA = {
-  version: '2K26-v2-12p',
+  version: '2K26-v3-general-14',
   title: 'DALENZIA FEST 2K26 — Official Updated Rulebook & Programme Charter',
   totalProgrammes: 77,
-  totalStageProgrammes: 32,
-  totalOffStageProgrammes: 31,
-  totalGeneralProgrammes: 14,
+  totalStageProgrammes: 43, // 32 age-category Stage + 11 General On Stage
+  totalOffStageProgrammes: 34, // 31 age-category Off Stage + 3 General Off Stage
+  totalGeneralProgrammes: 14, // 11 On Stage + 3 Off Stage
   totalStudents: 46,
   totalTeams: 2,
   maxIndividualPerTeam: 3,
@@ -80,13 +80,13 @@ export const OFFICIAL_PROGRAMME_CATEGORIES = [
     name: 'General',
     malayalamName: 'ജനറൽ',
     displayName: 'General Programmes',
-    eligibility: 'All Active Team Members (Group & Team items; Max 2 entries per team)',
-    description: '14 official Group/Team programmes (Page 8). 1st: 15 pts, 2nd: 10 pts, 3rd: 5 pts.',
+    eligibility: 'All Active Students (Sub Junior, Junior & Senior across Dazzlers & Dynamos; Max 2 entries per team)',
+    description: '14 official General category programmes (11 On Stage, 3 Off Stage; Charter Page 8 & General Tick Chart). 1st: 15 pts, 2nd: 10 pts, 3rd: 5 pts.',
     color: '#E6A916',
     badgeBg: 'bg-amber-50 text-amber-900 border-amber-200',
     totalItems: 14,
-    stageItems: 0,
-    offStageItems: 0,
+    stageItems: 11,
+    offStageItems: 3,
     generalItems: 14,
     maxEntriesPerTeam: 2,
     studentTargets: { team1: 23, team2: 23, total: 46 },
@@ -470,21 +470,21 @@ const rawCharterDefinitions = [
   { id: 'PRG-SEN-OFF-09', code: 'SEN-OFF-09', itemNo: '09', name: 'Calligraphy Arabic', classification: 'Off Stage', category: 'Senior', type: 'Individual', requiredMembers: null, order: 62 },
   { id: 'PRG-SEN-OFF-10', code: 'SEN-OFF-10', itemNo: '10', name: 'Pencil Drawing', classification: 'Off Stage', category: 'Senior', type: 'Individual', requiredMembers: null, order: 63 },
 
-  // GENERAL PROGRAMMES (14 Items, Group/Team) — Charter Page 8 & General Tick Chart
-  { id: 'PRG-GEN-01', code: 'GEN-01', itemNo: '01', name: 'Spot Magazine', classification: 'General', category: 'General', type: 'Group', requiredMembers: 5, order: 64 },
-  { id: 'PRG-GEN-02', code: 'GEN-02', itemNo: '02', name: 'Group Song', classification: 'General', category: 'General', type: 'Group', requiredMembers: 4, order: 65 },
-  { id: 'PRG-GEN-03', code: 'GEN-03', itemNo: '03', name: 'Nasheeda', classification: 'General', category: 'General', type: 'Group', requiredMembers: 4, order: 66 },
-  { id: 'PRG-GEN-04', code: 'GEN-04', itemNo: '04', name: 'Moulid Parayanam', classification: 'General', category: 'General', type: 'Group', requiredMembers: 4, order: 67 },
-  { id: 'PRG-GEN-05', code: 'GEN-05', itemNo: '05', name: 'Qaseeda Parayanam', classification: 'General', category: 'General', type: 'Group', requiredMembers: 4, order: 68 },
-  { id: 'PRG-GEN-06', code: 'GEN-06', itemNo: '06', name: 'Qawwali', classification: 'General', category: 'General', type: 'Group', requiredMembers: 5, order: 69 },
-  { id: 'PRG-GEN-07', code: 'GEN-07', itemNo: '07', name: 'Mappilapattu Rachana', classification: 'General', category: 'General', type: 'Group', requiredMembers: 3, order: 70 },
-  { id: 'PRG-GEN-08', code: 'GEN-08', itemNo: '08', name: "Musha'ara", classification: 'General', category: 'General', type: 'Group', requiredMembers: 4, order: 71 },
-  { id: 'PRG-GEN-09', code: 'GEN-09', itemNo: '09', name: 'Malappattu', classification: 'General', category: 'General', type: 'Group', requiredMembers: 4, order: 72 },
-  { id: 'PRG-GEN-10', code: 'GEN-10', itemNo: '10', name: 'Vayal', classification: 'General', category: 'General', type: 'Group', requiredMembers: 3, order: 73 },
-  { id: 'PRG-GEN-11', code: 'GEN-11', itemNo: '11', name: 'Ideal Speech', classification: 'General', category: 'General', type: 'Group', requiredMembers: 3, order: 74 },
-  { id: 'PRG-GEN-12', code: 'GEN-12', itemNo: '12', name: 'Collage', classification: 'General', category: 'General', type: 'Group', requiredMembers: 4, order: 75 },
-  { id: 'PRG-GEN-13', code: 'GEN-13', itemNo: '13', name: 'Khutba', classification: 'General', category: 'General', type: 'Group', requiredMembers: 3, order: 76 },
-  { id: 'PRG-GEN-14', code: 'GEN-14', itemNo: '14', name: 'Talk Master Arabic', classification: 'General', category: 'General', type: 'Group', requiredMembers: 2, order: 77 }
+  // GENERAL PROGRAMMES (14 Items: 3 Off Stage, 11 On Stage) — Charter Page 8 & General Tick Chart
+  { id: 'PRG-GEN-01', code: 'GEN-01', itemNo: '01', name: 'Spot Magazine', classification: 'Off Stage', category: 'General', type: 'Group', requiredMembers: 5, eligibility: 'Dazzlers & Dynamos', eligibleTeamIds: ['team-1', 'team-2'], order: 64 },
+  { id: 'PRG-GEN-02', code: 'GEN-02', itemNo: '02', name: 'Group Song', classification: 'Stage', category: 'General', type: 'Group', requiredMembers: 4, eligibility: 'Dazzlers & Dynamos', eligibleTeamIds: ['team-1', 'team-2'], order: 65 },
+  { id: 'PRG-GEN-03', code: 'GEN-03', itemNo: '03', name: 'Nasheeda', classification: 'Stage', category: 'General', type: 'Group', requiredMembers: 4, eligibility: 'Dazzlers & Dynamos', eligibleTeamIds: ['team-1', 'team-2'], order: 66 },
+  { id: 'PRG-GEN-04', code: 'GEN-04', itemNo: '04', name: 'Moulid Parayanam', classification: 'Stage', category: 'General', type: 'Group', requiredMembers: 4, eligibility: 'Dazzlers & Dynamos', eligibleTeamIds: ['team-1', 'team-2'], order: 67 },
+  { id: 'PRG-GEN-05', code: 'GEN-05', itemNo: '05', name: 'Qaseeda Parayanam', classification: 'Stage', category: 'General', type: 'Group', requiredMembers: 4, eligibility: 'Dazzlers & Dynamos', eligibleTeamIds: ['team-1', 'team-2'], order: 68 },
+  { id: 'PRG-GEN-06', code: 'GEN-06', itemNo: '06', name: 'Qawwali', classification: 'Stage', category: 'General', type: 'Group', requiredMembers: 5, eligibility: 'Dazzlers & Dynamos', eligibleTeamIds: ['team-1', 'team-2'], order: 69 },
+  { id: 'PRG-GEN-07', code: 'GEN-07', itemNo: '07', name: 'Mappilappattu Rachana', classification: 'Off Stage', category: 'General', type: 'Group', requiredMembers: 3, eligibility: 'Dazzlers & Dynamos', eligibleTeamIds: ['team-1', 'team-2'], order: 70 },
+  { id: 'PRG-GEN-08', code: 'GEN-08', itemNo: '08', name: "Musha'ara", classification: 'Stage', category: 'General', type: 'Group', requiredMembers: 4, eligibility: 'Dazzlers & Dynamos', eligibleTeamIds: ['team-1', 'team-2'], order: 71 },
+  { id: 'PRG-GEN-09', code: 'GEN-09', itemNo: '09', name: 'Malappattu', classification: 'Stage', category: 'General', type: 'Group', requiredMembers: 4, eligibility: 'Dazzlers & Dynamos', eligibleTeamIds: ['team-1', 'team-2'], order: 72 },
+  { id: 'PRG-GEN-10', code: 'GEN-10', itemNo: '10', name: 'Vayal', classification: 'Stage', category: 'General', type: 'Group', requiredMembers: 3, eligibility: 'Dazzlers & Dynamos', eligibleTeamIds: ['team-1', 'team-2'], order: 73 },
+  { id: 'PRG-GEN-11', code: 'GEN-11', itemNo: '11', name: 'Ideal Speech', classification: 'Stage', category: 'General', type: 'Group', requiredMembers: 3, eligibility: 'Dazzlers & Dynamos', eligibleTeamIds: ['team-1', 'team-2'], order: 74 },
+  { id: 'PRG-GEN-12', code: 'GEN-12', itemNo: '12', name: 'Collage', classification: 'Off Stage', category: 'General', type: 'Group', requiredMembers: 4, eligibility: 'Dazzlers & Dynamos', eligibleTeamIds: ['team-1', 'team-2'], order: 75 },
+  { id: 'PRG-GEN-13', code: 'GEN-13', itemNo: '13', name: 'Khutba', classification: 'Stage', category: 'General', type: 'Group', requiredMembers: 3, eligibility: 'Dazzlers & Dynamos', eligibleTeamIds: ['team-1', 'team-2'], order: 76 },
+  { id: 'PRG-GEN-14', code: 'GEN-14', itemNo: '14', name: 'Talk Master Arabic', classification: 'Stage', category: 'General', type: 'Group', requiredMembers: 2, eligibility: 'Dazzlers & Dynamos', eligibleTeamIds: ['team-1', 'team-2'], order: 77 }
 ];
 
 export const OFFICIAL_CHARTER_PROGRAMMES = rawCharterDefinitions.map(p => ({
@@ -493,22 +493,22 @@ export const OFFICIAL_CHARTER_PROGRAMMES = rawCharterDefinitions.map(p => ({
   status: 'Available',
   maxMarks: 100,
   maxEntriesPerTeam: p.type === 'Group' ? 2 : 3,
-  chartPage: p.classification === 'General' ? 2 : 1,
+  chartPage: p.category === 'General' ? 2 : 1,
   judgingGuideline: getMatchingGuideline(p.name),
-  evaluationCriteria: getDefaultCriteria(p.name, p.classification)
+  evaluationCriteria: getDefaultCriteria(p.name, p.category === 'General' ? 'General' : p.classification)
 }));
 
 // Factory to convert the 77 Charter Programmes into live manageable Competition Assignments on demand
 export function createDefaultProgrammeAssignments() {
   return OFFICIAL_CHARTER_PROGRAMMES.map((p, idx) => {
-    const isGeneral = p.classification === 'General';
+    const isGeneral = p.category === 'General';
     const isOffStage = p.classification === 'Off Stage';
-    const stageId = isGeneral ? 'STG-01' : (isOffStage ? 'STG-03' : (idx % 2 === 0 ? 'STG-01' : 'STG-02'));
-    const stageName = isGeneral
-      ? 'Cordova Grand Stage (Stage 01)'
-      : (isOffStage ? 'Ibn Khaldun Academic Hall (Stage 03)' : (idx % 2 === 0 ? 'Cordova Grand Stage (Stage 01)' : 'Al-Farabi Heritage Hall (Stage 02)'));
+    const stageId = isOffStage ? 'STG-03' : (isGeneral ? 'STG-01' : (idx % 2 === 0 ? 'STG-01' : 'STG-02'));
+    const stageName = isOffStage
+      ? 'Ibn Khaldun Academic Hall (Stage 03)'
+      : (isGeneral ? 'Cordova Grand Stage (Stage 01)' : (idx % 2 === 0 ? 'Cordova Grand Stage (Stage 01)' : 'Al-Farabi Heritage Hall (Stage 02)'));
 
-    const criteria = p.evaluationCriteria || getDefaultCriteria(p.name, p.classification);
+    const criteria = p.evaluationCriteria || getDefaultCriteria(p.name, isGeneral ? 'General' : p.classification);
 
     return {
       id: p.id,
@@ -522,9 +522,11 @@ export function createDefaultProgrammeAssignments() {
       category: p.category,
       categoryCode: p.category === 'Sub Junior' ? 'SUB' : p.category === 'Junior' ? 'JUN' : p.category === 'Senior' ? 'SEN' : 'GEN',
       classification: p.classification,
-      format: p.classification,
+      format: isOffStage ? 'Off Stage' : 'On Stage',
       type: p.type,
       requiredMembers: p.requiredMembers,
+      eligibility: p.eligibility || 'Dazzlers & Dynamos',
+      eligibleTeamIds: p.eligibleTeamIds || ['team-1', 'team-2'],
       source: p.source,
       order: p.order,
       stageId,

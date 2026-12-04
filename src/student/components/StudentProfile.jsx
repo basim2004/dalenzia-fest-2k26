@@ -3,9 +3,10 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   User, Shield, Phone, Mail, Calendar, Building, Lock,
   Edit2, CheckCircle2, AlertCircle, HelpCircle, X,
-  Save, RefreshCw, Send, Sparkles
+  Save, RefreshCw, Send, Sparkles, Download, Printer, Loader2
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
+import { generateStudentSelfParticipationPdf } from '../../services/dalenziaPdfReportService';
 
 export default function StudentProfile({ studentSession }) {
   const [profile, setProfile] = useState(null);
@@ -22,6 +23,36 @@ export default function StudentProfile({ studentSession }) {
   const [proposedValue, setProposedValue] = useState('');
   const [correctionReason, setCorrectionReason] = useState('');
   const [isSubmittingCorrection, setIsSubmittingCorrection] = useState(false);
+  const [isPdfBusy, setIsPdfBusy] = useState(false);
+
+  const handleMyParticipationReport = async ({ print = false } = {}) => {
+    if (!studentId) return;
+    setIsPdfBusy(true);
+    try {
+      await festivalStore.refreshStudentProgrammeAllocationsFromFirebase({ role: 'STUDENT', studentId }).catch(() => {});
+      const reportData = festivalStore.getStudentReportData(studentId);
+      const publishedProgrammes = festivalStore.getPublishedStudentCentralProgrammes(studentId);
+      const combinedProgrammes = [
+        ...(publishedProgrammes?.onStage || []),
+        ...(publishedProgrammes?.offStage || []),
+        ...(publishedProgrammes?.general || [])
+      ];
+      await generateStudentSelfParticipationPdf({
+        student: reportData.student || profile || studentSession,
+        competitions: reportData.competitions || [],
+        programmes: combinedProgrammes,
+        results: reportData.results || [],
+        stats: reportData.stats || {},
+        download: !print,
+        print
+      });
+      showToast(print ? 'Opened print sheet for your Participation Report.' : 'Downloaded My Participation Report PDF.');
+    } catch (err) {
+      setError(err?.message || 'Unable to generate your participation report.');
+    } finally {
+      setIsPdfBusy(false);
+    }
+  };
 
   const studentId = studentSession?.id;
 
@@ -123,7 +154,25 @@ export default function StudentProfile({ studentSession }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <button
+              type="button"
+              disabled={isPdfBusy}
+              onClick={() => handleMyParticipationReport({ print: false })}
+              className="flex-1 sm:flex-initial px-3 py-2 rounded-xl bg-[#F7F3E9] border border-stone-200 hover:border-[#A91F35] text-stone-800 hover:text-[#A91F35] text-xs font-bold transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+            >
+              {isPdfBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5 text-[#A91F35]" />}
+              <span>Download My Report</span>
+            </button>
+            <button
+              type="button"
+              disabled={isPdfBusy}
+              onClick={() => handleMyParticipationReport({ print: true })}
+              className="flex-1 sm:flex-initial px-3 py-2 rounded-xl border border-stone-200 hover:border-[#A91F35] text-stone-700 hover:text-[#A91F35] text-xs font-bold transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Print Report</span>
+            </button>
             <button
               onClick={() => setIsCorrectionModalOpen(true)}
               className="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl border border-stone-200 hover:border-[#A91F35] text-stone-700 hover:text-[#A91F35] text-xs font-bold transition-all flex items-center justify-center gap-1.5"

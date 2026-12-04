@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  ShieldCheck, Calendar, Mic, FileText, Users
+  ShieldCheck, Calendar, Mic, FileText, Users, Download, Printer
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
+import { generateStudentSelfParticipationPdf } from '../../services/dalenziaPdfReportService';
 
 export default function StudentProgrammes({ studentSession }) {
   const [storeTick, setStoreTick] = useState(0);
@@ -67,12 +68,58 @@ export default function StudentProgrammes({ studentSession }) {
             </p>
           </div>
 
-          <div className="text-left sm:text-right text-[11px] text-stone-500">
-            <div className="font-bold text-stone-800">{totalCount} Assigned Programme(s)</div>
-            <div>
-              {data?.lastUpdatedAt
-                ? `Updated: ${new Date(data.lastUpdatedAt).toLocaleString()}`
-                : 'Synced with Central Programme System'}
+          <div className="flex flex-col sm:items-end gap-2">
+            <div className="text-left sm:text-right text-[11px] text-stone-500">
+              <div className="font-bold text-stone-800">{totalCount} Assigned Programme(s)</div>
+              <div>
+                {data?.lastUpdatedAt
+                  ? `Updated: ${new Date(data.lastUpdatedAt).toLocaleString()}`
+                  : 'Synced with Central Programme System'}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!studentId) return;
+                  await festivalStore.refreshStudentProgrammeAllocationsFromFirebase({ role: 'STUDENT', studentId }).catch(() => {});
+                  const rep = festivalStore.getStudentReportData(studentId);
+                  await generateStudentSelfParticipationPdf({
+                    student: rep.student || studentInfo,
+                    competitions: rep.competitions || [],
+                    programmes: [...onStage, ...offStage, ...general],
+                    results: rep.results || [],
+                    stats: rep.stats || {},
+                    download: true,
+                    print: false
+                  });
+                }}
+                className="px-3 py-1.5 rounded-xl bg-[#A91F35] hover:bg-[#851627] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-[#E6A916]" />
+                <span>Download My Report</span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!studentId) return;
+                  await festivalStore.refreshStudentProgrammeAllocationsFromFirebase({ role: 'STUDENT', studentId }).catch(() => {});
+                  const rep = festivalStore.getStudentReportData(studentId);
+                  await generateStudentSelfParticipationPdf({
+                    student: rep.student || studentInfo,
+                    competitions: rep.competitions || [],
+                    programmes: [...onStage, ...offStage, ...general],
+                    results: rep.results || [],
+                    stats: rep.stats || {},
+                    download: false,
+                    print: true
+                  });
+                }}
+                className="px-3 py-1.5 rounded-xl bg-white border border-stone-200 hover:border-[#A91F35] text-stone-700 hover:text-[#A91F35] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Print Report</span>
+              </button>
             </div>
           </div>
         </div>

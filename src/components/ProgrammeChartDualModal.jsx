@@ -70,14 +70,18 @@ export default function ProgrammeChartDualModal({
   }, [charterProgrammes]);
 
   const generalItems = useMemo(
-    () => charterProgrammes.filter(p => p.classification === 'General'),
+    () => charterProgrammes.filter(p => p.category === 'General' || p.classification === 'General'),
     [charterProgrammes]
   );
 
   // Model B filtered list
   const filteredProgrammes = useMemo(() => {
     return charterProgrammes.filter(p => {
-      const matchClass = classificationFilter === 'all' || p.classification === classificationFilter;
+      const matchClass =
+        classificationFilter === 'all' ||
+        (classificationFilter === 'General'
+          ? p.category === 'General' || p.classification === 'General'
+          : p.classification === classificationFilter);
       const matchCat = categoryFilter === 'all' || p.category === categoryFilter;
       const q = searchQuery.trim().toLowerCase();
       const matchSearch =
@@ -455,14 +459,14 @@ export default function ProgrammeChartDualModal({
                       <td className="p-3">
                         <span
                           className={`px-2 py-0.5 rounded-md font-bold text-[10px] ${
-                            prog.classification === 'General'
+                            prog.classification === 'Off Stage'
+                              ? 'bg-emerald-50 text-emerald-800'
+                              : prog.classification === 'General'
                               ? 'bg-purple-50 text-purple-800'
-                              : prog.classification === 'Off Stage'
-                              ? 'bg-amber-50 text-amber-800'
                               : 'bg-rose-50 text-[#A91F35]'
                           }`}
                         >
-                          {prog.classification}
+                          {prog.classification === 'Off Stage' ? 'OFF STAGE' : prog.classification === 'Stage' ? 'ON STAGE' : prog.classification}
                         </span>
                       </td>
                       <td className="p-3 text-stone-600">

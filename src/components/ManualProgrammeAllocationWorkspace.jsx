@@ -16,9 +16,14 @@ import {
   Mic,
   FileText,
   Layers,
-  UserCheck
+  UserCheck,
+  Download
 } from 'lucide-react';
 import { festivalStore } from '../admin/data/festivalStore';
+import {
+  generateCompetitionParticipationPdf,
+  generateStudentWiseParticipationPdf
+} from '../services/dalenziaPdfReportService';
 
 /**
  * Clean Manual Student <-> Programme Allocation Workspace.
@@ -33,6 +38,7 @@ export default function ManualProgrammeAllocationWorkspace({
   actorSession = null
 }) {
   const isTeamLeader = String(portalRole).toUpperCase() === 'TEAM_LEADER';
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const effectiveActor = useMemo(() => {
     if (actorSession && (actorSession.role || actorSession.portalRole)) {
       return actorSession;
@@ -145,8 +151,15 @@ export default function ManualProgrammeAllocationWorkspace({
   const visibleProgrammes = useMemo(() => {
     const q = programmeSearch.trim().toLowerCase();
     return programmes.filter(p => {
-      const cls = p.classification || (p.category === 'General' ? 'General' : 'Stage');
-      if (programmeClassFilter !== 'all' && cls !== programmeClassFilter) return false;
+      const cls = p.classification || 'Stage';
+      const isGenCat = String(p.category || '').toLowerCase() === 'general';
+      if (programmeClassFilter !== 'all') {
+        if (programmeClassFilter === 'General') {
+          if (!isGenCat) return false;
+        } else if (cls !== programmeClassFilter) {
+          return false;
+        }
+      }
       if (programmeCategoryFilter !== 'all' && p.category !== programmeCategoryFilter) return false;
       if (q) {
         return (
@@ -288,6 +301,68 @@ export default function ManualProgrammeAllocationWorkspace({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {isTeamLeader && teamId && (
+              <>
+                <button
+                  type="button"
+                  disabled={isDownloadingPdf}
+                  onClick={async () => {
+                    setIsDownloadingPdf(true);
+                    try {
+                      await handleLoadFromFirebase({ silent: true });
+                      const freshComps = festivalStore.getCompetitions({ sortBy: 'order', sortOrder: 'asc' });
+                      const tName = festivalStore.getTeamById(teamId)?.name || effectiveActor?.teamName || teamId;
+                      await generateCompetitionParticipationPdf({
+                        competitions: freshComps,
+                        role: 'TEAM_LEADER',
+                        mode: 'team_complete',
+                        teamId,
+                        teamName: tName,
+                        download: true
+                      });
+                      showBanner('success', `Downloaded complete team participation PDF for ${tName}.`);
+                    } catch (err) {
+                      showBanner('error', err?.message || 'Failed to generate team participation PDF.');
+                    } finally {
+                      setIsDownloadingPdf(false);
+                    }
+                  }}
+                  className="px-3 py-2 rounded-xl bg-[#A91F35] hover:bg-[#8B1A2C] text-white text-xs font-bold flex items-center gap-1.5 transition-all disabled:opacity-60 cursor-pointer shadow-xs"
+                >
+                  {isDownloadingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5 text-[#E6A916]" />}
+                  <span>Team Report PDF</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isDownloadingPdf}
+                  onClick={async () => {
+                    setIsDownloadingPdf(true);
+                    try {
+                      await handleLoadFromFirebase({ silent: true });
+                      const freshComps = festivalStore.getCompetitions({ sortBy: 'order', sortOrder: 'asc' });
+                      const tName = festivalStore.getTeamById(teamId)?.name || effectiveActor?.teamName || teamId;
+                      await generateCompetitionParticipationPdf({
+                        competitions: freshComps,
+                        role: 'TEAM_LEADER',
+                        mode: 'competition_wise',
+                        teamId,
+                        teamName: tName,
+                        download: true
+                      });
+                      showBanner('success', `Downloaded competition-wise participant PDF for ${tName}.`);
+                    } catch (err) {
+                      showBanner('error', err?.message || 'Failed to generate competition-wise PDF.');
+                    } finally {
+                      setIsDownloadingPdf(false);
+                    }
+                  }}
+                  className="px-3 py-2 rounded-xl bg-white hover:bg-[#F7F3E9] border border-stone-300 text-stone-800 text-xs font-bold flex items-center gap-1.5 transition-all disabled:opacity-60 cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5 text-[#A91F35]" />
+                  <span>Competition-Wise PDF</span>
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={() => handleLoadFromFirebase({ silent: false })}
@@ -355,14 +430,49 @@ export default function ManualProgrammeAllocationWorkspace({
           <div className="p-3 rounded-2xl bg-[#F7F3E9]/70 border border-stone-200">
             <div className="text-[10px] font-black uppercase text-stone-500">1. Selected Student</div>
             {activeStudent ? (
-              <div className="mt-1">
-                <div className="text-xs font-bold text-stone-900">
-                  {activeStudent.name}{' '}
-                  <span className="font-mono text-[#A91F35]">({activeStudent.chestNo})</span>
+              <div className="mt-1 flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-stone-900">
+                    {activeStudent.name}{' '}
+                    <span className="font-mono text-[#A91F35]">({activeStudent.chestNo})</span>
+                  </div>
+                  <div className="text-[11px] text-stone-600">
+                    {activeStudent.teamName} • {activeStudent.classCategory}
+                  </div>
                 </div>
-                <div className="text-[11px] text-stone-600">
-                  {activeStudent.teamName} • {activeStudent.classCategory}
-                </div>
+                {(!isTeamLeader || !teamId || activeStudent.teamId === teamId) && (
+                  <button
+                    type="button"
+                    disabled={isDownloadingPdf}
+                    onClick={async () => {
+                      setIsDownloadingPdf(true);
+                      try {
+                        await handleLoadFromFirebase({ silent: true });
+                        const freshComps = festivalStore.getCompetitions({ sortBy: 'order', sortOrder: 'asc' });
+                        const freshResults = festivalStore.getPublishedResultsHistory() || [];
+                        await generateStudentWiseParticipationPdf({
+                          students: [activeStudent],
+                          competitions: freshComps,
+                          results: freshResults,
+                          teamId: isTeamLeader ? teamId : null,
+                          teamName: isTeamLeader ? (festivalStore.getTeamById(teamId)?.name || activeStudent.teamName) : activeStudent.teamName,
+                          role: isTeamLeader ? 'TEAM_LEADER' : portalRole,
+                          download: true
+                        });
+                        showBanner('success', `Downloaded participation PDF for ${activeStudent.name} (${activeStudent.chestNo}).`);
+                      } catch (err) {
+                        showBanner('error', err?.message || 'Failed to download student participation PDF.');
+                      } finally {
+                        setIsDownloadingPdf(false);
+                      }
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-white border border-stone-300 hover:border-[#A91F35] text-stone-800 hover:text-[#A91F35] text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                    title="Download Individual Student Participation PDF"
+                  >
+                    <Download className="w-3 h-3 text-[#A91F35]" />
+                    <span>Student PDF</span>
+                  </button>
+                )}
               </div>
             ) : (
               <div className="text-xs text-stone-400 italic mt-1">Choose a student from Student List below</div>
@@ -571,7 +681,7 @@ export default function ManualProgrammeAllocationWorkspace({
             ) : (
               visibleProgrammes.map(prog => {
                 const isSelected = prog.id === selectedProgrammeId;
-                const cls = prog.classification || (prog.category === 'General' ? 'General' : 'Stage');
+                const cls = prog.classification || 'Stage';
                 const pts = isTeamLeader && teamId
                   ? (prog.participants || []).filter(p => p.teamId === teamId)
                   : (prog.participants || []);
@@ -634,9 +744,41 @@ export default function ManualProgrammeAllocationWorkspace({
             </p>
           </div>
           {activeProgramme && (
-            <span className="px-3 py-1 rounded-full bg-white border border-stone-200 text-xs font-bold text-stone-700 self-start sm:self-auto">
-              {activeProgrammeParticipants.length} Total Enrolled
-            </span>
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+              <button
+                type="button"
+                disabled={isDownloadingPdf}
+                onClick={async () => {
+                  setIsDownloadingPdf(true);
+                  try {
+                    await handleLoadFromFirebase({ silent: true });
+                    const freshComps = festivalStore.getCompetitions({ sortBy: 'order', sortOrder: 'asc' });
+                    const freshComp = freshComps.find((c) => c.id === activeProgramme.id) || activeProgramme;
+                    const tName = isTeamLeader && teamId ? (festivalStore.getTeamById(teamId)?.name || teamId) : '';
+                    await generateCompetitionParticipationPdf({
+                      competitions: [freshComp],
+                      role: isTeamLeader ? 'TEAM_LEADER' : portalRole,
+                      mode: 'individual',
+                      teamId: isTeamLeader ? teamId : null,
+                      teamName: tName,
+                      download: true
+                    });
+                    showBanner('success', `Downloaded participant list PDF for ${freshComp.code || freshComp.competitionCode}.`);
+                  } catch (err) {
+                    showBanner('error', err?.message || 'Failed to download participant list PDF.');
+                  } finally {
+                    setIsDownloadingPdf(false);
+                  }
+                }}
+                className="px-3 py-1 rounded-full bg-white hover:bg-[#F7F3E9] border border-stone-300 hover:border-[#A91F35] text-xs font-bold text-stone-800 flex items-center gap-1.5 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-[#A91F35]" />
+                <span>Download PDF</span>
+              </button>
+              <span className="px-3 py-1 rounded-full bg-white border border-stone-200 text-xs font-bold text-stone-700">
+                {activeProgrammeParticipants.length} Total Enrolled
+              </span>
+            </div>
           )}
         </div>
 

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Trophy, AlertCircle, X, CheckCircle2 } from 'lucide-react';
 import { festivalStore } from '../admin/data/festivalStore';
-import { normalizeCategoryName, normalizeClassification } from '../admin/data/scoringEngine';
+import { normalizeCategoryName, normalizeClassification, resolveEligibleTeamIds } from '../admin/data/scoringEngine';
 
 const DEFAULT_STAGES = [
   'Cordova Grand Stage (Stage 01)',
@@ -24,9 +24,11 @@ export default function UnifiedCompetitionFormModal({
     title: '',
     code: '',
     classification: 'Stage',
-    category: 'Senior',
+    category: 'STUDENTS',
     type: 'Individual',
-    eligibility: 'Dazzlers & Dynamos',
+    requiredMembers: '',
+    maxEntriesPerTeam: '',
+    eligibleTeamIds: ['team-1', 'team-2'],
     venue: '',
     date: '',
     time: '',
@@ -43,18 +45,28 @@ export default function UnifiedCompetitionFormModal({
 
     if (editingCompetition) {
       const normCat = normalizeCategoryName(editingCompetition.category, { migrateLegacy: true });
-      const normCls = normalizeClassification(
+      const rawCls = normalizeClassification(
         editingCompetition.classification || editingCompetition.format,
         normCat
       );
-      const isGeneral = normCls === 'General';
+      const isGenItem = normCat === 'General' || rawCls === 'General' || String(editingCompetition.competitionCategory || '').toUpperCase() === 'GENERAL';
+      const effectiveCat = isGenItem ? 'GENERAL' : 'STUDENTS';
+      const effectiveCls = rawCls === 'General' ? (editingCompetition.format === 'Off Stage' ? 'Off Stage' : 'Stage') : rawCls;
+      const rawType = String(editingCompetition.type || '').trim();
+      const effectiveType = ['Individual', 'Group', 'Team'].includes(rawType)
+        ? rawType
+        : (isGenItem ? 'Group' : 'Individual');
+      const eligibleIds = resolveEligibleTeamIds(editingCompetition);
+
       setFormData({
         title: editingCompetition.title || editingCompetition.competitionTitle || '',
         code: editingCompetition.code || editingCompetition.competitionCode || '',
-        classification: normCls,
-        category: isGeneral ? 'General' : (['Sub Junior', 'Junior', 'Senior'].includes(normCat) ? normCat : 'Senior'),
-        type: isGeneral ? 'Group' : (editingCompetition.type === 'Group' ? 'Group' : 'Individual'),
-        eligibility: editingCompetition.eligibility || 'Dazzlers & Dynamos',
+        classification: effectiveCls,
+        category: effectiveCat,
+        type: effectiveType,
+        requiredMembers: editingCompetition.requiredMembers ? String(editingCompetition.requiredMembers) : '',
+        maxEntriesPerTeam: editingCompetition.maxEntriesPerTeam ? String(editingCompetition.maxEntriesPerTeam) : '',
+        eligibleTeamIds: eligibleIds,
         venue: editingCompetition.venue || '',
         date: editingCompetition.date || '',
         time: editingCompetition.time || '',
@@ -66,9 +78,11 @@ export default function UnifiedCompetitionFormModal({
         title: '',
         code: '',
         classification: 'Stage',
-        category: 'Senior',
+        category: 'STUDENTS',
         type: 'Individual',
-        eligibility: 'Dazzlers & Dynamos',
+        requiredMembers: '',
+        maxEntriesPerTeam: '',
+        eligibleTeamIds: ['team-1', 'team-2'],
         venue: '',
         date: '',
         time: '',
@@ -80,24 +94,67 @@ export default function UnifiedCompetitionFormModal({
 
   if (!isOpen) return null;
 
-  const isGeneral = formData.classification === 'General';
+  const isGeneralCategory = formData.category === 'GENERAL';
+  const isGroupOrTeam = formData.type === 'Group' || formData.type === 'Team';
   const stageOptions = Array.isArray(stages) && stages.length > 0
     ? stages.map(s => (typeof s === 'string' ? s : s.name)).filter(Boolean)
     : DEFAULT_STAGES;
 
-  const handleClassificationChange = (nextCls) => {
-    const gen = nextCls === 'General';
+  const handleCategoryChange = (nextCat) => {
+    const gen = nextCat === 'GENERAL';
     setFormData(prev => ({
       ...prev,
-      classification: nextCls,
-      category: gen ? 'General' : (prev.category === 'General' ? 'Senior' : prev.category),
-      type: gen ? 'Group' : prev.type
+      category: nextCat,
+      type: gen && !['Individual', 'Group', 'Team'].includes(prev.type) ? 'Group' : prev.type,
+      maxEntriesPerTeam: gen && !prev.maxEntriesPerTeam ? '2' : prev.maxEntriesPerTeam
     }));
+  };
+
+  const handleParticipationTypeChange = (nextType) => {
+    setFormData(prev => ({
+      ...prev,
+      type: nextType,
+      requiredMembers: nextType === 'Individual' ? (prev.category === 'GENERAL' ? '1' : '') : prev.requiredMembers,
+      maxEntriesPerTeam: nextType === 'Team' && !prev.maxEntriesPerTeam ? '1' : prev.maxEntriesPerTeam
+    }));
+  };
+
+  const toggleTeamEligibility = (teamId) => {
+    setFormData(prev => {
+      const exists = prev.eligibleTeamIds.includes(teamId);
+      const next = exists
+        ? prev.eligibleTeamIds.filter(id => id !== teamId)
+        : [...prev.eligibleTeamIds, teamId];
+      return { ...prev, eligibleTeamIds: next };
+    });
+  };
+
+  const deriveEligibilityLabel = (teamIds) => {
+    const hasDz = teamIds.includes('team-1');
+    const hasDy = teamIds.includes('team-2');
+    if (hasDz && hasDy) return 'Dazzlers & Dynamos';
+    if (hasDz) return 'Dazzlers Only';
+    if (hasDy) return 'Dynamos Only';
+    return 'Dazzlers & Dynamos';
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setFormError('');
+
+    if (!Array.isArray(formData.eligibleTeamIds) || formData.eligibleTeamIds.length === 0) {
+      setFormError('Select at least one eligible festival team (Dazzlers and/or Dynamos).');
+      return;
+    }
+
+    if (isGroupOrTeam && formData.requiredMembers !== '') {
+      const parsedReq = parseInt(formData.requiredMembers, 10);
+      if (!Number.isFinite(parsedReq) || parsedReq < 1) {
+        setFormError('Members per entry must be a positive number.');
+        return;
+      }
+    }
+
     setIsSaving(true);
 
     const actor = actorSession || {
@@ -110,9 +167,14 @@ export default function UnifiedCompetitionFormModal({
         title: formData.title,
         code: formData.code,
         classification: formData.classification,
-        category: isGeneral ? 'General' : formData.category,
-        type: isGeneral ? 'Group' : formData.type,
-        eligibility: formData.eligibility,
+        category: formData.category,
+        type: formData.type,
+        requiredMembers: formData.type === 'Individual'
+          ? (isGeneralCategory ? 1 : null)
+          : (formData.requiredMembers !== '' ? parseInt(formData.requiredMembers, 10) : null),
+        maxEntriesPerTeam: formData.maxEntriesPerTeam !== '' ? parseInt(formData.maxEntriesPerTeam, 10) : undefined,
+        eligibleTeamIds: formData.eligibleTeamIds,
+        eligibility: deriveEligibilityLabel(formData.eligibleTeamIds),
         venue: formData.venue,
         date: formData.date,
         time: formData.time,
@@ -206,73 +268,120 @@ export default function UnifiedCompetitionFormModal({
               <label className="text-[11px] font-bold text-stone-700">Competition Type *</label>
               <select
                 value={formData.classification}
-                onChange={(e) => handleClassificationChange(e.target.value)}
+                onChange={(e) => setFormData({ ...formData, classification: e.target.value })}
                 className="w-full bg-[#FAF7F0] px-3.5 py-2 rounded-xl border border-stone-300 text-xs font-bold text-stone-900 focus:outline-none focus:border-[#A91F35]"
               >
                 <option value="Stage">ON STAGE</option>
                 <option value="Off Stage">OFF STAGE</option>
-                <option value="General">GENERAL</option>
               </select>
             </div>
 
             <div className="space-y-1">
-              <label className="text-[11px] font-bold text-stone-700">Student Category *</label>
-              {isGeneral ? (
-                <input
-                  type="text"
-                  disabled
-                  value="GENERAL (All Houses / Team Item)"
-                  className="w-full bg-stone-100 px-3.5 py-2 rounded-xl border border-stone-200 text-xs font-bold text-stone-600"
-                />
-              ) : (
-                <select
-                  value={formData.category}
-                  onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                  className="w-full bg-[#FAF7F0] px-3.5 py-2 rounded-xl border border-stone-300 text-xs font-bold text-stone-900 focus:outline-none focus:border-[#A91F35]"
-                >
-                  <option value="Sub Junior">SUB JUNIOR</option>
-                  <option value="Junior">JUNIOR</option>
-                  <option value="Senior">SENIOR</option>
-                </select>
-              )}
+              <label className="text-[11px] font-bold text-stone-700">Competition Category *</label>
+              <select
+                value={formData.category}
+                onChange={(e) => handleCategoryChange(e.target.value)}
+                className="w-full bg-[#FAF7F0] px-3.5 py-2 rounded-xl border border-stone-300 text-xs font-bold text-stone-900 focus:outline-none focus:border-[#A91F35]"
+              >
+                <option value="STUDENTS">STUDENTS</option>
+                <option value="GENERAL">GENERAL</option>
+              </select>
             </div>
           </div>
+
+          {isGeneralCategory && (
+            <div className="p-3 rounded-2xl bg-amber-50/90 border border-[#E6A916]/50 text-[11px] text-amber-950 flex items-start gap-2">
+              <CheckCircle2 className="w-4 h-4 text-[#A91F35] shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold">General Category Participation</div>
+                <div className="text-amber-900/90 mt-0.5">
+                  Eligible students from <strong>Sub Junior, Junior &amp; Senior</strong> can participate while keeping their original student profile category.
+                </div>
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
               <label className="text-[11px] font-bold text-stone-700">Participation Type *</label>
-              {isGeneral ? (
-                <input
-                  type="text"
-                  disabled
-                  value="Group / Team (15 - 10 - 5 Pts)"
-                  className="w-full bg-stone-100 px-3.5 py-2 rounded-xl border border-stone-200 text-xs font-bold text-stone-600"
-                />
-              ) : (
-                <select
-                  value={formData.type}
-                  onChange={(e) => setFormData({ ...formData, type: e.target.value })}
-                  className="w-full bg-[#FAF7F0] px-3.5 py-2 rounded-xl border border-stone-300 text-xs font-bold text-stone-900 focus:outline-none focus:border-[#A91F35]"
-                >
-                  <option value="Individual">Individual (5 - 3 - 1 Pts)</option>
-                  <option value="Group">Group (15 - 10 - 5 Pts)</option>
-                </select>
-              )}
+              <select
+                value={formData.type}
+                onChange={(e) => handleParticipationTypeChange(e.target.value)}
+                className="w-full bg-[#FAF7F0] px-3.5 py-2 rounded-xl border border-stone-300 text-xs font-bold text-stone-900 focus:outline-none focus:border-[#A91F35]"
+              >
+                <option value="Individual">Individual (5 - 3 - 1 Pts)</option>
+                <option value="Group">Group (15 - 10 - 5 Pts)</option>
+                <option value="Team">Team (15 - 10 - 5 Pts)</option>
+              </select>
             </div>
 
             <div className="space-y-1">
               <label className="text-[11px] font-bold text-stone-700">Team Applicability *</label>
-              <select
-                value={formData.eligibility}
-                onChange={(e) => setFormData({ ...formData, eligibility: e.target.value })}
-                className="w-full bg-[#FAF7F0] px-3.5 py-2 rounded-xl border border-stone-300 text-xs font-bold text-stone-900 focus:outline-none focus:border-[#A91F35]"
-              >
-                <option value="Dazzlers & Dynamos">Dazzlers &amp; Dynamos (All Teams)</option>
-                <option value="Dazzlers Only">Dazzlers Only</option>
-                <option value="Dynamos Only">Dynamos Only</option>
-              </select>
+              <div className="grid grid-cols-2 gap-2 pt-0.5">
+                {[
+                  { id: 'team-1', name: 'Dazzlers' },
+                  { id: 'team-2', name: 'Dynamos' }
+                ].map((t) => {
+                  const active = formData.eligibleTeamIds.includes(t.id);
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => toggleTeamEligibility(t.id)}
+                      className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                        active
+                          ? 'bg-[#A91F35] text-white border-[#A91F35] shadow-2xs'
+                          : 'bg-[#FAF7F0] text-stone-600 border-stone-300 hover:border-[#A91F35]'
+                      }`}
+                    >
+                      <span>{t.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
+
+          {(isGeneralCategory || isGroupOrTeam) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-2xl bg-[#F7F3E9]/70 border border-stone-200">
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-stone-700">
+                  {formData.type === 'Individual' ? 'Members Per Entry' : 'Allowed Members Per Group / Team'}
+                </label>
+                {formData.type === 'Individual' ? (
+                  <input
+                    type="text"
+                    disabled
+                    value="1 Member (Individual)"
+                    className="w-full bg-stone-100 px-3 py-2 rounded-xl border border-stone-200 text-xs font-bold text-stone-600"
+                  />
+                ) : (
+                  <input
+                    type="number"
+                    min="1"
+                    max="46"
+                    value={formData.requiredMembers}
+                    onChange={(e) => setFormData({ ...formData, requiredMembers: e.target.value })}
+                    placeholder="Official member count"
+                    className="w-full bg-white px-3 py-2 rounded-xl border border-stone-300 text-xs font-semibold text-stone-900 focus:outline-none focus:border-[#A91F35]"
+                  />
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-stone-700">Max Entries Per Team</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="10"
+                  value={formData.maxEntriesPerTeam}
+                  onChange={(e) => setFormData({ ...formData, maxEntriesPerTeam: e.target.value })}
+                  placeholder={formData.type === 'Team' ? '1' : formData.type === 'Group' ? '2' : '3'}
+                  className="w-full bg-white px-3 py-2 rounded-xl border border-stone-300 text-xs font-semibold text-stone-900 focus:outline-none focus:border-[#A91F35]"
+                />
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1">

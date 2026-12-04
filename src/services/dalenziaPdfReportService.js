@@ -273,7 +273,7 @@ function applyFooterToAllPages(doc, { title, department, generatedAt, margin = 1
     doc.setLineWidth(0.25);
     doc.line(margin, footerLineY + 1, pageWidth - margin, footerLineY + 1);
 
-    const leftText = 'DALENZIA FEST 2K26 - NUEVA ERA';
+    const leftText = 'DALENZIA FEST 2K26';
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7);
     doc.setTextColor(...BRAND_COLORS.crimson);
@@ -293,7 +293,8 @@ function applyFooterToAllPages(doc, { title, department, generatedAt, margin = 1
     const zoneStart = margin + leftW + 4;
     const zoneEnd = pageWidth - margin - rightW - 4;
     const maxCenterW = Math.max(20, zoneEnd - zoneStart);
-    let centerText = pdfSafeText(title) + (department ? ` | ${pdfSafeText(department)}` : '');
+    const venueBase = 'Dalailussunna Dars, Ayiroor';
+    let centerText = title ? `${venueBase}  |  ${pdfSafeText(title)}` : venueBase;
     while (centerText.length > 10 && doc.getTextWidth(centerText) > maxCenterW) {
       centerText = `${centerText.slice(0, -4).trimEnd()}...`;
     }
@@ -563,6 +564,64 @@ function finalizePdfDocument(doc, filename, footerMeta) {
     // Non-browser environment may inspect doc.output('arraybuffer')
   }
   return { doc, filename, blob, blobUrl, pageCount };
+}
+
+/**
+ * Trigger direct print for a generated vector jsPDF result without printing raw HTML UI chrome.
+ */
+export function printVectorPdf(pdfResult) {
+  if (!pdfResult || !pdfResult.doc || typeof window === 'undefined') {
+    return false;
+  }
+  try {
+    pdfResult.doc.autoPrint();
+    const printBlob = pdfResult.doc.output('blob');
+    const url = typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+      ? URL.createObjectURL(printBlob)
+      : pdfResult.blobUrl;
+    if (!url) {
+      pdfResult.doc.save(pdfResult.filename || 'DALENZIA_2K26_Report.pdf');
+      return true;
+    }
+
+    // Open in a new tab/window or fallback to hidden iframe print dialog
+    const win = window.open(url, '_blank');
+    if (win) {
+      return true;
+    }
+
+    if (typeof document !== 'undefined') {
+      const iframe = document.createElement('iframe');
+      iframe.style.position = 'fixed';
+      iframe.style.right = '0';
+      iframe.style.bottom = '0';
+      iframe.style.width = '0';
+      iframe.style.height = '0';
+      iframe.style.border = '0';
+      iframe.src = url;
+      iframe.onload = () => {
+        try {
+          iframe.contentWindow?.focus();
+          iframe.contentWindow?.print();
+        } catch {
+          // Safe fallback if browser restricts iframe PDF print
+        }
+        setTimeout(() => {
+          iframe.remove();
+          if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+            URL.revokeObjectURL(url);
+          }
+        }, 60000);
+      };
+      document.body.appendChild(iframe);
+      return true;
+    }
+  } catch {
+    if (typeof window !== 'undefined' && typeof window.print === 'function') {
+      window.print();
+    }
+  }
+  return false;
 }
 
 /**
@@ -1201,5 +1260,826 @@ export async function generateDalenziaPortalReportPdf({
   if (download) {
     doc.save(resolvedFilename);
   }
+  return result;
+}
+
+/**
+ * ============================================================================
+ * PART 4: INTEGRATED PORTAL PARTICIPATION & ROLE-SCOPED REPORTS
+ * ============================================================================
+ */
+
+const normalizeTeamScope = (participants = [], teamId = null) => {
+  const list = Array.isArray(participants) ? participants : [];
+  if (!teamId) return list;
+  const target = String(teamId).trim().toLowerCase();
+  return list.filter((p) => String(p.teamId || '').trim().toLowerCase() === target);
+};
+
+const formatClassLabel = (comp = {}) => {
+  const raw = String(comp.classification || comp.format || 'Stage').trim().toLowerCase();
+  if (raw === 'off stage' || raw === 'off_stage') return 'OFF STAGE';
+  if (raw === 'general') return 'GENERAL';
+  return 'ON STAGE';
+};
+
+/**
+ * Generate Competition Participation PDF (Overall, Filtered, Competition-wise, Individual Competition, or Team-Scoped).
+ */
+export async function generateCompetitionParticipationPdf({
+  competitions = [],
+  role = 'CONVENER',
+  mode = 'full', // 'full' | 'filtered' | 'individual' | 'overall' | 'competition_wise' | 'team_complete'
+  title = '',
+  subtitle = '',
+  filters = {},
+  teamId = null,
+  teamName = '',
+  download = true,
+  print = false,
+  filename = ''
+} = {}) {
+  const logoDataUrl = await loadOfficialLogoDataUrl();
+  const generatedAt = formatGenerationTimestamp();
+
+  const roleDepartments = {
+    MAIN_ADMIN: 'MAIN ADMIN CONTROL CENTRE',
+    CONVENER: 'FESTIVAL CONVENER OFFICE',
+    TEAM_LEADER: `TEAM LEADER PORTAL${teamName ? ` (${String(teamName).toUpperCase()})` : ''}`
+  };
+  const department = roleDepartments[role] || 'OFFICIAL FESTIVAL OFFICE';
+
+  const scopedComps = (Array.isArray(competitions) ? competitions : []).map((c) => {
+    const pts = normalizeTeamScope(c.participants || c.teamParticipants || [], teamId);
+    return {
+      ...c,
+      _scopedParticipants: pts,
+      _code: c.code || c.competitionCode || '-',
+      _title: c.title || c.competitionTitle || c.name || '-',
+      _cls: formatClassLabel(c),
+      _category: c.category || '-'
+    };
+  });
+
+  const totalParticipations = scopedComps.reduce((sum, c) => sum + c._scopedParticipants.length, 0);
+  const populatedComps = scopedComps.filter((c) => c._scopedParticipants.length > 0);
+  const emptyComps = scopedComps.filter((c) => c._scopedParticipants.length === 0);
+
+  const filterSummaryParts = [];
+  if (teamName) filterSummaryParts.push(`Team Scope: ${teamName}`);
+  if (filters.classification && filters.classification !== 'all') filterSummaryParts.push(`Classification: ${filters.classification}`);
+  if (filters.category && filters.category !== 'all') filterSummaryParts.push(`Category: ${filters.category}`);
+  if (filters.search) filterSummaryParts.push(`Search: "${filters.search}"`);
+  const effectiveSubtitle = subtitle || filterSummaryParts.join('  |  ') || 'Authorized Live Competition & Enrollment Records';
+
+  let defaultTitle = 'COMPETITION PARTICIPATION REPORT';
+  if (mode === 'individual' && scopedComps[0]) {
+    defaultTitle = `PARTICIPANT ROSTER - ${scopedComps[0]._code}`;
+  } else if (mode === 'filtered') {
+    defaultTitle = 'FILTERED COMPETITION PARTICIPATION REPORT';
+  } else if (mode === 'overall') {
+    defaultTitle = 'OVERALL COMPETITION PARTICIPATION REPORT';
+  } else if (mode === 'competition_wise') {
+    defaultTitle = teamName
+      ? `${String(teamName).toUpperCase()} - COMPETITION PARTICIPANTS`
+      : 'COMPETITION-WISE PARTICIPANT REPORT';
+  } else if (mode === 'team_complete' && teamName) {
+    defaultTitle = `${String(teamName).toUpperCase()} - COMPLETE PARTICIPATION REPORT`;
+  }
+
+  const resolvedTitle = title || defaultTitle;
+  const safeCode = scopedComps[0] ? String(scopedComps[0]._code).replace(/[^a-z0-9_-]+/gi, '_') : 'Roster';
+  const resolvedFilename =
+    filename ||
+    (mode === 'individual'
+      ? `DALENZIA_2K26_${safeCode}_Participants.pdf`
+      : teamName
+        ? `DALENZIA_2K26_${String(teamName).replace(/[^a-z0-9]+/gi, '_')}_${mode}_Participation.pdf`
+        : `DALENZIA_2K26_Competitions_${mode}_Report.pdf`);
+
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const ctx = createLayoutContext(doc, {
+    title: resolvedTitle,
+    department,
+    subtitle: effectiveSubtitle,
+    dateRange: 'DECEMBER 21-23, 2026',
+    generatedAt,
+    logoDataUrl
+  });
+
+  if (mode === 'individual' && scopedComps.length === 1) {
+    const comp = scopedComps[0];
+    const pts = comp._scopedParticipants;
+    const dazzlersCnt = pts.filter((p) => p.teamId === 'team-1' || String(p.teamName || '').toLowerCase().includes('dazzler')).length;
+    const dynamosCnt = pts.filter((p) => p.teamId === 'team-2' || String(p.teamName || '').toLowerCase().includes('dynamo')).length;
+
+    drawKpiStrip(ctx, [
+      { label: 'Event Code', value: comp._code, sub: comp._cls, accent: 'crimson' },
+      { label: 'Category', value: comp._category, sub: comp.type || 'Individual', accent: 'gold' },
+      { label: 'Total Participants', value: pts.length, sub: teamName || 'Verified Enrollment', accent: 'crimson' },
+      teamId
+        ? { label: 'Team Squad', value: teamName || teamId, sub: 'Team-Scoped Roster', accent: 'gold' }
+        : { label: 'Squad Split', value: `${dazzlersCnt} / ${dynamosCnt}`, sub: 'Dazzlers / Dynamos', accent: 'gold' }
+    ]);
+
+    const venueInfo = comp.venue || comp.date
+      ? `${comp.venue || 'Venue TBA'}${comp.date ? ` • ${comp.date}${comp.time ? ` (${comp.time})` : ''}` : ''}`
+      : 'Schedule Pending';
+    drawSectionHeader(ctx, `${comp._title} (${comp._code})`, `${pts.length} Participant(s)  |  ${venueInfo}`);
+
+    drawVectorTable(ctx, {
+      columns: [
+        { label: '#', key: 'sl', width: 12, align: 'center' },
+        { label: 'Chest No', key: 'chest', width: 24, bold: true, accentColor: BRAND_COLORS.crimson },
+        { label: 'Participant Name', key: 'name', width: 66, bold: true },
+        { label: 'Team', key: 'team', width: 32 },
+        { label: 'Category', key: 'category', width: 26 },
+        { label: 'Status', key: 'status', width: 24 }
+      ],
+      rows: pts.map((pt, idx) => ({
+        sl: `${idx + 1}`,
+        chest: pt.chestNo || pt.studentId || '-',
+        name: pt.name || '-',
+        team: pt.teamName || teamName || '-',
+        category: pt.category || pt.classCategory || comp._category || '-',
+        status: pt.status || 'Enrolled'
+      })),
+      repeatSectionTitle: `${comp._code} Enrolled Participants`,
+      emptyMessage: 'No participants currently enrolled in this competition.'
+    });
+  } else {
+    const uniqueStudents = new Set();
+    scopedComps.forEach((c) => {
+      c._scopedParticipants.forEach((p) => uniqueStudents.add(p.studentId || p.chestNo || p.name));
+    });
+
+    drawKpiStrip(ctx, [
+      { label: 'Competitions', value: scopedComps.length, sub: `${populatedComps.length} With Entries`, accent: 'crimson' },
+      { label: 'Participations', value: totalParticipations, sub: teamName ? `${teamName} Entries` : 'Total Enrollments', accent: 'gold' },
+      { label: 'Unique Scholars', value: uniqueStudents.size, sub: 'Participating Students', accent: 'crimson' },
+      { label: 'Scope', value: teamName || 'Full Roster', sub: mode.replace(/_/g, ' ').toUpperCase(), accent: 'gold' }
+    ]);
+
+    if (mode === 'overall') {
+      drawSectionHeader(ctx, 'Overall Competition Participation Summary', `${scopedComps.length} Competition(s)`);
+      drawVectorTable(ctx, {
+        columns: [
+          { label: 'Code', key: 'code', width: 24, bold: true, accentColor: BRAND_COLORS.crimson },
+          { label: 'Competition Name', key: 'title', width: 64, bold: true },
+          { label: 'Class', key: 'cls', width: 24 },
+          { label: 'Category', key: 'category', width: 26 },
+          { label: 'Participants', key: 'total', width: 22, align: 'right', bold: true },
+          { label: 'Breakdown', key: 'split', width: 24, align: 'center' }
+        ],
+        rows: [
+          ...scopedComps.map((c) => {
+            const dz = c._scopedParticipants.filter((p) => p.teamId === 'team-1').length;
+            const dy = c._scopedParticipants.filter((p) => p.teamId === 'team-2').length;
+            return {
+              code: c._code,
+              title: c._title,
+              cls: c._cls,
+              category: c._category,
+              total: `${c._scopedParticipants.length}`,
+              split: teamId ? `${c._scopedParticipants.length}` : `${dz} Dz / ${dy} Dy`
+            };
+          }),
+          {
+            isSummary: true,
+            code: 'TOTAL',
+            title: `${scopedComps.length} Official Competitions`,
+            cls: '-',
+            category: '-',
+            total: `${totalParticipations}`,
+            split: `${uniqueStudents.size} Scholars`
+          }
+        ],
+        repeatSectionTitle: 'Overall Competition Summary'
+      });
+    } else {
+      const compsToDetail = scopedComps.length <= 5 ? scopedComps : populatedComps;
+
+      if (compsToDetail.length === 0) {
+        drawSectionHeader(ctx, 'Competition Participant Rosters', '0 Enrolled');
+        drawVectorTable(ctx, {
+          columns: [
+            { label: 'Code', key: 'code', width: 26 },
+            { label: 'Competition', key: 'title', width: 80 },
+            { label: 'Class', key: 'cls', width: 32 },
+            { label: 'Category', key: 'category', width: 26 },
+            { label: 'Total', key: 'total', width: 20, align: 'right' }
+          ],
+          rows: [],
+          emptyMessage: 'No competition enrollments match the selected scope/filters.'
+        });
+      } else {
+        compsToDetail.forEach((comp) => {
+          const pts = comp._scopedParticipants;
+          drawSectionHeader(
+            ctx,
+            `${comp._code} - ${comp._title}`,
+            `${comp._cls}  |  ${comp._category}  |  Total: ${pts.length}`,
+            22
+          );
+          drawVectorTable(ctx, {
+            columns: [
+              { label: '#', key: 'sl', width: 12, align: 'center' },
+              { label: 'Chest No', key: 'chest', width: 24, bold: true, accentColor: BRAND_COLORS.crimson },
+              { label: 'Participant Name', key: 'name', width: 70, bold: true },
+              { label: 'Team', key: 'team', width: 42 },
+              { label: 'Category', key: 'category', width: 36 }
+            ],
+            rows: pts.map((pt, idx) => ({
+              sl: `${idx + 1}`,
+              chest: pt.chestNo || pt.studentId || '-',
+              name: pt.name || '-',
+              team: pt.teamName || teamName || '-',
+              category: pt.category || pt.classCategory || comp._category || '-'
+            })),
+            repeatSectionTitle: `${comp._code} - ${comp._title}`,
+            emptyMessage: 'No participants enrolled in this competition yet.'
+          });
+        });
+
+        if (scopedComps.length > 5 && emptyComps.length > 0) {
+          drawSectionHeader(ctx, 'Competitions Without Active Participants in Current Scope', `${emptyComps.length} Competition(s)`, 20);
+          drawVectorTable(ctx, {
+            columns: [
+              { label: 'Code', key: 'code', width: 28, bold: true, accentColor: BRAND_COLORS.crimson },
+              { label: 'Competition Name', key: 'title', width: 84, bold: true },
+              { label: 'Class', key: 'cls', width: 28 },
+              { label: 'Category', key: 'category', width: 26 },
+              { label: 'Total', key: 'total', width: 18, align: 'right' }
+            ],
+            rows: emptyComps.map((c) => ({
+              code: c._code,
+              title: c._title,
+              cls: c._cls,
+              category: c._category,
+              total: '0'
+            })),
+            repeatSectionTitle: 'Competitions Without Active Participants'
+          });
+        }
+      }
+    }
+  }
+
+  const result = finalizePdfDocument(doc, resolvedFilename, {
+    title: resolvedTitle,
+    department,
+    generatedAt
+  });
+  if (print) printVectorPdf(result);
+  if (download) doc.save(resolvedFilename);
+  return result;
+}
+
+/**
+ * Generate Admin Team-Wise Participation Report (Squad Totals + Member Participation Matrix).
+ */
+export async function generateTeamWiseParticipationPdf({
+  teams = [],
+  students = [],
+  competitions = [],
+  role = 'MAIN_ADMIN',
+  download = true,
+  print = false,
+  filename = 'DALENZIA_2K26_Team_Wise_Participation_Report.pdf'
+} = {}) {
+  const logoDataUrl = await loadOfficialLogoDataUrl();
+  const generatedAt = formatGenerationTimestamp();
+  const department = role === 'CONVENER' ? 'FESTIVAL CONVENER OFFICE' : 'MAIN ADMIN CONTROL CENTRE';
+  const title = 'TEAM-WISE PARTICIPATION REPORT';
+
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const ctx = createLayoutContext(doc, {
+    title,
+    department,
+    subtitle: 'Official Team Squad Participation Breakdown across Registered Scholars & Competitions',
+    dateRange: 'DECEMBER 21-23, 2026',
+    generatedAt,
+    logoDataUrl
+  });
+
+  const teamRows = (teams || []).map((team) => {
+    const tStudents = (students || []).filter((s) => s.teamId === team.id);
+    let entries = 0;
+    let stage = 0;
+    let offStage = 0;
+    let general = 0;
+    (competitions || []).forEach((c) => {
+      const pts = normalizeTeamScope(c.participants || [], team.id);
+      entries += pts.length;
+      const cls = formatClassLabel(c);
+      if (cls === 'OFF STAGE') offStage += pts.length;
+      else if (cls === 'GENERAL') general += pts.length;
+      else stage += pts.length;
+    });
+    return { team, tStudents, entries, stage, offStage, general };
+  });
+
+  const grandStudents = teamRows.reduce((s, r) => s + r.tStudents.length, 0);
+  const grandEntries = teamRows.reduce((s, r) => s + r.entries, 0);
+
+  drawKpiStrip(ctx, [
+    { label: 'Teams', value: teamRows.length, sub: 'Competing Squads', accent: 'crimson' },
+    { label: 'Total Scholars', value: grandStudents, sub: 'Verified Roster', accent: 'gold' },
+    { label: 'Total Entries', value: grandEntries, sub: 'Combined Participations', accent: 'crimson' },
+    { label: 'Competitions', value: (competitions || []).length, sub: 'Festival Directory', accent: 'gold' }
+  ]);
+
+  drawSectionHeader(ctx, 'Team Participation Overview', `${teamRows.length} Team(s)`);
+  drawVectorTable(ctx, {
+    columns: [
+      { label: 'Code', key: 'code', width: 20, bold: true, accentColor: BRAND_COLORS.crimson },
+      { label: 'Team Name', key: 'name', width: 42, bold: true },
+      { label: 'Leader', key: 'leader', width: 38 },
+      { label: 'Scholars', key: 'scholars', width: 18, align: 'right' },
+      { label: 'On Stage', key: 'stage', width: 18, align: 'right' },
+      { label: 'Off Stage', key: 'offStage', width: 18, align: 'right' },
+      { label: 'General', key: 'general', width: 14, align: 'right' },
+      { label: 'Total', key: 'total', width: 16, align: 'right', bold: true }
+    ],
+    rows: [
+      ...teamRows.map(({ team, tStudents, entries, stage, offStage, general }) => ({
+        code: team.code || team.teamCode || '-',
+        name: team.name || team.teamName || '-',
+        leader: team.leader || team.leaderName || '-',
+        scholars: `${tStudents.length}`,
+        stage: `${stage}`,
+        offStage: `${offStage}`,
+        general: `${general}`,
+        total: `${entries}`
+      })),
+      {
+        isSummary: true,
+        code: 'TOTAL',
+        name: 'All Teams Combined',
+        leader: '-',
+        scholars: `${grandStudents}`,
+        stage: `${teamRows.reduce((s, r) => s + r.stage, 0)}`,
+        offStage: `${teamRows.reduce((s, r) => s + r.offStage, 0)}`,
+        general: `${teamRows.reduce((s, r) => s + r.general, 0)}`,
+        total: `${grandEntries}`
+      }
+    ],
+    repeatSectionTitle: 'Team Participation Overview'
+  });
+
+  teamRows.forEach(({ team, tStudents, entries }) => {
+    drawSectionHeader(
+      ctx,
+      `${team.name || team.teamName} Squad Participation`,
+      `${tStudents.length} Scholar(s)  |  ${entries} Entries`,
+      22
+    );
+    const memberRows = [...tStudents]
+      .sort((a, b) => String(a.chestNo || '').localeCompare(String(b.chestNo || ''), undefined, { numeric: true }))
+      .map((stu, idx) => {
+        const enrolledComps = (competitions || []).filter((c) =>
+          (c.participants || []).some((p) => p.studentId === stu.id || (p.chestNo && p.chestNo === stu.chestNo))
+        );
+        return {
+          sl: `${idx + 1}`,
+          chest: stu.chestNo || '-',
+          name: stu.name || '-',
+          cat: stu.classCategory || stu.category || '-',
+          cnt: `${enrolledComps.length}`,
+          items: enrolledComps.length > 0
+            ? enrolledComps.map((c) => `${c.code || c.competitionCode} ${c.title || c.competitionTitle}`).join(', ')
+            : 'No competitions enrolled'
+        };
+      });
+
+    drawVectorTable(ctx, {
+      columns: [
+        { label: '#', key: 'sl', width: 10, align: 'center' },
+        { label: 'Chest No', key: 'chest', width: 20, bold: true, accentColor: BRAND_COLORS.crimson },
+        { label: 'Student Name', key: 'name', width: 40, bold: true },
+        { label: 'Category', key: 'cat', width: 22 },
+        { label: 'Items', key: 'cnt', width: 14, align: 'right', bold: true },
+        { label: 'Assigned Competitions', key: 'items', width: 78 }
+      ],
+      rows: memberRows,
+      repeatSectionTitle: `${team.name || team.teamName} Squad Participation`,
+      emptyMessage: 'No students assigned to this team.'
+    });
+  });
+
+  const result = finalizePdfDocument(doc, filename, { title, department, generatedAt });
+  if (print) printVectorPdf(result);
+  if (download) doc.save(filename);
+  return result;
+}
+
+/**
+ * Generate Admin Category-Wise Participation Report (Sub Junior, Junior, Senior, General).
+ */
+export async function generateCategoryWiseParticipationPdf({
+  competitions = [],
+  students = [],
+  role = 'MAIN_ADMIN',
+  categoryFilter = 'all',
+  download = true,
+  print = false,
+  filename = 'DALENZIA_2K26_Category_Wise_Participation_Report.pdf'
+} = {}) {
+  const logoDataUrl = await loadOfficialLogoDataUrl();
+  const generatedAt = formatGenerationTimestamp();
+  const department = role === 'CONVENER' ? 'FESTIVAL CONVENER OFFICE' : 'MAIN ADMIN CONTROL CENTRE';
+  const title = 'CATEGORY-WISE PARTICIPATION REPORT';
+
+  const categoriesOrder = ['Sub Junior', 'Junior', 'Senior', 'General'];
+  const activeCategories = categoryFilter && categoryFilter !== 'all'
+    ? categoriesOrder.filter((c) => c.toLowerCase() === String(categoryFilter).trim().toLowerCase())
+    : categoriesOrder;
+
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const ctx = createLayoutContext(doc, {
+    title,
+    department,
+    subtitle: categoryFilter && categoryFilter !== 'all'
+      ? `Filtered Category Scope: ${categoryFilter}`
+      : 'Division Breakdown across Sub Junior, Junior, Senior & General Events',
+    dateRange: 'DECEMBER 21-23, 2026',
+    generatedAt,
+    logoDataUrl
+  });
+
+  const summaryRows = activeCategories.map((cat) => {
+    const catComps = (competitions || []).filter((c) => String(c.category || '').toLowerCase() === cat.toLowerCase());
+    const catStudents = (students || []).filter((s) => String(s.classCategory || s.category || '').toLowerCase() === cat.toLowerCase());
+    const pts = catComps.flatMap((c) => c.participants || []);
+    const dz = pts.filter((p) => p.teamId === 'team-1').length;
+    const dy = pts.filter((p) => p.teamId === 'team-2').length;
+    return { cat, catComps, catStudents, totalEntries: pts.length, dz, dy };
+  });
+
+  drawKpiStrip(ctx, [
+    { label: 'Categories', value: activeCategories.length, sub: 'Official Divisions', accent: 'crimson' },
+    { label: 'Competitions', value: summaryRows.reduce((s, r) => s + r.catComps.length, 0), sub: 'Scoped Events', accent: 'gold' },
+    { label: 'Total Entries', value: summaryRows.reduce((s, r) => s + r.totalEntries, 0), sub: 'Category Enrollments', accent: 'crimson' },
+    { label: 'Scholars', value: (students || []).length, sub: 'Official Registry', accent: 'gold' }
+  ]);
+
+  drawSectionHeader(ctx, 'Category Division Summary', `${activeCategories.length} Division(s)`);
+  drawVectorTable(ctx, {
+    columns: [
+      { label: 'Category', key: 'cat', width: 42, bold: true, accentColor: BRAND_COLORS.crimson },
+      { label: 'Scholars', key: 'scholars', width: 24, align: 'right' },
+      { label: 'Competitions', key: 'comps', width: 28, align: 'right' },
+      { label: 'Total Entries', key: 'entries', width: 28, align: 'right', bold: true },
+      { label: 'Dazzlers', key: 'dz', width: 30, align: 'right' },
+      { label: 'Dynamos', key: 'dy', width: 32, align: 'right' }
+    ],
+    rows: [
+      ...summaryRows.map((r) => ({
+        cat: r.cat,
+        scholars: r.cat === 'General' ? `${(students || []).length} (Open)` : `${r.catStudents.length}`,
+        comps: `${r.catComps.length}`,
+        entries: `${r.totalEntries}`,
+        dz: `${r.dz}`,
+        dy: `${r.dy}`
+      })),
+      {
+        isSummary: true,
+        cat: 'TOTAL',
+        scholars: `${(students || []).length}`,
+        comps: `${summaryRows.reduce((s, r) => s + r.catComps.length, 0)}`,
+        entries: `${summaryRows.reduce((s, r) => s + r.totalEntries, 0)}`,
+        dz: `${summaryRows.reduce((s, r) => s + r.dz, 0)}`,
+        dy: `${summaryRows.reduce((s, r) => s + r.dy, 0)}`
+      }
+    ],
+    repeatSectionTitle: 'Category Division Summary'
+  });
+
+  summaryRows.forEach((group) => {
+    drawSectionHeader(
+      ctx,
+      `${group.cat.toUpperCase()} CATEGORY COMPETITIONS`,
+      `${group.catComps.length} Competition(s)  |  ${group.totalEntries} Participations`,
+      22
+    );
+    drawVectorTable(ctx, {
+      columns: [
+        { label: 'Code', key: 'code', width: 24, bold: true, accentColor: BRAND_COLORS.crimson },
+        { label: 'Competition Name', key: 'title', width: 52, bold: true },
+        { label: 'Class', key: 'cls', width: 22 },
+        { label: 'Count', key: 'cnt', width: 16, align: 'right', bold: true },
+        { label: 'Enrolled Participants', key: 'roster', width: 70 }
+      ],
+      rows: group.catComps.map((c) => {
+        const pts = c.participants || [];
+        return {
+          code: c.code || c.competitionCode || '-',
+          title: c.title || c.competitionTitle || '-',
+          cls: formatClassLabel(c),
+          cnt: `${pts.length}`,
+          roster: pts.length > 0 ? pts.map((p) => `${p.chestNo} ${p.name} (${p.teamName || '-'})`).join(', ') : 'None Enrolled'
+        };
+      }),
+      repeatSectionTitle: `${group.cat} Competitions`,
+      emptyMessage: `No competitions under ${group.cat} category.`
+    });
+  });
+
+  const result = finalizePdfDocument(doc, filename, { title, department, generatedAt });
+  if (print) printVectorPdf(result);
+  if (download) doc.save(filename);
+  return result;
+}
+
+/**
+ * Generate Student-Wise Participation Report (All students, Team-scoped students, or Single Student for Team Leader).
+ */
+export async function generateStudentWiseParticipationPdf({
+  students = [],
+  competitions = [],
+  results = [],
+  teamId = null,
+  teamName = '',
+  role = 'MAIN_ADMIN',
+  download = true,
+  print = false,
+  filename = ''
+} = {}) {
+  const logoDataUrl = await loadOfficialLogoDataUrl();
+  const generatedAt = formatGenerationTimestamp();
+  const department =
+    role === 'TEAM_LEADER'
+      ? `TEAM LEADER PORTAL${teamName ? ` (${String(teamName).toUpperCase()})` : ''}`
+      : role === 'CONVENER'
+        ? 'FESTIVAL CONVENER OFFICE'
+        : 'MAIN ADMIN CONTROL CENTRE';
+
+  const scopedStudents = teamId
+    ? (students || []).filter((s) => String(s.teamId || '').trim().toLowerCase() === String(teamId).trim().toLowerCase())
+    : [...(students || [])];
+
+  const sortedStudents = [...scopedStudents].sort((a, b) =>
+    String(a.chestNo || '').localeCompare(String(b.chestNo || ''), undefined, { numeric: true })
+  );
+
+  const isSingle = sortedStudents.length === 1;
+  const singleStudent = isSingle ? sortedStudents[0] : null;
+  const resolvedTitle = isSingle
+    ? `STUDENT PARTICIPATION REPORT - ${String(singleStudent.chestNo || singleStudent.name || '').toUpperCase()}`
+    : teamName
+      ? `${String(teamName).toUpperCase()} - STUDENT PARTICIPATION REPORT`
+      : 'STUDENT-WISE PARTICIPATION REPORT';
+
+  const resolvedFilename =
+    filename ||
+    (isSingle
+      ? `DALENZIA_2K26_${String(singleStudent.chestNo || singleStudent.id || 'Student').replace(/[^a-z0-9_-]+/gi, '_')}_Participation.pdf`
+      : teamName
+        ? `DALENZIA_2K26_${String(teamName).replace(/[^a-z0-9]+/gi, '_')}_Student_Participation.pdf`
+        : 'DALENZIA_2K26_Student_Wise_Participation_Report.pdf');
+
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const ctx = createLayoutContext(doc, {
+    title: resolvedTitle,
+    department,
+    subtitle: isSingle
+      ? `${singleStudent.name}  |  Chest: ${singleStudent.chestNo}  |  Team: ${singleStudent.teamName || teamName || '-'}  |  ${singleStudent.classCategory || singleStudent.category || '-'}`
+      : `${sortedStudents.length} Verified Student(s)${teamName ? `  |  Squad: ${teamName}` : '  |  Dazzlers & Dynamos'}`,
+    dateRange: 'DECEMBER 21-23, 2026',
+    generatedAt,
+    logoDataUrl
+  });
+
+  if (isSingle && singleStudent) {
+    const stuComps = (competitions || []).filter((c) =>
+      (c.participants || []).some((p) => p.studentId === singleStudent.id || (p.chestNo && p.chestNo === singleStudent.chestNo))
+    );
+    const stuResults = (results || []).filter(
+      (r) => r.studentId === singleStudent.id || (r.chestNo && r.chestNo === singleStudent.chestNo)
+    );
+
+    drawKpiStrip(ctx, [
+      { label: 'Student Name', value: singleStudent.name || '-', sub: `ID: ${singleStudent.id || '-'}`, accent: 'crimson' },
+      { label: 'Chest No', value: singleStudent.chestNo || '-', sub: singleStudent.classCategory || singleStudent.category || '-', accent: 'gold' },
+      { label: 'Team Squad', value: singleStudent.teamName || teamName || '-', sub: 'Verified Allocation', accent: 'crimson' },
+      { label: 'Assigned Events', value: stuComps.length, sub: `${stuResults.length} Published Award(s)`, accent: 'gold' }
+    ]);
+
+    drawSectionHeader(ctx, 'Assigned Competitions & Participation Status', `${stuComps.length} Competition(s)`);
+    drawVectorTable(ctx, {
+      columns: [
+        { label: 'Code', key: 'code', width: 24, bold: true, accentColor: BRAND_COLORS.crimson },
+        { label: 'Competition Name', key: 'title', width: 58, bold: true },
+        { label: 'Class', key: 'cls', width: 24 },
+        { label: 'Category', key: 'category', width: 24 },
+        { label: 'Schedule / Venue', key: 'venue', width: 28 },
+        { label: 'Status / Result', key: 'status', width: 26 }
+      ],
+      rows: stuComps.map((c) => {
+        const res = stuResults.find((r) => r.competitionId === (c.competitionId || c.id) || r.competitionCode === (c.code || c.competitionCode));
+        const resultLabel = res
+          ? `${res.position || 'Ranked'}${res.grade ? ` (${res.grade})` : ''}`
+          : c.isPublished ? 'Published (Participated)' : (c.status || 'Enrolled');
+        return {
+          code: c.code || c.competitionCode || '-',
+          title: c.title || c.competitionTitle || '-',
+          cls: formatClassLabel(c),
+          category: c.category || '-',
+          venue: c.venue || c.date || 'TBA',
+          status: resultLabel
+        };
+      }),
+      repeatSectionTitle: 'Assigned Competitions',
+      emptyMessage: 'No competitions currently assigned to this student.'
+    });
+  } else {
+    const rows = sortedStudents.map((stu, idx) => {
+      const stuComps = (competitions || []).filter((c) =>
+        (c.participants || []).some((p) => p.studentId === stu.id || (p.chestNo && p.chestNo === stu.chestNo))
+      );
+      return {
+        sl: `${idx + 1}`,
+        chest: stu.chestNo || '-',
+        name: stu.name || '-',
+        team: stu.teamName || teamName || '-',
+        cat: stu.classCategory || stu.category || '-',
+        cnt: `${stuComps.length}`,
+        items: stuComps.length > 0
+          ? stuComps.map((c) => `${c.code || c.competitionCode} ${c.title || c.competitionTitle} (${formatClassLabel(c)})`).join(', ')
+          : 'None Enrolled'
+      };
+    });
+
+    const totalEntries = rows.reduce((s, r) => s + Number(r.cnt || 0), 0);
+    drawKpiStrip(ctx, [
+      { label: 'Students', value: sortedStudents.length, sub: teamName || 'Verified Registry', accent: 'crimson' },
+      { label: 'Total Entries', value: totalEntries, sub: 'Student Participations', accent: 'gold' },
+      { label: 'Active Scholars', value: rows.filter((r) => Number(r.cnt) > 0).length, sub: '>= 1 Competition', accent: 'crimson' },
+      { label: 'Competitions', value: (competitions || []).length, sub: 'Official Charter', accent: 'gold' }
+    ]);
+
+    drawSectionHeader(ctx, 'Student-Wise Competition Participation Matrix', `${sortedStudents.length} Student(s)`);
+    drawVectorTable(ctx, {
+      columns: [
+        { label: '#', key: 'sl', width: 10, align: 'center' },
+        { label: 'Chest No', key: 'chest', width: 18, bold: true, accentColor: BRAND_COLORS.crimson },
+        { label: 'Student Name', key: 'name', width: 38, bold: true },
+        { label: 'Team', key: 'team', width: 22 },
+        { label: 'Category', key: 'cat', width: 20 },
+        { label: 'Items', key: 'cnt', width: 12, align: 'right', bold: true },
+        { label: 'Assigned Competitions', key: 'items', width: 64 }
+      ],
+      rows,
+      repeatSectionTitle: 'Student-Wise Participation Matrix',
+      emptyMessage: 'No students found for the selected scope.'
+    });
+  }
+
+  const result = finalizePdfDocument(doc, resolvedFilename, { title: resolvedTitle, department, generatedAt });
+  if (print) printVectorPdf(result);
+  if (download) doc.save(resolvedFilename);
+  return result;
+}
+
+/**
+ * Generate Student Self Participation Report (Strictly scoped to authenticated student).
+ */
+export async function generateStudentSelfParticipationPdf({
+  student = {},
+  competitions = [],
+  programmes = [],
+  results = [],
+  stats = {},
+  download = true,
+  print = false,
+  filename = ''
+} = {}) {
+  const logoDataUrl = await loadOfficialLogoDataUrl();
+  const generatedAt = formatGenerationTimestamp();
+
+  const stuId = student.id || '';
+  const chestNo = student.chestNo || '';
+  const stuName = student.name || 'Student Candidate';
+  const stuTeam = student.teamName || '-';
+  const stuCategory = student.classCategory || student.category || '-';
+
+  // Merge assigned competitions + published programmes strictly for this student
+  const mergedMap = new Map();
+  (competitions || []).forEach((c) => {
+    const key = String(c.competitionId || c.id || c.code || c.title).trim();
+    mergedMap.set(key, {
+      code: c.code || c.competitionCode || '-',
+      title: c.title || c.competitionTitle || '-',
+      classification: formatClassLabel(c),
+      category: c.category || stuCategory,
+      status: c.status || 'Upcoming',
+      isPublished: Boolean(c.isPublished),
+      venue: c.venue || '-',
+      dateTime: c.date ? `${c.date}${c.time ? ` (${c.time})` : ''}` : '-',
+      competitionId: c.competitionId || c.id
+    });
+  });
+
+  (programmes || []).forEach((p) => {
+    const key = String(p.programmeId || p.competitionId || p.code || p.officialName).trim();
+    if (!mergedMap.has(key)) {
+      mergedMap.set(key, {
+        code: p.programmeId || p.code || '-',
+        title: p.officialName || p.title || '-',
+        classification: String(p.classification || 'ON STAGE').toUpperCase(),
+        category: p.applicableCategory || stuCategory,
+        status: p.publicationStatus || 'Active',
+        isPublished: true,
+        venue: p.venue || '-',
+        dateTime: p.date || '-',
+        competitionId: p.competitionId || p.programmeId
+      });
+    }
+  });
+
+  const mergedComps = Array.from(mergedMap.values());
+  const pubResults = Array.isArray(results) ? results : [];
+
+  const department = `STUDENT PORTAL (${chestNo || stuId || 'CANDIDATE'})`;
+  const title = `MY OFFICIAL PARTICIPATION REPORT - ${String(stuName).toUpperCase()}`;
+  const resolvedFilename =
+    filename || `DALENZIA_2K26_My_Participation_${String(chestNo || stuId || 'Report').replace(/[^a-z0-9_-]+/gi, '_')}.pdf`;
+
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const ctx = createLayoutContext(doc, {
+    title: 'MY PARTICIPATION REPORT',
+    department,
+    subtitle: `${stuName}  |  Chest No: ${chestNo || '-'}  |  Team: ${stuTeam}  |  Category: ${stuCategory}`,
+    dateRange: 'DECEMBER 21-23, 2026',
+    generatedAt,
+    logoDataUrl
+  });
+
+  drawKpiStrip(ctx, [
+    { label: 'Candidate', value: stuName, sub: `Chest No: ${chestNo || '-'} (${stuId || '-'})`, accent: 'crimson' },
+    { label: 'Team & Category', value: stuTeam, sub: `Category: ${stuCategory}`, accent: 'gold' },
+    { label: 'Assigned Items', value: mergedComps.length, sub: 'Official Enrollments', accent: 'crimson' },
+    { label: 'Published Awards', value: pubResults.length, sub: `${stats.totalPointsContributed || 0} Points Earned`, accent: 'gold' }
+  ]);
+
+  drawSectionHeader(ctx, 'Assigned Competitions, Status & Published Results', `${mergedComps.length} Competition(s)`);
+  drawVectorTable(ctx, {
+    columns: [
+      { label: 'Code', key: 'code', width: 22, bold: true, accentColor: BRAND_COLORS.crimson },
+      { label: 'Competition Name', key: 'title', width: 54, bold: true },
+      { label: 'Class', key: 'cls', width: 22 },
+      { label: 'Category', key: 'category', width: 22 },
+      { label: 'Participation Status', key: 'status', width: 28 },
+      { label: 'Published Result', key: 'result', width: 36, bold: true }
+    ],
+    rows: mergedComps.map((c) => {
+      const matchedRes = pubResults.find(
+        (r) =>
+          (r.competitionId && c.competitionId && r.competitionId === c.competitionId) ||
+          (r.competitionCode && c.code && r.competitionCode === c.code) ||
+          (r.competitionTitle && c.title && r.competitionTitle.toLowerCase() === c.title.toLowerCase())
+      );
+      const resultText = matchedRes
+        ? `${matchedRes.position || 'Awarded'}${matchedRes.grade ? ` (${matchedRes.grade})` : ''} - ${matchedRes.points ?? 0} pts`
+        : c.isPublished
+          ? 'Result Published'
+          : 'Awaiting Publication';
+      return {
+        code: c.code,
+        title: c.title,
+        cls: c.classification,
+        category: c.category,
+        status: c.status,
+        result: resultText
+      };
+    }),
+    repeatSectionTitle: 'My Assigned Competitions',
+    emptyMessage: 'No official competitions assigned to your chest number yet.'
+  });
+
+  if (pubResults.length > 0) {
+    drawSectionHeader(ctx, 'Official Published Results & Honours', `${pubResults.length} Result(s)`, 20);
+    drawVectorTable(ctx, {
+      columns: [
+        { label: 'Competition', key: 'comp', width: 72, bold: true },
+        { label: 'Category', key: 'cat', width: 26 },
+        { label: 'Position', key: 'pos', width: 24, align: 'center', bold: true, accentColor: BRAND_COLORS.crimson },
+        { label: 'Grade / Score', key: 'grade', width: 30, align: 'center' },
+        { label: 'Points', key: 'pts', width: 32, align: 'right', bold: true }
+      ],
+      rows: pubResults.map((r) => ({
+        comp: r.competitionTitle || '-',
+        cat: r.category || stuCategory,
+        pos: r.position || '-',
+        grade: `${r.grade || '-'}${r.score !== undefined && r.score !== null ? ` (${r.score})` : ''}`,
+        pts: `${r.points ?? 0}`
+      })),
+      repeatSectionTitle: 'Official Published Results'
+    });
+  }
+
+  const result = finalizePdfDocument(doc, resolvedFilename, { title, department, generatedAt });
+  if (print) printVectorPdf(result);
+  if (download) doc.save(resolvedFilename);
   return result;
 }

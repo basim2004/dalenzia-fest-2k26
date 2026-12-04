@@ -3,11 +3,18 @@ import {
   Trophy, Search, Clock, MapPin, Users, Plus, Edit2,
   CheckCircle2, X, UserCheck, Trash2, Shield, AlertTriangle,
   Sparkles, Download, Printer, Settings, UserPlus,
-  BookOpen, Mic, FileText
+  BookOpen, Mic, FileText, Loader2
 } from 'lucide-react';
 import { festivalStore } from '../data/festivalStore';
+import { normalizeCategoryName, resolveEligibleTeamIds } from '../data/scoringEngine';
 import ProgrammeChartDualModal from '../../components/ProgrammeChartDualModal';
 import UnifiedCompetitionFormModal from '../../components/UnifiedCompetitionFormModal';
+import {
+  generateCompetitionParticipationPdf,
+  generateTeamWiseParticipationPdf,
+  generateCategoryWiseParticipationPdf,
+  generateStudentWiseParticipationPdf
+} from '../../services/dalenziaPdfReportService';
 
 export default function CompetitionsModule({ activeSection, userSession }) {
   const [isTwoPageChartOpen, setIsTwoPageChartOpen] = useState(false);
@@ -40,6 +47,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
   // Registration Monitoring Filters
   const [regSearchQuery, setRegSearchQuery] = useState('');
   const [regTeamFilter, setRegTeamFilter] = useState('all');
+  const [regClassificationFilter, setRegClassificationFilter] = useState('all');
   const [regCategoryFilter, setRegCategoryFilter] = useState('all');
   const [regCompFilter, setRegCompFilter] = useState('all');
 
@@ -56,8 +64,11 @@ export default function CompetitionsModule({ activeSection, userSession }) {
   const [activeCompDetails, setActiveCompDetails] = useState(null);
   const [detailsSubTab, setDetailsSubTab] = useState('participants'); // 'basic' | 'participants' | 'judges' | 'criteria' | 'results'
 
-  // Form State for Enroll Participant
-  const [enrollStudentId, setEnrollStudentId] = useState('');
+  // Form State for Enroll Participant (Supports multi-select + optional quick filters)
+  const [enrollSelectedIds, setEnrollSelectedIds] = useState([]);
+  const [enrollSearchQuery, setEnrollSearchQuery] = useState('');
+  const [enrollTeamFilter, setEnrollTeamFilter] = useState('all');
+  const [enrollCatFilter, setEnrollCatFilter] = useState('all');
 
   // Form State for Criteria
   const [criteriaList, setCriteriaList] = useState([
@@ -68,6 +79,100 @@ export default function CompetitionsModule({ activeSection, userSession }) {
 
   const [formError, setFormError] = useState('');
   const [successToast, setSuccessToast] = useState('');
+  const [selectedAdminReportType, setSelectedAdminReportType] = useState('overall');
+  const [isPdfGenerating, setIsPdfGenerating] = useState(false);
+
+  const handleGenerateAdminPdf = async (reportKind = selectedAdminReportType, { print = false, competition = null, useMonitoredFilter = false } = {}) => {
+    setIsPdfGenerating(true);
+    try {
+      await Promise.allSettled([
+        festivalStore.refreshStudentProgrammeAllocationsFromFirebase({
+          role: userSession?.role || 'MAIN_ADMIN'
+        })
+      ]);
+      const freshComps = festivalStore.getCompetitions({ sortBy: 'order', sortOrder: 'asc' });
+      const freshStudents = festivalStore.getStudents() || [];
+      const freshTeams = festivalStore.getTeams() || [];
+      const freshResults = festivalStore.getPublishedResultsHistory() || [];
+      const role = userSession?.role || 'MAIN_ADMIN';
+
+      if (competition) {
+        const freshComp = freshComps.find(
+          (c) => (c.id || c.competitionId) === (competition.id || competition.competitionId)
+        ) || competition;
+        await generateCompetitionParticipationPdf({
+          competitions: [freshComp],
+          role,
+          mode: 'individual',
+          download: !print,
+          print
+        });
+        showToast(`${print ? 'Prepared print' : 'Downloaded'} PDF for ${freshComp.code || freshComp.competitionCode}.`);
+      } else if (reportKind === 'overall') {
+        await generateCompetitionParticipationPdf({
+          competitions: freshComps,
+          role,
+          mode: 'overall',
+          download: !print,
+          print
+        });
+        showToast(`Downloaded Overall Competition Report PDF (${freshComps.length} events).`);
+      } else if (reportKind === 'competition_wise') {
+        const list = useMonitoredFilter
+          ? monitoredRegistrations.map((m) => ({ ...m, participants: m.scopedParticipants }))
+          : freshComps;
+        await generateCompetitionParticipationPdf({
+          competitions: list,
+          role,
+          mode: 'competition_wise',
+          filters: useMonitoredFilter
+            ? {
+                search: regSearchQuery,
+                category: regCategoryFilter,
+                competitionTitle: regCompFilter !== 'all' ? regCompFilter : ''
+              }
+            : {},
+          download: !print,
+          print
+        });
+        showToast(`${print ? 'Prepared print' : 'Downloaded'} Competition-Wise Participant PDF (${list.length} events).`);
+      } else if (reportKind === 'team_wise') {
+        await generateTeamWiseParticipationPdf({
+          teams: freshTeams,
+          students: freshStudents,
+          competitions: freshComps,
+          role,
+          download: !print,
+          print
+        });
+        showToast('Downloaded Team-Wise Participation PDF Report.');
+      } else if (reportKind === 'category_wise') {
+        await generateCategoryWiseParticipationPdf({
+          competitions: freshComps,
+          students: freshStudents,
+          role,
+          categoryFilter: regCategoryFilter,
+          download: !print,
+          print
+        });
+        showToast('Downloaded Category-Wise Participation PDF Report.');
+      } else if (reportKind === 'student_wise') {
+        await generateStudentWiseParticipationPdf({
+          students: freshStudents,
+          competitions: freshComps,
+          results: freshResults,
+          role,
+          download: !print,
+          print
+        });
+        showToast('Downloaded Student-Wise Participation PDF Report.');
+      }
+    } catch (err) {
+      alert(err?.message || 'Failed to generate Admin PDF report.');
+    } finally {
+      setIsPdfGenerating(false);
+    }
+  };
 
   // Refresh data from single-source festivalStore
   const refreshData = () => {
@@ -103,13 +208,36 @@ export default function CompetitionsModule({ activeSection, userSession }) {
     return competitions;
   }, [competitions]);
 
-  // Filtered competitions & participant lists for Registration Monitoring
+  // Filtered competitions & participant lists for Registration Monitoring (normalizes On Stage/Off Stage/General)
   const monitoredRegistrations = useMemo(() => {
     const q = regSearchQuery.trim().toLowerCase();
+    const clsFilterNorm = regClassificationFilter.toLowerCase().replace(/[\s_-]/g, '');
+    const catFilterNorm = regCategoryFilter.toLowerCase().replace(/[\s_-]/g, '');
+
     return allRegistryCompetitions
       .filter(c => {
         if (regCompFilter !== 'all' && c.id !== regCompFilter && c.code !== regCompFilter) return false;
-        if (regCategoryFilter !== 'all' && String(c.category || '').toLowerCase() !== regCategoryFilter.toLowerCase()) return false;
+
+        const compClsNorm = String(c.classification || c.format || '').toLowerCase().replace(/[\s_-]/g, '');
+        const compCatNorm = String(c.category || '').toLowerCase().replace(/[\s_-]/g, '');
+
+        if (clsFilterNorm !== 'all') {
+          if (clsFilterNorm === 'general') {
+            if (compCatNorm !== 'general' && compClsNorm !== 'general') return false;
+          } else if (clsFilterNorm === 'stage' || clsFilterNorm === 'onstage') {
+            if (compClsNorm !== 'stage' && compClsNorm !== 'onstage') return false;
+          } else if (clsFilterNorm === 'offstage') {
+            if (compClsNorm !== 'offstage') return false;
+          }
+        }
+
+        if (catFilterNorm !== 'all') {
+          if (catFilterNorm === 'students') {
+            if (compCatNorm === 'general') return false;
+          } else if (compCatNorm !== catFilterNorm) {
+            return false;
+          }
+        }
         return true;
       })
       .map(c => {
@@ -176,26 +304,31 @@ export default function CompetitionsModule({ activeSection, userSession }) {
   // Open Enroll Participant Modal
   const handleOpenEnrollModal = (comp) => {
     setActiveComp(comp);
-    setEnrollStudentId('');
+    setEnrollSelectedIds([]);
+    setEnrollSearchQuery('');
+    setEnrollTeamFilter('all');
+    const compCat = normalizeCategoryName(comp.category, { migrateLegacy: true });
+    setEnrollCatFilter(['Sub Junior', 'Junior', 'Senior'].includes(compCat) ? compCat : 'all');
     setFormError('');
     setIsEnrollModalOpen(true);
   };
 
-  // Submit Enroll Participant
+  // Submit Enroll Participant(s)
   const handleEnrollSubmit = async (e) => {
     e.preventDefault();
-    if (!enrollStudentId) {
-      setFormError('Please select a student candidate.');
+    if (enrollSelectedIds.length === 0) {
+      setFormError('Please select at least one eligible student candidate.');
       return;
     }
     setFormError('');
     setIsParticipantSaving(true);
     try {
       const actor = userSession || { role: 'MAIN_ADMIN', name: 'Main Admin' };
-      const res = await festivalStore.registerParticipantForCompetition(activeComp.id, enrollStudentId, {}, actor);
+      const res = await festivalStore.enrollMultipleParticipantsForCompetition(activeComp.id, enrollSelectedIds, actor);
       if (res.success) {
-        const pt = res.allocation || res.participant;
-        showToast(`Saved to Firebase: Enrolled ${pt?.studentName || pt?.name} (${pt?.chestNo}) into ${activeComp.title || activeComp.competitionTitle}!`);
+        const count = res.enrolled?.length || 0;
+        const skippedNote = res.errors?.length ? ` (${res.errors.length} skipped: ${res.errors[0].reason})` : '';
+        showToast(`Saved to Firebase: Enrolled ${count} student(s) into ${activeComp.title || activeComp.competitionTitle}!${skippedNote}`);
         setIsEnrollModalOpen(false);
         refreshData();
         if (isDetailsModalOpen && activeCompDetails) {
@@ -203,7 +336,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
         }
       }
     } catch (err) {
-      setFormError(err.message || 'Failed to save participant to Firebase.');
+      setFormError(err.message || 'Failed to save participant(s) to Firebase.');
     } finally {
       setIsParticipantSaving(false);
     }
@@ -701,28 +834,75 @@ export default function CompetitionsModule({ activeSection, userSession }) {
               <span className="px-3 py-1.5 rounded-xl bg-stone-100 text-stone-800 text-xs font-bold whitespace-nowrap">
                 {monitoredRegistrations.length} Competitions • {monitoredRegistrations.reduce((s, c) => s + c.scopedParticipants.length, 0)} Participations
               </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <select
+                  aria-label="Admin PDF Report Type"
+                  value={selectedAdminReportType}
+                  onChange={(e) => setSelectedAdminReportType(e.target.value)}
+                  className="px-2.5 py-2 rounded-xl border border-stone-300 bg-[#F7F3E9]/60 text-xs font-bold text-stone-800 focus:outline-none focus:border-[#A91F35]"
+                >
+                  <option value="overall">Overall Competition PDF</option>
+                  <option value="competition_wise">Competition-Wise PDF</option>
+                  <option value="team_wise">Team-Wise Report PDF</option>
+                  <option value="category_wise">Category-Wise Report PDF</option>
+                  <option value="student_wise">Student-Wise Report PDF</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={isPdfGenerating}
+                  onClick={() => handleGenerateAdminPdf(selectedAdminReportType)}
+                  className="px-3.5 py-2 rounded-xl bg-stone-900 text-white hover:bg-stone-800 text-xs font-bold flex items-center gap-1.5 shadow-xs whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
+                >
+                  {isPdfGenerating ? <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" /> : <Download className="w-3.5 h-3.5 text-[#E6A916] shrink-0" />}
+                  <span>Download PDF</span>
+                </button>
+              </div>
               <button
-                onClick={() => window.print()}
-                className="px-3.5 py-2 rounded-xl bg-[#A91F35] text-white hover:bg-[#851627] text-xs font-bold flex items-center gap-1.5 shadow-xs whitespace-nowrap shrink-0"
+                type="button"
+                disabled={isPdfGenerating}
+                onClick={() => handleGenerateAdminPdf('competition_wise', { print: true, useMonitoredFilter: true })}
+                className="px-3.5 py-2 rounded-xl bg-[#A91F35] text-white hover:bg-[#851627] text-xs font-bold flex items-center gap-1.5 shadow-xs whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5 shrink-0" />
-                Print Participant List
+                <span>Print Participant List</span>
               </button>
             </div>
           </div>
 
           {/* Search & Filters Toolbar */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <div className="relative">
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
               <input
                 type="text"
                 value={regSearchQuery}
                 onChange={(e) => setRegSearchQuery(e.target.value)}
-                placeholder="Search student name, chest no, reg id..."
+                placeholder="Search student, code, title..."
                 className="w-full pl-9 pr-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-medium text-stone-900 focus:outline-none focus:border-[#A91F35]"
               />
             </div>
+            <select
+              value={regClassificationFilter}
+              onChange={(e) => setRegClassificationFilter(e.target.value)}
+              className="px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-bold text-stone-700 focus:outline-none focus:border-[#A91F35]"
+            >
+              <option value="all">All Classifications</option>
+              <option value="Stage">ON STAGE</option>
+              <option value="Off Stage">OFF STAGE</option>
+              <option value="General">GENERAL</option>
+            </select>
+            <select
+              value={regCategoryFilter}
+              onChange={(e) => setRegCategoryFilter(e.target.value)}
+              className="px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-bold text-stone-700 focus:outline-none focus:border-[#A91F35]"
+            >
+              <option value="all">All Categories</option>
+              <option value="General">General</option>
+              <option value="Students">Students (All Divisions)</option>
+              <option value="Sub Junior">Sub Junior</option>
+              <option value="Junior">Junior</option>
+              <option value="Senior">Senior</option>
+            </select>
             <select
               value={regTeamFilter}
               onChange={(e) => setRegTeamFilter(e.target.value)}
@@ -731,17 +911,6 @@ export default function CompetitionsModule({ activeSection, userSession }) {
               <option value="all">All Teams (Dazzlers & Dynamos)</option>
               <option value="team-1">Team 01 — Dazzlers</option>
               <option value="team-2">Team 02 — Dynamos</option>
-            </select>
-            <select
-              value={regCategoryFilter}
-              onChange={(e) => setRegCategoryFilter(e.target.value)}
-              className="px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-bold text-stone-700 focus:outline-none focus:border-[#A91F35]"
-            >
-              <option value="all">All Categories</option>
-              <option value="Sub Junior">Sub Junior</option>
-              <option value="Junior">Junior</option>
-              <option value="Senior">Senior</option>
-              <option value="General">General</option>
             </select>
             <select
               value={regCompFilter}
@@ -806,7 +975,13 @@ export default function CompetitionsModule({ activeSection, userSession }) {
 
                       <h3 className="text-sm font-bold text-stone-900 mt-2">{comp.title}</h3>
                       <p className="text-[11px] text-stone-500 mt-0.5">
-                        {comp.venue ? `${comp.venue}${comp.date ? ` • ${comp.date}` : ''}` : 'Venue & Schedule: Not Configured'}
+                        {comp.type || 'Individual'}
+                        {comp.requiredMembers && (comp.type === 'Group' || comp.type === 'Team')
+                          ? ` (${comp.requiredMembers} Members)`
+                          : ''}
+                        {comp.eligibility && comp.eligibility !== 'Dazzlers & Dynamos' ? ` • ${comp.eligibility}` : ''}
+                        {' • '}
+                        {comp.venue ? `${comp.venue}${comp.date ? ` • ${comp.date}` : ''}` : 'Venue & Schedule Pending'}
                       </p>
 
                       {/* Registered Participants Count */}
@@ -859,6 +1034,15 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                         className="flex-1 py-1.5 px-3 rounded-xl bg-white border border-stone-300 hover:border-[#A91F35] text-stone-800 text-xs font-bold transition-all"
                       >
                         + Enroll Scholar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isPdfGenerating}
+                        onClick={() => handleGenerateAdminPdf('competition_wise', { competition: comp })}
+                        className="py-1.5 px-2.5 rounded-xl bg-white border border-stone-300 hover:border-[#A91F35] text-stone-700 hover:text-[#A91F35] text-xs font-bold transition-all disabled:opacity-50 cursor-pointer"
+                        title="Download Competition Participant Report PDF"
+                      >
+                        <Download className="w-3.5 h-3.5" />
                       </button>
                       <button
                         onClick={() => handleOpenDetailsModal(comp, 'participants')}
@@ -961,22 +1145,40 @@ export default function CompetitionsModule({ activeSection, userSession }) {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {[
               {
-                title: 'Master Competition Schedule',
-                desc: `Complete schedule of all ${competitions.length} competitions across all 5 festival stages with dates and times.`,
+                title: 'Overall Competition Report (PDF)',
+                desc: `Summary & participant counts across all ${competitions.length} official competitions.`,
+                action: () => handleGenerateAdminPdf('overall'),
+                btnLabel: 'Download Overall PDF'
+              },
+              {
+                title: 'Competition-Wise Participant Report (PDF)',
+                desc: 'Detailed competition-by-competition roster showing chest numbers, names, teams & categories.',
+                action: () => handleGenerateAdminPdf('competition_wise'),
+                btnLabel: 'Download Competition-Wise PDF'
+              },
+              {
+                title: 'Team-Wise Participation Report (PDF)',
+                desc: 'Full Dazzlers vs Dynamos squad participation breakdown and assigned competitions per scholar.',
+                action: () => handleGenerateAdminPdf('team_wise'),
+                btnLabel: 'Download Team-Wise PDF'
+              },
+              {
+                title: 'Category-Wise Report (PDF)',
+                desc: 'Division summary & rosters grouped by Sub Junior, Junior, Senior & General categories.',
+                action: () => handleGenerateAdminPdf('category_wise'),
+                btnLabel: 'Download Category-Wise PDF'
+              },
+              {
+                title: 'Student-Wise Participation Report (PDF)',
+                desc: 'Complete student-by-student assignment matrix listing every student and their enrolled items.',
+                action: () => handleGenerateAdminPdf('student_wise'),
+                btnLabel: 'Download Student-Wise PDF'
+              },
+              {
+                title: 'Master Competition Schedule (CSV)',
+                desc: `Spreadsheet export of all ${competitions.length} competitions with stages, dates & participant totals.`,
                 action: handleExportCSV,
                 btnLabel: 'Download Full CSV'
-              },
-              {
-                title: 'Printable Competition Call Sheet',
-                desc: 'Official printable running order of all stages, venues, and registered participants.',
-                action: () => window.print(),
-                btnLabel: 'Print Stage Call Sheet'
-              },
-              {
-                title: 'Adjudicator Assignment Matrix',
-                desc: 'Complete overview of assigned judges across all official festival competitions.',
-                action: () => setActiveTab('judges'),
-                btnLabel: 'View Judge Matrix'
               }
             ].map((rep, idx) => (
               <div key={idx} className="p-5 rounded-2xl border border-stone-200 bg-stone-50/50 flex flex-col justify-between">
@@ -1089,10 +1291,21 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                     Enrolled Scholars: {activeCompDetails.participants?.length || 0}
                     {activeCompDetails.maxParticipants ? ` / ${activeCompDetails.maxParticipants}` : ''}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
-                      onClick={() => window.print()}
-                      className="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold flex items-center gap-1.5"
+                      type="button"
+                      disabled={isPdfGenerating}
+                      onClick={() => handleGenerateAdminPdf('competition_wise', { competition: activeCompDetails })}
+                      className="px-3 py-1.5 rounded-xl bg-[#F7F3E9] hover:bg-[#efe6d0] border border-stone-200 text-stone-800 text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5 text-[#A91F35]" />
+                      Download PDF
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isPdfGenerating}
+                      onClick={() => handleGenerateAdminPdf('competition_wise', { competition: activeCompDetails, print: true })}
+                      className="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                     >
                       <Printer className="w-3.5 h-3.5" />
                       Print Roster
@@ -1288,26 +1501,124 @@ export default function CompetitionsModule({ activeSection, userSession }) {
               </div>
             )}
 
-            <form onSubmit={handleEnrollSubmit} className="space-y-4 text-xs font-semibold">
-              <div>
-                <label className="block text-stone-700 mb-1">Select Candidate *</label>
-                <select
-                  required
-                  value={enrollStudentId}
-                  onChange={(e) => setEnrollStudentId(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs font-medium focus:ring-2 focus:ring-[#A91F35]/20 focus:border-[#A91F35]"
-                >
-                  <option value="">-- Choose Candidate from Registry --</option>
-                  {students.map(s => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.chestNo}) - {s.teamName} [{s.classCategory}]
-                    </option>
-                  ))}
-                </select>
+            <form onSubmit={handleEnrollSubmit} className="space-y-3 text-xs font-semibold">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={enrollSearchQuery}
+                  onChange={(e) => setEnrollSearchQuery(e.target.value)}
+                  placeholder="Search students by name, chest number, or ID..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-stone-200 bg-stone-50 text-xs font-medium focus:outline-none focus:border-[#A91F35]"
+                />
+              </div>
+
+              {/* Optional Quick Student Filters */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { label: 'All Students', active: enrollTeamFilter === 'all' && enrollCatFilter === 'all', onClick: () => { setEnrollTeamFilter('all'); setEnrollCatFilter('all'); } },
+                  { label: 'Dazzlers', active: enrollTeamFilter === 'team-1', onClick: () => setEnrollTeamFilter(prev => prev === 'team-1' ? 'all' : 'team-1') },
+                  { label: 'Dynamos', active: enrollTeamFilter === 'team-2', onClick: () => setEnrollTeamFilter(prev => prev === 'team-2' ? 'all' : 'team-2') },
+                  { label: 'Sub Junior', active: enrollCatFilter === 'Sub Junior', onClick: () => setEnrollCatFilter(prev => prev === 'Sub Junior' ? 'all' : 'Sub Junior') },
+                  { label: 'Junior', active: enrollCatFilter === 'Junior', onClick: () => setEnrollCatFilter(prev => prev === 'Junior' ? 'all' : 'Junior') },
+                  { label: 'Senior', active: enrollCatFilter === 'Senior', onClick: () => setEnrollCatFilter(prev => prev === 'Senior' ? 'all' : 'Senior') }
+                ].map((chip) => (
+                  <button
+                    key={chip.label}
+                    type="button"
+                    onClick={chip.onClick}
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold border transition-all cursor-pointer ${
+                      chip.active
+                        ? 'bg-[#A91F35] text-white border-[#A91F35]'
+                        : 'bg-white text-stone-700 border-stone-200 hover:border-[#A91F35]'
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="max-h-56 overflow-y-auto border border-stone-200 rounded-2xl divide-y divide-stone-100">
+                {(() => {
+                  const eligibleTeams = resolveEligibleTeamIds(activeComp);
+                  const compCat = normalizeCategoryName(activeComp.category, { migrateLegacy: true });
+                  const q = enrollSearchQuery.trim().toLowerCase();
+                  const enrolledIds = new Set((activeComp.participants || []).map((p) => p.studentId));
+                  const filteredList = students
+                    .filter((s) => {
+                      if (s.status === 'Inactive') return false;
+                      if (s.teamId && eligibleTeams.length > 0 && !eligibleTeams.includes(s.teamId)) return false;
+                      if (enrollTeamFilter !== 'all' && s.teamId !== enrollTeamFilter) return false;
+                      const stuCat = normalizeCategoryName(s.classCategory || s.category, { migrateLegacy: true });
+                      if (compCat !== 'General' && compCat !== 'Students' && compCat !== stuCat) return false;
+                      if (enrollCatFilter !== 'all' && stuCat.toLowerCase() !== enrollCatFilter.toLowerCase()) return false;
+                      if (!q) return true;
+                      return (
+                        (s.name || '').toLowerCase().includes(q) ||
+                        (s.chestNo || '').toLowerCase().includes(q) ||
+                        (s.id || '').toLowerCase().includes(q)
+                      );
+                    })
+                    .sort((a, b) => String(a.chestNo || '').localeCompare(String(b.chestNo || ''), undefined, { numeric: true }));
+
+                  if (filteredList.length === 0) {
+                    return (
+                      <div className="p-6 text-center text-xs text-stone-500">
+                        No eligible students match the selected filters.
+                      </div>
+                    );
+                  }
+
+                  return filteredList.map((s) => {
+                    const alreadyIn = enrolledIds.has(s.id);
+                    const isChecked = enrollSelectedIds.includes(s.id);
+                    return (
+                      <label
+                        key={s.id}
+                        className={`flex items-center justify-between gap-2 px-3 py-2 cursor-pointer ${
+                          alreadyIn ? 'bg-emerald-50/50 opacity-70 cursor-not-allowed' : isChecked ? 'bg-rose-50/60' : 'hover:bg-stone-50'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <input
+                            type="checkbox"
+                            disabled={alreadyIn}
+                            checked={alreadyIn || isChecked}
+                            onChange={() => {
+                              if (alreadyIn) return;
+                              setEnrollSelectedIds((prev) =>
+                                prev.includes(s.id) ? prev.filter((id) => id !== s.id) : [...prev, s.id]
+                              );
+                            }}
+                            className="w-4 h-4 accent-[#A91F35] rounded shrink-0"
+                          />
+                          <span className="px-1.5 py-0.5 rounded bg-[#A91F35]/10 text-[#A91F35] font-mono text-[10px] font-bold shrink-0">
+                            {s.chestNo}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-stone-900 truncate">{s.name}</div>
+                            <div className="text-[10px] text-stone-500">
+                              {s.teamName} • {s.classCategory}
+                            </div>
+                          </div>
+                        </div>
+                        {alreadyIn && (
+                          <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full shrink-0">
+                            Enrolled
+                          </span>
+                        )}
+                      </label>
+                    );
+                  });
+                })()}
               </div>
 
               <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 text-[11px] text-stone-600 space-y-1">
-                <div>• Candidate must not already be enrolled in this event.</div>
+                <div>
+                  • Classification: <strong>{activeComp.classification === 'Off Stage' ? 'OFF STAGE' : 'ON STAGE'}</strong> • Category: <strong>{activeComp.category}</strong> • Mode: <strong>{activeComp.type || 'Individual'}</strong>
+                  {activeComp.requiredMembers && (activeComp.type === 'Group' || activeComp.type === 'Team') ? ` (${activeComp.requiredMembers} Members/Entry)` : ''}
+                </div>
+                <div>• Team Applicability: <strong>{activeComp.eligibility || 'Dazzlers & Dynamos'}</strong> (Dazzlers: {activeComp.dazzlersCount || 0}, Dynamos: {activeComp.dynamosCount || 0})</div>
                 <div>
                   • Current enrollment: {activeComp.registeredCount || 0} candidate(s)
                   {activeComp.maxParticipants ? ` (Capacity limit: ${activeComp.maxParticipants} max)` : ''}.
@@ -1324,10 +1635,10 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                 </button>
                 <button
                   type="submit"
-                  disabled={isParticipantSaving}
+                  disabled={isParticipantSaving || enrollSelectedIds.length === 0}
                   className="px-5 py-2.5 rounded-xl bg-[#A91F35] text-white text-xs font-bold hover:bg-[#851627] disabled:opacity-50 transition-all shadow-md"
                 >
-                  {isParticipantSaving ? 'Saving to Firebase...' : 'Confirm Enrolment'}
+                  {isParticipantSaving ? 'Saving to Firebase...' : `Confirm Enrolment (${enrollSelectedIds.length})`}
                 </button>
               </div>
             </form>

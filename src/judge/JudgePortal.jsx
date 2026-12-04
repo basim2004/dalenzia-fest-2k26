@@ -263,12 +263,13 @@ export default function JudgePortal({ onNavigatePublic }) {
       return;
     }
     try {
-      const isGeneral = createCompForm.classification === 'General';
+      const isGeneralCat = createCompForm.category === 'General' || createCompForm.classification === 'General';
+      const resolvedCls = createCompForm.classification === 'Off Stage' ? 'Off Stage' : 'Stage';
       const newComp = festivalStore.createJudgeCompetition({
         name: createCompForm.name.trim(),
-        classification: createCompForm.classification,
-        type: isGeneral ? 'General' : createCompForm.type,
-        category: isGeneral ? 'General' : createCompForm.category,
+        classification: resolvedCls,
+        type: createCompForm.type || (isGeneralCat ? 'Group' : 'Individual'),
+        category: isGeneralCat ? 'General' : createCompForm.category,
         judgeId: currentJudge.id,
         judgeName: currentJudge.name,
         maxMarks: Number(createCompForm.maxMarks) || 100
@@ -1832,18 +1833,15 @@ export default function JudgePortal({ onNavigatePublic }) {
                 <label className="block font-bold text-stone-700 mb-1">Official Classification *</label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {[
-                    { id: 'Stage', label: 'Stage', sub: 'Pages 5–8 On Stage' },
-                    { id: 'Off Stage', label: 'Off Stage', sub: 'Pages 5–8 Off Stage' },
-                    { id: 'General', label: 'General', sub: 'Page 9 Team Items' }
+                    { id: 'Stage', label: 'On Stage', sub: 'Stage Performance' },
+                    { id: 'Off Stage', label: 'Off Stage', sub: 'Off Stage Evaluation' }
                   ].map(cls => (
                     <button
                       key={cls.id}
                       type="button"
                       onClick={() => setCreateCompForm(prev => ({
                         ...prev,
-                        classification: cls.id,
-                        category: cls.id === 'General' ? 'General' : (prev.category === 'General' ? 'Senior' : prev.category),
-                        type: cls.id === 'General' ? 'General' : (prev.type === 'General' ? 'Individual' : prev.type)
+                        classification: cls.id
                       }))}
                       className={`p-2.5 rounded-xl border text-left transition-all ${
                         createCompForm.classification === cls.id
@@ -1860,46 +1858,30 @@ export default function JudgePortal({ onNavigatePublic }) {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-stone-700 mb-1">Competition Type</label>
-                  {createCompForm.classification === 'General' ? (
-                    <input
-                      type="text"
-                      disabled
-                      value="General Team (15-10-5 Pts)"
-                      className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-stone-100 text-stone-700 font-bold"
-                    />
-                  ) : (
-                    <select
-                      value={createCompForm.type}
-                      onChange={(e) => setCreateCompForm(prev => ({ ...prev, type: e.target.value }))}
-                      className="w-full px-3 py-2 rounded-xl border border-stone-300 focus:outline-none focus:border-[#A91F35] font-bold"
-                    >
-                      <option value="Individual">Individual (5-3-1 Pts)</option>
-                      <option value="Group">Group (15-10-5 Pts)</option>
-                    </select>
-                  )}
+                  <label className="block font-bold text-stone-700 mb-1">Participation Type</label>
+                  <select
+                    value={createCompForm.type}
+                    onChange={(e) => setCreateCompForm(prev => ({ ...prev, type: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-300 focus:outline-none focus:border-[#A91F35] font-bold"
+                  >
+                    <option value="Individual">Individual (5-3-1 Pts)</option>
+                    <option value="Group">Group (15-10-5 Pts)</option>
+                    <option value="Team">Team (15-10-5 Pts)</option>
+                  </select>
                 </div>
 
                 <div>
                   <label className="block font-bold text-stone-700 mb-1">Student Category</label>
-                  {createCompForm.classification === 'General' ? (
-                    <input
-                      type="text"
-                      disabled
-                      value="General (Dazzlers & Dynamos)"
-                      className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-stone-100 text-stone-700 font-bold"
-                    />
-                  ) : (
-                    <select
-                      value={createCompForm.category}
-                      onChange={(e) => setCreateCompForm(prev => ({ ...prev, category: e.target.value }))}
-                      className="w-full px-3 py-2 rounded-xl border border-stone-300 focus:outline-none focus:border-[#A91F35] font-bold"
-                    >
-                      <option value="Sub Junior">Sub Junior (Class 5 to 9)</option>
-                      <option value="Junior">Junior (Class 10, +1)</option>
-                      <option value="Senior">Senior (+2, Degree)</option>
-                    </select>
-                  )}
+                  <select
+                    value={createCompForm.category}
+                    onChange={(e) => setCreateCompForm(prev => ({ ...prev, category: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-300 focus:outline-none focus:border-[#A91F35] font-bold"
+                  >
+                    <option value="Sub Junior">Sub Junior (Class 5 to 9)</option>
+                    <option value="Junior">Junior (Class 10, +1)</option>
+                    <option value="Senior">Senior (+2, Degree)</option>
+                    <option value="General">General (All Students Eligible)</option>
+                  </select>
                 </div>
               </div>
 

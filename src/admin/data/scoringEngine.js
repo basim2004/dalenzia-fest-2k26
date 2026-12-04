@@ -10,7 +10,7 @@
  */
 
 export const OFFICIAL_STUDENT_CATEGORIES = ['Sub Junior', 'Junior', 'Senior'];
-export const OFFICIAL_ALL_CATEGORIES = ['Sub Junior', 'Junior', 'Senior', 'General'];
+export const OFFICIAL_ALL_CATEGORIES = ['Sub Junior', 'Junior', 'Senior', 'General', 'Students'];
 export const OFFICIAL_CLASSIFICATIONS = ['Stage', 'Off Stage', 'General'];
 export const OFFICIAL_APPROVED_STATUSES = ['APPROVED', 'PUBLISHED', 'Approved', 'Published', 'Verified'];
 const DEPRECATED_ARENA_CATEGORIES = new Set([
@@ -31,6 +31,7 @@ export function normalizeCategoryName(category, { migrateLegacy = false } = {}) 
   if (compact === 'subjunior') return 'Sub Junior';
   if (compact === 'junior') return 'Junior';
   if (compact === 'senior') return 'Senior';
+  if (compact === 'students' || compact === 'student') return 'Students';
   if (compact === 'general' || compact === 'open' || compact === 'team') return 'General';
   if (compact === 'minor') return migrateLegacy ? 'Sub Junior' : 'Minor';
   if (DEPRECATED_ARENA_CATEGORIES.has(raw.toLowerCase())) {
@@ -40,26 +41,44 @@ export function normalizeCategoryName(category, { migrateLegacy = false } = {}) 
 }
 
 /**
- * Normalize programme classification: 'Stage' | 'Off Stage' | 'General'
+ * Normalize programme competition type/classification: 'Stage' | 'Off Stage'
+ * (Preserves On Stage / Off Stage for General category programmes as well!)
  */
 export function normalizeClassification(classification, category) {
-  const cat = normalizeCategoryName(category);
-  if (cat === 'General') return 'General';
   const c = String(classification || '').trim().toLowerCase().replace(/[\s_-]/g, '');
   if (c === 'offstage') return 'Off Stage';
+  if (c === 'stage' || c === 'onstage') return 'Stage';
   if (c === 'general') return 'General';
+  const cat = normalizeCategoryName(category);
+  if (cat === 'General') return 'Stage';
   return 'Stage';
 }
 
 /**
- * Determine whether a programme or competition uses Group/General scoring rules.
+ * Determine whether a programme or competition uses Group/Team scoring & membership rules.
+ * Respects explicit Individual participation type even under General student category.
  */
 export function isGroupOrGeneralProgramme(item = {}) {
   if (!item) return false;
   const type = String(item.type || item.eventType || '').trim().toLowerCase();
+  if (type === 'individual') return false;
+  if (type === 'group' || type === 'team' || type === 'general') return true;
   const cat = normalizeCategoryName(item.category);
   const cls = String(item.classification || '').trim().toLowerCase();
-  return type === 'group' || type === 'team' || type === 'general' || cat === 'General' || cls === 'general';
+  return cat === 'General' || cls === 'general';
+}
+
+/**
+ * Resolve eligible team IDs for a competition based on eligibleTeamIds and eligibility string.
+ */
+export function resolveEligibleTeamIds(competition = {}) {
+  if (Array.isArray(competition.eligibleTeamIds) && competition.eligibleTeamIds.length > 0) {
+    return competition.eligibleTeamIds.map((t) => String(t).trim()).filter(Boolean);
+  }
+  const elig = String(competition.eligibility || '').trim().toLowerCase();
+  if (elig.includes('dazzler') && !elig.includes('dynamo')) return ['team-1'];
+  if (elig.includes('dynamo') && !elig.includes('dazzler')) return ['team-2'];
+  return ['team-1', 'team-2'];
 }
 
 /**
@@ -276,8 +295,26 @@ export function validateParticipantRegistration({
   const compCat = normalizeCategoryName(competition.category, { migrateLegacy: true });
   const stuCat = normalizeCategoryName(student.classCategory || student.category, { migrateLegacy: true });
 
-  // Category eligibility check for non-General events
-  if (!isGroup && compCat !== 'General' && compCat !== stuCat) {
+  // Team applicability restriction (supports Dazzlers & Dynamos, Dazzlers Only, Dynamos Only)
+  const eligibleTeams = resolveEligibleTeamIds(competition);
+  if (student.teamId && eligibleTeams.length > 0 && !eligibleTeams.includes(student.teamId)) {
+    return {
+      allowed: false,
+      reason: `Team applicability restriction: ${student.name} (${student.teamName || student.teamId}) is not eligible because "${competition.title || competition.name}" is configured for ${competition.eligibility || eligibleTeams.join(' & ')}.`,
+    };
+  }
+
+  // Category eligibility check:
+  // General (and open Students-category competitions without sub-division lock) allow eligible students
+  // from all three existing categories (Sub Junior, Junior, Senior) without changing profile categories.
+  if (compCat === 'General' || compCat === 'Students') {
+    if (!OFFICIAL_STUDENT_CATEGORIES.includes(stuCat)) {
+      return {
+        allowed: false,
+        reason: `${student.name} must belong to Sub Junior, Junior, or Senior to participate in this competition.`,
+      };
+    }
+  } else if (compCat !== stuCat) {
     return {
       allowed: false,
       reason: `Category mismatch: ${student.name} is in ${stuCat}, whereas "${competition.title || competition.name}" is for ${compCat}.`,
@@ -289,36 +326,49 @@ export function validateParticipantRegistration({
     return { allowed: false, reason: `${student.name} is already registered in this programme.` };
   }
 
-  // Team quota check within this competition
+  // Team quota & official member capacity checks within this competition
   const teamId = student.teamId;
   const limits = getStudentEntryLimits(stuCat, scoringConfig);
+  const maxEntriesPerTeam = Number(competition.maxEntriesPerTeam) > 0
+    ? Number(competition.maxEntriesPerTeam)
+    : (String(competition.type || '').trim().toLowerCase() === 'team'
+        ? 1
+        : isGroup
+          ? limits.maxEntriesPerTeamGroup
+          : limits.maxEntriesPerTeamIndividual);
+
   if (teamId) {
     const teamEntries = existingParticipants.filter((p) => p.teamId === teamId);
     if (!isGroup) {
-      if (teamEntries.length >= limits.maxEntriesPerTeamIndividual) {
+      if (teamEntries.length >= maxEntriesPerTeam) {
         return {
           allowed: false,
-          reason: `Team entry limit reached: max ${limits.maxEntriesPerTeamIndividual} entries per team in Individual items.`,
+          reason: `Team entry limit reached: max ${maxEntriesPerTeam} entries per team in Individual items.`,
         };
       }
     } else {
-      const uniqueGroupEntries = new Set(teamEntries.map((p) => p.entryIndex || p.entryId || 1));
       const reqMembers = Number(competition.requiredMembers || 0);
-      if (reqMembers > 0 && teamEntries.length >= reqMembers * limits.maxEntriesPerTeamGroup) {
+      if (reqMembers > 0 && teamEntries.length >= reqMembers * maxEntriesPerTeam) {
         return {
           allowed: false,
-          reason: `Team entry limit reached: max ${limits.maxEntriesPerTeamGroup} entries (${reqMembers} members each) in Group/General items.`,
+          reason: `Team member capacity reached for ${student.teamName || teamId}: max ${maxEntriesPerTeam} entr${maxEntriesPerTeam === 1 ? 'y' : 'ies'} (${reqMembers} members each = ${reqMembers * maxEntriesPerTeam} max).`,
         };
       }
-      if (reqMembers === 0 && uniqueGroupEntries.size >= limits.maxEntriesPerTeamGroup && !competition._allowTeamMemberAppend) {
-        // Member-count check falls back when requiredMembers isn't specified
+      if (reqMembers === 0 && maxEntriesPerTeam > 0 && String(competition.type || '').trim().toLowerCase() === 'team') {
+        const capNum = Number(competition.maxParticipants || 0);
+        if (capNum > 0 && existingParticipants.length >= capNum) {
+          return {
+            allowed: false,
+            reason: `Programme participant capacity (${capNum}) has been reached.`,
+          };
+        }
       }
     }
   }
 
-  // Individual student Stage vs Off-Stage limits apply strictly to individual category programmes
-  // (Team Leaders & Charter rules govern per-student Stage/Off-Stage limits separately from General ensemble items)
-  if (!isGroup && compCat !== 'General') {
+  // Individual student Stage vs Off-Stage limits apply strictly to age-category programmes
+  // (General category programmes allow cross-category participation separately from Sub Junior/Junior/Senior personal quotas)
+  if (compCat !== 'General') {
     const targetCls = normalizeClassification(competition.classification || competition.format, compCat);
     let stageCount = 0;
     let offStageCount = 0;
