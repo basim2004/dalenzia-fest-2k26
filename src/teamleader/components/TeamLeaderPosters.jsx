@@ -133,38 +133,44 @@ export default function TeamLeaderPosters() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {posters.map(p => (
-            <div
-              key={p.id}
-              className="bg-white rounded-3xl border border-stone-200 overflow-hidden shadow-xs hover:shadow-md transition-all flex flex-col justify-between"
-            >
-              <div className="aspect-16/9 bg-stone-100 flex items-center justify-center relative overflow-hidden">
-                <img
-                  src={p.previewUrl || p.fileUrl || '/assets/dalenzia_fest_logo.png'}
-                  alt={p.title}
-                  className="w-full h-full object-cover"
-                  onError={(e) => { e.target.src = '/assets/dalenzia_fest_logo.png'; }}
-                />
-              </div>
-
-              <div className="p-4 space-y-1">
-                <div className="text-[10px] font-black uppercase text-[#A91F35]">{p.category}</div>
-                <h3 className="font-bold text-stone-900 text-sm">{p.title}</h3>
-                <div className="text-[10px] text-stone-500 font-mono">Format: {p.format || 'High Res PNG'}</div>
-              </div>
-
-              <div className="p-4 border-t border-stone-100 flex items-center justify-between">
-                <a
-                  href={p.fileUrl || '/assets/dalenzia_fest_logo.png'}
-                  download={`${p.title}.png`}
-                  className="w-full py-2 rounded-xl bg-[#A91F35] hover:bg-[#8e192c] text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Download Poster</span>
-                </a>
-              </div>
+          {posters.length === 0 ? (
+            <div className="col-span-full p-12 text-center text-xs text-stone-500 bg-white rounded-3xl border border-stone-200">
+              No festival circular posters uploaded yet.
             </div>
-          ))}
+          ) : (
+            posters.map(p => (
+              <div
+                key={p.id}
+                className="bg-white rounded-3xl border border-stone-200 overflow-hidden shadow-xs hover:shadow-md transition-all flex flex-col justify-between"
+              >
+                <div className="aspect-16/9 bg-stone-100 flex items-center justify-center relative overflow-hidden">
+                  <img
+                    src={p.previewUrl || p.fileUrl || '/assets/dalenzia_fest_logo.png'}
+                    alt={p.title}
+                    className="w-full h-full object-cover"
+                    onError={(e) => { e.target.src = '/assets/dalenzia_fest_logo.png'; }}
+                  />
+                </div>
+
+                <div className="p-4 space-y-1">
+                  <div className="text-[10px] font-black uppercase text-[#A91F35]">{p.category}</div>
+                  <h3 className="font-bold text-stone-900 text-sm">{p.title}</h3>
+                  <div className="text-[10px] text-stone-500 font-mono">Format: {p.format || 'High Res PNG'}</div>
+                </div>
+
+                <div className="p-4 border-t border-stone-100 flex items-center justify-between">
+                  <a
+                    href={p.fileUrl || '/assets/dalenzia_fest_logo.png'}
+                    download={`${p.title || 'poster'}.png`}
+                    className="w-full py-2 rounded-xl bg-[#A91F35] hover:bg-[#8e192c] text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download Poster</span>
+                  </a>
+                </div>
+              </div>
+            ))
+          )}
         </div>
       )}
 

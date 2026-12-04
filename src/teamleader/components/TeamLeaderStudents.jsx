@@ -58,8 +58,17 @@ export default function TeamLeaderStudents({ teamId }) {
   };
 
   useEffect(() => {
+    const scope = { role: 'TEAM_LEADER', teamId };
+    Promise.allSettled([
+      festivalStore.refreshStudentsFromFirebase(scope),
+      festivalStore.refreshStudentProgrammeAllocationsFromFirebase(scope)
+    ]).then(() => {
+      setStoreData({ ...festivalStore.loadData() });
+      setTeam(festivalStore.getTeamById(teamId));
+    });
+
     const unsub = festivalStore.subscribe(() => {
-      setStoreData({ ...festivalStore.data });
+      setStoreData({ ...festivalStore.loadData() });
       setTeam(festivalStore.getTeamById(teamId));
     });
     return () => unsub();
@@ -67,17 +76,17 @@ export default function TeamLeaderStudents({ teamId }) {
 
   // Current squad students
   const squadStudents = useMemo(() => {
-    return team?.students || [];
-  }, [team]);
+    return (team?.students || []).filter(s => !s.teamId || s.teamId === teamId);
+  }, [team, teamId]);
 
   // View SubTab: 'directory' | 'allocation'
   const [activeSubTab, setActiveSubTab] = useState('directory');
   const [sortBy, setSortBy] = useState('chestNo'); // 'chestNo' | 'name' | 'category' | 'id'
 
-  // Central Registry All Students
+  // Strictly Team-Scoped Registry View (Zero Cross-Team Student Visibility)
   const allRegistryStudents = useMemo(() => {
-    return festivalStore.getRegisteredStudents() || [];
-  }, [storeData]);
+    return (festivalStore.getRegisteredStudents() || []).filter(s => s && s.teamId === teamId);
+  }, [storeData, teamId]);
 
   // Category counts
   const categoryCounts = useMemo(() => {
@@ -395,7 +404,7 @@ export default function TeamLeaderStudents({ teamId }) {
       </div>
 
       {/* Category Breakdown Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="p-4 rounded-2xl bg-white border border-purple-200 shadow-2xs">
           <div className="text-[10px] font-bold text-purple-700 uppercase tracking-wider">Senior</div>
           <div className="text-2xl font-serif font-black text-stone-900 mt-1">{categoryCounts.Senior}</div>
@@ -416,8 +425,8 @@ export default function TeamLeaderStudents({ teamId }) {
       </div>
 
       {/* Sub-Navigation Tabs */}
-      <div className="flex items-center justify-between border-b border-stone-200 pb-2">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-stone-200 pb-3">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setActiveSubTab('directory')}
             className={`px-4 py-2 rounded-2xl text-xs font-bold transition-all flex items-center gap-2 ${
@@ -439,7 +448,7 @@ export default function TeamLeaderStudents({ teamId }) {
             }`}
           >
             <Users className="w-3.5 h-3.5" />
-            <span>Central Student Allocation Pool ({allRegistryStudents.length})</span>
+            <span>Squad Allocation Status ({allRegistryStudents.length})</span>
           </button>
         </div>
 
@@ -523,7 +532,7 @@ export default function TeamLeaderStudents({ teamId }) {
           {/* Printable Header - hidden on screen, visible on print */}
           <div className="hidden print:block p-6 text-center border-b border-stone-300">
             <h1 className="text-xl font-bold font-serif">DALENZIA FEST 2K26 – OFFICIAL SQUAD ROSTER</h1>
-            <h2 className="text-sm font-bold text-stone-800 mt-1">{team.name} • 22 Official Members</h2>
+            <h2 className="text-sm font-bold text-stone-800 mt-1">{team.name} • {squadStudents.length} Official Members</h2>
             <p className="text-xs text-stone-500">Leader: {team.leader} | Asst Leader: {team.asstLeader}</p>
           </div>
 
@@ -645,13 +654,13 @@ export default function TeamLeaderStudents({ teamId }) {
       {/* VIEW 2: CENTRAL STUDENT ALLOCATION & REGISTRY POOL */}
       {activeSubTab === 'allocation' && (
         <div className="bg-white rounded-3xl border border-stone-200 shadow-xs overflow-hidden">
-          <div className="p-4 bg-stone-50/70 border-b border-stone-200 flex items-center justify-between">
+          <div className="p-4 bg-stone-50/70 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="font-bold text-stone-900 text-sm font-serif">Central Student Registry Allocation Status</h3>
-              <p className="text-[11px] text-stone-500">Every student must belong to exactly one official squad. Inter-team transfers require Convener authorization.</p>
+              <h3 className="font-bold text-stone-900 text-sm font-serif">{team.name} • Scoped Squad Allocation Status</h3>
+              <p className="text-[11px] text-stone-500">Strictly scoped to your team members ({team.name}). Inter-team transfers require Convener authorization.</p>
             </div>
             <span className="text-xs font-mono font-bold text-stone-600 bg-white px-2.5 py-1 rounded-lg border border-stone-200">
-              {filteredCentralStudents.length} Students Total
+              {filteredCentralStudents.length} {team.name} Students
             </span>
           </div>
 

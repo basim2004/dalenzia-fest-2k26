@@ -114,8 +114,8 @@ export default function App() {
       if (hash === '#stagedisplay' || hash === '#display' || path === '/stagedisplay' || path === '/display') return 'stagedisplay';
       if (hash === '#stage' || hash === '#stagecontroller' || path === '/stage' || path === '/stagecontroller') return 'stage';
       if (hash === '#register' || hash.startsWith('#register') || path === '/register' || path.startsWith('/register')) return 'register';
-      if (hash === '#student' || path === '/student') return 'student';
-      if (hash === '#teamleader' || path === '/teamleader') return 'teamleader';
+      if (hash === '#student' || hash.startsWith('#student/') || path === '/student' || path.startsWith('/student/')) return 'student';
+      if (hash === '#teamleader' || hash.startsWith('#teamleader/') || path === '/teamleader' || path.startsWith('/teamleader/')) return 'teamleader';
       if (hash === '#judge' || hash.startsWith('#judge') || path === '/judge' || path.startsWith('/judge')) return 'judge';
       if (hash === '#convener' || hash.startsWith('#convener/') || path === '/convener' || path.startsWith('/convener/')) return 'convener';
       if (hash === '#admin' || hash.startsWith('#admin/') || hash === '#developer' || hash.startsWith('#developer/') || path === '/admin' || path.startsWith('/admin/')) return 'admin';
@@ -162,9 +162,9 @@ export default function App() {
         setCurrentPage('stage');
       } else if (hash === '#register' || hash.startsWith('#register') || path === '/register' || path.startsWith('/register')) {
         setCurrentPage('register');
-      } else if (hash === '#student' || path === '/student') {
+      } else if (hash === '#student' || hash.startsWith('#student/') || path === '/student' || path.startsWith('/student/')) {
         setCurrentPage('student');
-      } else if (hash === '#teamleader' || path === '/teamleader') {
+      } else if (hash === '#teamleader' || hash.startsWith('#teamleader/') || path === '/teamleader' || path.startsWith('/teamleader/')) {
         setCurrentPage('teamleader');
       } else if (hash === '#judge' || hash.startsWith('#judge') || path === '/judge' || path.startsWith('/judge')) {
         setCurrentPage('judge');

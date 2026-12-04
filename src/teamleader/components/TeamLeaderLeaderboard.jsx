@@ -99,7 +99,7 @@ export default function TeamLeaderLeaderboard({ teamId }) {
       <div className="bg-white rounded-3xl border border-stone-200 shadow-xs overflow-hidden">
         <div className="p-4 border-b border-stone-100 flex items-center justify-between">
           <h3 className="font-bold text-stone-900 text-xs uppercase tracking-wider">
-            All 12 Participating Squads
+            All {sortedTeams.length} Participating Squads
           </h3>
           <span className="text-xs text-stone-500">Official Adjudicated Standings</span>
         </div>

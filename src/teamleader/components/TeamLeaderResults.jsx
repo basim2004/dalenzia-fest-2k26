@@ -24,7 +24,7 @@ export default function TeamLeaderResults({ teamId }) {
 
   useEffect(() => {
     const unsub = festivalStore.subscribe(() => {
-      setStoreData({ ...festivalStore.data });
+      setStoreData({ ...festivalStore.loadData() });
       setTeam(festivalStore.getTeamById(teamId));
     });
     return () => unsub();
@@ -36,11 +36,16 @@ export default function TeamLeaderResults({ teamId }) {
   }, [teamId, storeData]);
 
   const filteredResults = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
     return publishedTeamResults.filter(r => {
       const matchSearch =
-        r.competitionTitle.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        r.competitionCode.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        r.awards.some(a => a.name.toLowerCase().includes(searchQuery.toLowerCase()) || a.chestNo.toLowerCase().includes(searchQuery.toLowerCase()));
+        !q ||
+        String(r.competitionTitle || '').toLowerCase().includes(q) ||
+        String(r.competitionCode || '').toLowerCase().includes(q) ||
+        (r.awards || []).some(a =>
+          String(a.name || '').toLowerCase().includes(q) ||
+          String(a.chestNo || '').toLowerCase().includes(q)
+        );
       const matchCategory = categoryFilter === 'all' || r.category === categoryFilter;
       return matchSearch && matchCategory;
     });
@@ -131,7 +136,7 @@ export default function TeamLeaderResults({ teamId }) {
         ) : (
           filteredResults.map(result => (
             <div
-              key={result.posterId}
+              key={result.posterId || result.competitionId}
               className="p-5 sm:p-6 rounded-3xl bg-white border border-stone-200 shadow-xs space-y-4"
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-stone-100 pb-3">

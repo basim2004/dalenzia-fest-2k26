@@ -119,7 +119,7 @@ export default function TeamLeaderSchedule({ teamId }) {
       </div>
 
       {/* Day Selector Navigation */}
-      <div className="flex bg-white rounded-2xl p-1.5 border border-[#A91F35]/15 shadow-xs gap-1.5">
+      <div className="grid grid-cols-2 sm:flex bg-white rounded-2xl p-1.5 border border-[#A91F35]/15 shadow-xs gap-1.5">
         {[
           { id: 'all', label: 'All 3 Days (Dec 21–23)' },
           { id: 'Day 01', label: 'Day 01 • Dec 21' },
@@ -153,7 +153,7 @@ export default function TeamLeaderSchedule({ teamId }) {
           />
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
             onClick={() => setTypeFilter('all')}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${

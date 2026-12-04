@@ -44,7 +44,6 @@ export default function TeamLeaderLayout({
     { id: 'dashboard', name: 'Squad Dashboard', icon: LayoutDashboard },
     { id: 'myteam', name: 'My Team Squad', icon: Shield },
     { id: 'students', name: 'Team Allocation', icon: UserCheck, highlight: true },
-    { id: 'competitions', name: 'Competition Registration', icon: Trophy },
     { id: 'programmes', name: 'Programme Registration', icon: Calendar },
     { id: 'results', name: 'Team Results & Awards', icon: Award },
     { id: 'leaderboard', name: 'Festival Leaderboard', icon: Crown },
@@ -202,11 +201,9 @@ export default function TeamLeaderLayout({
                   : activeModule === 'myteam'
                   ? 'Squad Profile & Roster Summary'
                   : activeModule === 'students'
-                  ? 'Team Student Management'
-                  : activeModule === 'competitions'
-                  ? 'Competition Enrolment & Entries'
+                  ? 'Team Student Allocation'
                   : activeModule === 'programmes'
-                  ? 'Festival Programme Registrations'
+                  ? 'Programme Registration & Delegations'
                   : activeModule === 'results'
                   ? 'Published Official Results & Awards'
                   : activeModule === 'leaderboard'
@@ -223,6 +220,8 @@ export default function TeamLeaderLayout({
                   ? 'Official Result Posters & Downloads'
                   : activeModule === 'reports'
                   ? 'Squad Reports & Data Exports'
+                  : activeModule === 'helpdesk'
+                  ? 'Convener Helpdesk & Support'
                   : 'Leader Profile & Settings'}
               </h1>
               <div className="text-[11px] text-stone-500 hidden sm:block">

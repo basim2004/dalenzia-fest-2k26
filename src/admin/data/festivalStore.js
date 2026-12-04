@@ -47,6 +47,7 @@ import {
   subscribeToEvaluations,
   subscribeToPublishedResults,
   subscribeToScoringConfig,
+  subscribeToSchedules,
   syncCentralProgrammeToFirebase,
   deleteCentralProgrammeFromFirebase,
   subscribeToCentralProgrammes,
@@ -621,33 +622,122 @@ class FestivalStore {
     }
   }
 
+  _detectActiveSessionScope() {
+    if (typeof window === 'undefined' || typeof sessionStorage === 'undefined') {
+      return { role: 'PUBLIC' };
+    }
+    const readKey = (k) => {
+      try {
+        const raw = sessionStorage.getItem(k);
+        if (!raw || raw === 'logged_out') return null;
+        return JSON.parse(raw);
+      } catch {
+        return null;
+      }
+    };
+    const admin = readKey('dalenzia_admin_session');
+    if (admin) return { role: 'MAIN_ADMIN' };
+    const conv = readKey('dalenzia_convener_session');
+    if (conv) return { role: 'CONVENER' };
+    const tl = readKey('dalenzia_teamleader_session');
+    if (tl?.teamId) return { role: 'TEAM_LEADER', teamId: tl.teamId };
+    const stu = readKey('dalenzia_student_session');
+    if (stu?.studentId || stu?.id) return { role: 'STUDENT', studentId: stu.studentId || stu.id };
+    return { role: 'PUBLIC' };
+  }
+
+  _clearProtectedCloudListeners() {
+    if (Array.isArray(this._protectedCloudUnsubs)) {
+      this._protectedCloudUnsubs.forEach(fn => {
+        try { if (typeof fn === 'function') fn(); } catch {}
+      });
+    }
+    this._protectedCloudUnsubs = [];
+  }
+
+  setCloudSyncScope(scope = null) {
+    if (typeof window === 'undefined') return;
+    const resolvedScope = scope || this._detectActiveSessionScope();
+    const scopeKey = `${resolvedScope.role || 'PUBLIC'}::${resolvedScope.teamId || resolvedScope.studentId || ''}`;
+    if (this._activeCloudScopeKey === scopeKey) return;
+    this._activeCloudScopeKey = scopeKey;
+    this._clearProtectedCloudListeners();
+
+    const role = String(resolvedScope.role || 'PUBLIC').toUpperCase();
+    const noop = () => {};
+
+    try {
+      if (role === 'MAIN_ADMIN' || role === 'SUPER_ADMIN' || role === 'ADMIN' || role === 'DEVELOPER' || role === 'CONVENER') {
+        const unsubEvals = subscribeToEvaluations((cloudEvals) => {
+          if (!Array.isArray(cloudEvals) || cloudEvals.length === 0) return;
+          let changed = false;
+          const map = new Map((this.data.submittedEvaluations || []).map(e => [e.id, e]));
+          cloudEvals.forEach(ce => {
+            if (!ce?.id) return;
+            const local = map.get(ce.id);
+            const remoteTs = new Date(ce.approvedAt || ce.submittedAt || ce.returnedAt || 0).getTime();
+            const localTs = local ? new Date(local.approvedAt || local.submittedAt || local.returnedAt || 0).getTime() : -1;
+            if (!local || remoteTs > localTs) {
+              map.set(ce.id, { ...ce });
+              changed = true;
+            }
+          });
+          if (changed) {
+            this.data.submittedEvaluations = Array.from(map.values());
+            this._recomputeStandingsIntoData(this.data);
+            this.saveData();
+          }
+        }, noop);
+        this._protectedCloudUnsubs.push(unsubEvals);
+      }
+
+      if (role === 'MAIN_ADMIN' || role === 'SUPER_ADMIN' || role === 'ADMIN' || role === 'DEVELOPER' || role === 'CONVENER' || (role === 'TEAM_LEADER' && resolvedScope.teamId) || (role === 'STUDENT' && resolvedScope.studentId)) {
+        const unsubStudentAllocs = subscribeToStudentProgrammeAllocations((cloudAllocs) => {
+          if (!Array.isArray(cloudAllocs)) return;
+          const seenIds = new Set();
+          const normalized = [];
+          cloudAllocs.forEach(ca => {
+            if (!ca?.studentId || !ca?.programmeId) return;
+            if (role === 'TEAM_LEADER' && resolvedScope.teamId && ca.teamId !== resolvedScope.teamId) return;
+            if (role === 'STUDENT' && resolvedScope.studentId && ca.studentId !== resolvedScope.studentId) return;
+            const canonId = buildAllocationDocId(ca.studentId, ca.programmeId);
+            if (seenIds.has(canonId)) return;
+            seenIds.add(canonId);
+            normalized.push({ ...ca, id: ca.id || canonId });
+          });
+          this.data.studentProgrammeAllocations = normalized;
+          this.data._allocationsSyncedFromFirebase = true;
+          this._rebuildProgrammeParticipantsFromAllocations(this.data);
+          this.saveData();
+        }, noop, resolvedScope);
+
+        const unsubStudents = subscribeToStudents((cloudStudents) => {
+          if (!Array.isArray(cloudStudents) || cloudStudents.length === 0) return;
+          const scopedStudents = role === 'TEAM_LEADER' && resolvedScope.teamId
+            ? cloudStudents.filter(s => s && s.teamId === resolvedScope.teamId)
+            : cloudStudents;
+          if (scopedStudents.length === 0) return;
+          const merged = this._mergeCloudStudentsIntoData(this.data, scopedStudents);
+          if (merged) {
+            this.saveData();
+          }
+        }, noop, resolvedScope);
+
+        this._protectedCloudUnsubs.push(unsubStudentAllocs, unsubStudents);
+      }
+    } catch {
+      // Offline / non-browser fallback
+    }
+  }
+
   initCloudSyncListeners() {
     if (typeof window === 'undefined' || this._cloudInitialized) return;
     this._cloudInitialized = true;
+    const noop = () => {};
     try {
-      const unsubEvals = subscribeToEvaluations((cloudEvals) => {
-        if (!Array.isArray(cloudEvals) || cloudEvals.length === 0) return;
-        let changed = false;
-        const map = new Map((this.data.submittedEvaluations || []).map(e => [e.id, e]));
-        cloudEvals.forEach(ce => {
-          if (!ce?.id) return;
-          const local = map.get(ce.id);
-          const remoteTs = new Date(ce.approvedAt || ce.submittedAt || ce.returnedAt || 0).getTime();
-          const localTs = local ? new Date(local.approvedAt || local.submittedAt || local.returnedAt || 0).getTime() : -1;
-          if (!local || remoteTs > localTs) {
-            map.set(ce.id, { ...ce });
-            changed = true;
-          }
-        });
-        if (changed) {
-          this.data.submittedEvaluations = Array.from(map.values());
-          this._recomputeStandingsIntoData(this.data);
-          this.saveData();
-        }
-      });
       const unsubComps = subscribeToCompetitions((cloudComps) => {
         this._mergeCloudCompetitionsIntoData(this.data, cloudComps);
-      });
+      }, noop);
       const unsubCfg = subscribeToScoringConfig((cloudCfg) => {
         if (!cloudCfg || !cloudCfg.positionPoints) return;
         const remoteAt = new Date(cloudCfg.audit?.lastUpdatedAt || 0).getTime();
@@ -657,32 +747,46 @@ class FestivalStore {
           this._recomputeStandingsIntoData(this.data);
           this.saveData();
         }
-      });
-      // Authoritative Firebase real-time source for manual student-programme allocations
-      const unsubStudentAllocs = subscribeToStudentProgrammeAllocations((cloudAllocs) => {
-        if (!Array.isArray(cloudAllocs)) return;
-        const seenIds = new Set();
-        const normalized = [];
-        cloudAllocs.forEach(ca => {
-          if (!ca?.studentId || !ca?.programmeId) return;
-          const canonId = buildAllocationDocId(ca.studentId, ca.programmeId);
-          if (seenIds.has(canonId)) return;
-          seenIds.add(canonId);
-          normalized.push({ ...ca, id: ca.id || canonId });
+      }, noop);
+      const unsubSchedules = subscribeToSchedules((cloudSchedules) => {
+        if (!Array.isArray(cloudSchedules) || cloudSchedules.length === 0) return;
+        const map = new Map((this.data.programmeSchedules || []).map(s => [s.id, s]));
+        let changed = false;
+        cloudSchedules.forEach(cs => {
+          if (!cs?.id) return;
+          const local = map.get(cs.id);
+          if (!local || JSON.stringify(local.time || '') !== JSON.stringify(cs.time || '') || JSON.stringify(local.venue || '') !== JSON.stringify(cs.venue || '')) {
+            map.set(cs.id, { ...(local || {}), ...cs });
+            changed = true;
+          }
         });
-        this.data.studentProgrammeAllocations = normalized;
-        this.data._allocationsSyncedFromFirebase = true;
-        this._rebuildProgrammeParticipantsFromAllocations(this.data);
-        this.saveData();
-      });
-      const unsubStudents = subscribeToStudents((cloudStudents) => {
-        if (!Array.isArray(cloudStudents) || cloudStudents.length === 0) return;
-        const merged = this._mergeCloudStudentsIntoData(this.data, cloudStudents);
-        if (merged) {
+        if (changed) {
+          this.data.programmeSchedules = Array.from(map.values());
           this.saveData();
         }
       });
-      this._cloudUnsubs.push(unsubEvals, unsubComps, unsubCfg, unsubStudentAllocs, unsubStudents);
+      const unsubPubResults = subscribeToPublishedResults((cloudResults) => {
+        if (!Array.isArray(cloudResults) || cloudResults.length === 0) return;
+        const map = new Map((this.data.resultPosters || []).map(p => [p.competitionId || p.id, p]));
+        let changed = false;
+        cloudResults.forEach(cr => {
+          const key = cr?.competitionId || cr?.id;
+          if (!key) return;
+          const local = map.get(key);
+          if (!local || Boolean(cr.isPublished) !== Boolean(local.isPublished) || cr.publishedAt !== local.publishedAt) {
+            map.set(key, { ...(local || {}), ...cr, id: cr.id || key, isPublished: cr.isPublished !== false });
+            changed = true;
+          }
+        });
+        if (changed) {
+          this.data.resultPosters = Array.from(map.values());
+          this.saveData();
+        }
+      }, noop);
+      this._cloudUnsubs.push(unsubComps, unsubCfg, unsubSchedules, unsubPubResults);
+
+      // Attach only role-scoped protected listeners for active authenticated portal
+      this.setCloudSyncScope(this._detectActiveSessionScope());
     } catch (e) {
       // Offline / non-browser fallback
     }
@@ -4934,8 +5038,8 @@ class FestivalStore {
     return false;
   }
 
-  async refreshStudentsFromFirebase() {
-    const res = await fetchStudentsFromFirebase();
+  async refreshStudentsFromFirebase(scope = {}) {
+    const res = await fetchStudentsFromFirebase(scope);
     if (!res.success) {
       throw new Error(res.error || 'Failed to load students from Firebase.');
     }
@@ -11005,60 +11109,14 @@ class FestivalStore {
     });
   }
 
-  async registerTeamStudentForCompetition({ teamId, competitionId, studentIds, entryType = 'Individual', notes = '' }, actorSession = null) {
-    const team = (this.data.teams || []).find(t => t.id === teamId);
-    if (!team) throw new Error('Team not found.');
-
-    const assignment = (this.data.programmeAssignments || []).find(a =>
-      a.competitionId === competitionId || a.id === competitionId || a.competitionCode === competitionId
-    );
-    if (!assignment) throw new Error('Target competition not found.');
-
-    const actor = actorSession || { role: 'TEAM_LEADER', teamId, name: team.leader || 'Team Leader' };
-    const validStudentIds = Array.isArray(studentIds) ? studentIds : [studentIds];
-    if (validStudentIds.length === 0) {
-      throw new Error('Please select at least one eligible candidate from your team.');
+  _assertTeamLeaderAccess(teamId, actorSession = null) {
+    if (!teamId) throw new Error('Team scope is required.');
+    if (actorSession) {
+      const role = String(actorSession.role || actorSession.portalRole || '').toUpperCase();
+      if (role === 'TEAM_LEADER' && actorSession.teamId && actorSession.teamId !== teamId) {
+        throw new Error('Unauthorized: Cross-team data access or modification is strictly prohibited.');
+      }
     }
-
-    const isGroup = isGroupOrGeneralProgramme(assignment);
-    if (isGroup && assignment.requiredMembers && validStudentIds.length === Number(assignment.requiredMembers)) {
-      const existingSlot1 = (assignment.generalEntries || []).some(ge => ge.teamId === teamId && Number(ge.entryIndex) === 1);
-      const entryIndex = existingSlot1 ? 2 : 1;
-      return this.registerGeneralTeamEntry({
-        competitionId: assignment.id,
-        teamId,
-        memberIds: validStudentIds,
-        entryIndex
-      }, actor);
-    }
-
-    let registeredCount = 0;
-    for (const sId of validStudentIds) {
-      await this.assignStudentToProgramme({
-        studentId: sId,
-        programmeId: assignment.id,
-        notes
-      }, actor);
-      registeredCount++;
-    }
-
-    return { success: true, assignment, registeredCount };
-  }
-
-  async cancelTeamStudentCompetitionRegistration({ teamId, competitionId, studentId }, actorSession = null) {
-    const team = (this.data.teams || []).find(t => t.id === teamId);
-    if (!team) throw new Error('Team not found.');
-
-    const assignment = (this.data.programmeAssignments || []).find(a =>
-      a.competitionId === competitionId || a.id === competitionId || a.competitionCode === competitionId
-    );
-    if (!assignment) throw new Error('Competition not found.');
-
-    const actor = actorSession || { role: 'TEAM_LEADER', teamId, name: team.leader || 'Team Leader' };
-    return this.removeStudentFromProgramme({
-      studentId,
-      programmeId: assignment.id
-    }, actor);
   }
 
   getTeamProgrammesForRegistration(teamId) {
@@ -11066,22 +11124,126 @@ class FestivalStore {
     const teamStudentIds = new Set((team?.students || []).map(s => s.id));
     const programmes = this.data.programmeAssignments || this.data.programmes || [];
 
-    return programmes.map(prg => {
-      const centralTeamParticipants = (prg.participants || []).filter(p => p.teamId === teamId || teamStudentIds.has(p.studentId));
-      const mergedStudentIds = Array.from(new Set(centralTeamParticipants.map(p => p.studentId))).filter(Boolean);
-      return {
-        ...prg,
-        isRegistered: centralTeamParticipants.length > 0,
-        teamParticipants: centralTeamParticipants,
-        registrationDetails: centralTeamParticipants.length > 0 ? {
-          programmeId: prg.id,
-          teamId,
-          studentIds: mergedStudentIds,
-          status: 'Confirmed',
-          notes: ''
-        } : null
-      };
-    });
+    return programmes
+      .filter(prg => {
+        if (!prg) return false;
+        const eligibleTeams = resolveEligibleTeamIds(prg);
+        return eligibleTeams.length === 0 || eligibleTeams.includes(teamId);
+      })
+      .map(prg => {
+        const tax = resolveCompetitionTaxonomy(prg);
+        const centralTeamParticipants = (prg.participants || []).filter(p => p.teamId === teamId || teamStudentIds.has(p.studentId));
+        const mergedStudentIds = Array.from(new Set(centralTeamParticipants.map(p => p.studentId))).filter(Boolean);
+        const isPublished = Boolean(prg.isOfficialPublished || prg.isPublished);
+        const isLocked = prg.status === 'Submitted' || prg.status === 'Verified' || prg.status === 'Approved' || isPublished;
+        return {
+          ...prg,
+          code: prg.competitionCode || prg.code,
+          competitionCode: prg.competitionCode || prg.code,
+          title: prg.competitionTitle || prg.title || prg.name,
+          competitionTitle: prg.competitionTitle || prg.title || prg.name,
+          category: tax.category,
+          competitionCategory: tax.competitionCategory,
+          studentAgeCategory: tax.studentAgeCategory,
+          classification: tax.classification,
+          format: tax.classification === 'Off Stage' ? 'Off Stage' : 'On Stage',
+          eligibleTeamIds: resolveEligibleTeamIds(prg),
+          isLocked,
+          isRegistered: centralTeamParticipants.length > 0,
+          teamParticipants: centralTeamParticipants,
+          registrationDetails: centralTeamParticipants.length > 0 ? {
+            programmeId: prg.id,
+            teamId,
+            studentIds: mergedStudentIds,
+            status: 'Confirmed',
+            notes: ''
+          } : null
+        };
+      });
+  }
+
+  async registerTeamStudentForCompetition({ teamId, competitionId, studentIds, entryType = 'Individual', notes = '' }, actorSession = null) {
+    this._assertTeamLeaderAccess(teamId, actorSession);
+    const team = (this.data.teams || []).find(t => t.id === teamId);
+    if (!team) throw new Error('Team not found.');
+
+    const assignment = (this.data.programmeAssignments || []).find(a =>
+      a.competitionId === competitionId || a.id === competitionId || a.competitionCode === competitionId || a.code === competitionId
+    );
+    if (!assignment) throw new Error('Target programme not found.');
+
+    if (assignment.status === 'Submitted' || assignment.status === 'Verified' || assignment.status === 'Approved' || assignment.isOfficialPublished || assignment.isPublished) {
+      throw new Error('Registration locked: Evaluation or official result publication has already started.');
+    }
+
+    const eligibleTeams = resolveEligibleTeamIds(assignment);
+    if (eligibleTeams.length > 0 && !eligibleTeams.includes(teamId)) {
+      throw new Error(`Team applicability restriction: ${team.name} is not eligible for "${assignment.competitionTitle || assignment.title}".`);
+    }
+
+    const actor = actorSession || { role: 'TEAM_LEADER', teamId, name: team.leader || 'Team Leader' };
+    const uniqueStudentIds = Array.from(new Set((Array.isArray(studentIds) ? studentIds : [studentIds]).filter(Boolean)));
+    if (uniqueStudentIds.length === 0) {
+      throw new Error('Please select at least one eligible candidate from your squad.');
+    }
+
+    // Verify all requested students strictly belong to this Team Leader's team
+    const allStudents = this.data.registeredStudents || [];
+    for (const sId of uniqueStudentIds) {
+      const stu = allStudents.find(s => s.id === sId || s.chestNo === sId);
+      if (!stu) throw new Error(`Student "${sId}" not found in squad registry.`);
+      if (stu.teamId !== teamId) {
+        throw new Error(`Unauthorized: Student ${stu.name} (${stu.chestNo}) does not belong to ${team.name}.`);
+      }
+    }
+
+    const existingTeamIds = Array.from(new Set(
+      (assignment.participants || []).filter(p => p.teamId === teamId).map(p => p.studentId).filter(Boolean)
+    ));
+    const toRemove = existingTeamIds.filter(id => !uniqueStudentIds.includes(id));
+    const toAdd = uniqueStudentIds.filter(id => !existingTeamIds.includes(id));
+
+    if (toRemove.length === 0 && toAdd.length === 0) {
+      return { success: true, assignment, registeredCount: 0, removedCount: 0 };
+    }
+
+    let removedCount = 0;
+    for (const remId of toRemove) {
+      await this.removeStudentFromProgramme({
+        studentId: remId,
+        programmeId: assignment.id
+      }, actor);
+      removedCount++;
+    }
+
+    let registeredCount = 0;
+    for (const addId of toAdd) {
+      await this.assignStudentToProgramme({
+        studentId: addId,
+        programmeId: assignment.id,
+        notes
+      }, actor);
+      registeredCount++;
+    }
+
+    return { success: true, assignment, registeredCount, removedCount };
+  }
+
+  async cancelTeamStudentCompetitionRegistration({ teamId, competitionId, studentId }, actorSession = null) {
+    this._assertTeamLeaderAccess(teamId, actorSession);
+    const team = (this.data.teams || []).find(t => t.id === teamId);
+    if (!team) throw new Error('Team not found.');
+
+    const assignment = (this.data.programmeAssignments || []).find(a =>
+      a.competitionId === competitionId || a.id === competitionId || a.competitionCode === competitionId || a.code === competitionId
+    );
+    if (!assignment) throw new Error('Programme not found.');
+
+    const actor = actorSession || { role: 'TEAM_LEADER', teamId, name: team.leader || 'Team Leader' };
+    return this.removeStudentFromProgramme({
+      studentId,
+      programmeId: assignment.id
+    }, actor);
   }
 
   async registerTeamStudentForProgramme({ teamId, programmeId, studentIds, notes = '' }, actorSession = null) {
@@ -11094,9 +11256,12 @@ class FestivalStore {
   }
 
   async cancelTeamProgrammeRegistration({ teamId, programmeId }, actorSession = null) {
+    this._assertTeamLeaderAccess(teamId, actorSession);
     const team = (this.data.teams || []).find(t => t.id === teamId);
     if (!team) throw new Error('Team not found.');
-    const comp = (this.data.programmeAssignments || []).find(a => a.id === programmeId || a.code === programmeId);
+    const comp = (this.data.programmeAssignments || []).find(a =>
+      a.id === programmeId || a.competitionId === programmeId || a.code === programmeId || a.competitionCode === programmeId
+    );
     if (!comp) throw new Error('Programme not found.');
     const actor = actorSession || { role: 'TEAM_LEADER', teamId, name: team.leader || 'Team Leader' };
     const teamPts = (comp.participants || []).filter(p => p.teamId === teamId);

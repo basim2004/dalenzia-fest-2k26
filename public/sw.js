@@ -1,9 +1,7 @@
 // DALENZIA FEST 2K26 - OFFICIAL SERVICE WORKER
-const CACHE_NAME = 'dalenzia-fest-v2k26-v4';
+const CACHE_NAME = 'dalenzia-fest-v2k26-v5';
 
 const PRECACHE_ASSETS = [
-  '/',
-  '/index.html',
   '/manifest.json',
   '/favicon-2d-v4.png',
   '/icons/dalenzia-flat-2d-192.png',
@@ -71,15 +69,20 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // 1. NEVER cache Firebase Authentication, Firestore, or analytics requests
-  if (isBypassedRequest(url)) {
+  // 1. NEVER cache Firebase Authentication, Firestore, analytics, or the service worker script itself
+  if (isBypassedRequest(url) || url.pathname === '/sw.js') {
     return;
   }
 
-  // 2. Navigation requests & Web Manifest: Network-first with cache fallback
-  if (request.mode === 'navigate' || url.pathname === '/manifest.json') {
+  // 2. Navigation requests, index.html, and manifest: Always Network-First (no stale HTML/routes)
+  if (
+    request.mode === 'navigate' ||
+    url.pathname === '/' ||
+    url.pathname === '/index.html' ||
+    url.pathname === '/manifest.json'
+  ) {
     event.respondWith(
-      fetch(request)
+      fetch(new Request(request, { cache: 'no-store' }))
         .then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             const responseClone = networkResponse.clone();
@@ -90,14 +93,30 @@ self.addEventListener('fetch', (event) => {
           return networkResponse;
         })
         .catch(() => {
-          return caches.match('/index.html') || caches.match(request);
+          return caches.match(request).then(cached => cached || caches.match('/index.html') || caches.match('/'));
         })
     );
     return;
   }
 
-  // 3. Static assets (JS, CSS, images, fonts): Stale-while-revalidate for local assets
+  // 3. Versioned Vite build assets (/assets/index-*.js, .css): Network-first when uncached or Cache-first with background refresh; never freeze stale code
   if (url.origin === self.location.origin) {
+    const isHashedBundle = url.pathname.startsWith('/assets/') && /-[A-Za-z0-9_-]{6,}\.(js|css)$/.test(url.pathname);
+    if (!isHashedBundle && (url.pathname.endsWith('.js') || url.pathname.endsWith('.css'))) {
+      event.respondWith(
+        fetch(new Request(request, { cache: 'no-cache' }))
+          .then((networkResponse) => {
+            if (networkResponse && networkResponse.status === 200) {
+              const responseClone = networkResponse.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, responseClone));
+            }
+            return networkResponse;
+          })
+          .catch(() => caches.match(request))
+      );
+      return;
+    }
+
     event.respondWith(
       caches.match(request).then((cachedResponse) => {
         const fetchPromise = fetch(request).then((networkResponse) => {
@@ -108,11 +127,8 @@ self.addEventListener('fetch', (event) => {
             });
           }
           return networkResponse;
-        }).catch(() => {
-          // Network failed, nothing extra to do
-        });
+        }).catch(() => {});
 
-        // Return cached response immediately if available, otherwise wait for network
         return cachedResponse || fetchPromise;
       })
     );

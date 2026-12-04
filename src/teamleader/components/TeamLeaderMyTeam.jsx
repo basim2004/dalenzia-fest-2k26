@@ -150,7 +150,7 @@ export default function TeamLeaderMyTeam({ teamId, onNavigateModule }) {
 
       {/* 3. SQUAD ROSTER TABLE */}
       <div className="bg-white rounded-3xl border border-stone-200 shadow-xs overflow-hidden">
-        <div className="p-5 border-b border-stone-100 flex items-center justify-between">
+        <div className="p-5 border-b border-stone-100 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-serif font-black text-base text-stone-900">Enrolled Squad Roster</h3>
             <p className="text-xs text-stone-500">Official student candidates registered under {team.name}</p>

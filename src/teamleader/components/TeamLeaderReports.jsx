@@ -18,21 +18,29 @@ import PdfPreviewModal from '../../components/PdfPreviewModal';
 
 export default function TeamLeaderReports({ teamId }) {
   const [reportData, setReportData] = useState(() => festivalStore.getTeamReportsData(teamId));
-  const [activeReportTab, setActiveReportTab] = useState('roster'); // 'roster' | 'competitions' | 'programmes' | 'results'
+  const [activeReportTab, setActiveReportTab] = useState('roster'); // 'roster' | 'programmes' | 'results'
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
   const [pdfResult, setPdfResult] = useState(null);
   const [pdfGenerating, setPdfGenerating] = useState(false);
 
   useEffect(() => {
+    const scope = { role: 'TEAM_LEADER', teamId };
+    Promise.allSettled([
+      festivalStore.refreshCompetitionsFromFirebase(),
+      festivalStore.refreshStudentsFromFirebase(scope),
+      festivalStore.refreshStudentProgrammeAllocationsFromFirebase(scope)
+    ]).then(() => {
+      setReportData(festivalStore.getTeamReportsData(teamId));
+    });
+
     const unsub = festivalStore.subscribe(() => {
       setReportData(festivalStore.getTeamReportsData(teamId));
     });
     return () => unsub();
   }, [teamId]);
 
-  const team = reportData.team;
+  const team = reportData.team || { id: teamId, name: teamId === 'team-1' ? 'Dazzlers' : 'Dynamos', code: teamId === 'team-1' ? 'DAZ' : 'DYN', rank: 1, points: 0 };
   const students = reportData.students || [];
-  const competitions = reportData.competitions || [];
   const programmes = reportData.programmes || [];
   const results = reportData.results || [];
 
@@ -66,7 +74,7 @@ export default function TeamLeaderReports({ teamId }) {
         data: {
           team,
           students,
-          competitions: activeReportTab === 'programmes' ? programmes : competitions,
+          competitions: programmes,
           winnersList: teamWinners
         },
         download,
@@ -81,27 +89,25 @@ export default function TeamLeaderReports({ teamId }) {
     }
   };
 
-  const handlePrint = () => handleTeamPdf(false);
-
   const handleDownloadCSV = () => {
     let csvContent = "data:text/csv;charset=utf-8,";
 
     if (activeReportTab === 'roster') {
-      csvContent += "Chest No,Student ID,Candidate Name,Category,Discipline,Team\n";
+      csvContent += "Chest No,Student ID,Candidate Name,Category,Team\n";
       students.forEach(s => {
-        csvContent += `"${s.chestNo}","${s.id}","${s.name}","${s.category || 'Junior'}","${s.compCategory || 'Literary'}","${team.name}"\n`;
+        csvContent += `"${s.chestNo || ''}","${s.id || ''}","${s.name || ''}","${s.classCategory || s.category || ''}","${team.name}"\n`;
       });
-    } else if (activeReportTab === 'competitions') {
-      csvContent += "Code,Competition Title,Category,Venue,Date,Enrolled Candidates\n";
-      competitions.forEach(c => {
-        const candidateNames = (c.teamParticipants || []).map(p => `${p.chestNo}: ${p.name}`).join('; ');
-        csvContent += `"${c.competitionCode}","${c.competitionTitle}","${c.category}","${c.venue}","${c.date}","${candidateNames}"\n`;
+    } else if (activeReportTab === 'programmes') {
+      csvContent += "Code,Programme Title,Category,Classification,Venue,Date,Enrolled Squad Delegates\n";
+      programmes.forEach(p => {
+        const candidateNames = (p.teamParticipants || []).map(pt => `${pt.chestNo}: ${pt.name}`).join('; ');
+        csvContent += `"${p.code || p.competitionCode || ''}","${p.title || p.competitionTitle || ''}","${p.category || ''}","${p.classification || ''}","${p.venue || 'Not Configured'}","${p.date || 'Not Scheduled'}","${candidateNames}"\n`;
       });
     } else if (activeReportTab === 'results') {
-      csvContent += "Code,Competition Title,Award Position,Candidate Name,Score,Points Awarded\n";
+      csvContent += "Code,Programme Title,Award Position,Candidate Name,Score,Points Awarded\n";
       results.forEach(r => {
-        r.awards.forEach(a => {
-          csvContent += `"${r.competitionCode}","${r.competitionTitle}","${a.position}","${a.name}","${a.score}","${a.points}"\n`;
+        (r.awards || []).forEach(a => {
+          csvContent += `"${r.competitionCode || ''}","${r.competitionTitle || ''}","${a.position || ''}","${a.name || ''}","${a.score || ''}","${a.points ?? 0}"\n`;
         });
       });
     }
@@ -109,7 +115,7 @@ export default function TeamLeaderReports({ teamId }) {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `${team.name}_${activeReportTab}_Report.csv`);
+    link.setAttribute("download", `${String(team.name || 'Team').replace(/\s+/g, '_')}_${activeReportTab}_Report.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -164,11 +170,10 @@ export default function TeamLeaderReports({ teamId }) {
       </div>
 
       {/* Report Category Selector */}
-      <div className="bg-white p-2 rounded-2xl border border-stone-200 shadow-xs flex items-center gap-2 overflow-x-auto">
+      <div className="bg-white p-2 rounded-2xl border border-stone-200 shadow-xs flex flex-wrap items-center gap-2">
         {[
           { id: 'roster', label: `Student Roster (${students.length})`, icon: Users },
-          { id: 'competitions', label: `Competition Registrations (${competitions.length})`, icon: Trophy },
-          { id: 'programmes', label: `Programme Delegations (${programmes.length})`, icon: Calendar },
+          { id: 'programmes', label: `Enrolled Programmes (${programmes.length})`, icon: Calendar },
           { id: 'results', label: `Official Results & Laurels (${results.length})`, icon: Award }
         ].map(tab => {
           const Icon = tab.icon;
@@ -195,10 +200,8 @@ export default function TeamLeaderReports({ teamId }) {
             <h3 className="font-serif font-black text-base text-stone-900">
               {activeReportTab === 'roster'
                 ? `${team.name} • Certified Student Candidate Registry`
-                : activeReportTab === 'competitions'
-                ? `${team.name} • Enrolled Competition Entries`
                 : activeReportTab === 'programmes'
-                ? `${team.name} • Festival Stage Delegations`
+                ? `${team.name} • Enrolled Programme Delegations`
                 : `${team.name} • Official Podium Awards & Championship Points`}
             </h3>
             <div className="text-[11px] text-stone-400">Generated: {reportData.generatedAt}</div>
@@ -234,65 +237,43 @@ export default function TeamLeaderReports({ teamId }) {
           </div>
         )}
 
-        {/* Tab 2: Competitions */}
-        {activeReportTab === 'competitions' && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-stone-50 border-b border-stone-200 text-stone-600 font-bold uppercase text-[10px]">
-                  <th className="py-2.5 px-3">Code</th>
-                  <th className="py-2.5 px-3">Competition Event</th>
-                  <th className="py-2.5 px-3">Stage / Venue</th>
-                  <th className="py-2.5 px-3">Registered Candidates</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-stone-100">
-                {competitions.map(c => (
-                  <tr key={c.id} className="hover:bg-stone-50/50">
-                    <td className="py-2.5 px-3 font-mono font-bold text-[#A91F35]">{c.competitionCode}</td>
-                    <td className="py-2.5 px-3 font-bold text-stone-900">{c.competitionTitle}</td>
-                    <td className="py-2.5 px-3 text-stone-600">{c.venue}</td>
-                    <td className="py-2.5 px-3">
-                      {(c.teamParticipants || []).map(p => (
-                        <span key={p.studentId} className="inline-block bg-stone-100 px-1.5 py-0.5 rounded text-[10px] mr-1 font-mono">
-                          {p.chestNo}: {p.name}
-                        </span>
-                      ))}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* Tab 3: Programmes */}
+        {/* Tab 2: Enrolled Programmes */}
         {activeReportTab === 'programmes' && (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-stone-50 border-b border-stone-200 text-stone-600 font-bold uppercase text-[10px]">
-                  <th className="py-2.5 px-3">Code</th>
-                  <th className="py-2.5 px-3">Programme Title</th>
-                  <th className="py-2.5 px-3">Venue & Time</th>
-                  <th className="py-2.5 px-3">Delegation Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-stone-100">
-                {programmes.map(p => (
-                  <tr key={p.id} className="hover:bg-stone-50/50">
-                    <td className="py-2.5 px-3 font-mono font-bold text-[#A91F35]">{p.code}</td>
-                    <td className="py-2.5 px-3 font-bold text-stone-900">{p.title}</td>
-                    <td className="py-2.5 px-3 text-stone-600">{p.venue} • {p.date}</td>
-                    <td className="py-2.5 px-3">
-                      <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-bold text-[10px]">
-                        Registered ({p.registrationDetails?.studentIds?.length || 0} Delegates)
-                      </span>
-                    </td>
+            {programmes.length === 0 ? (
+              <div className="p-8 text-center text-xs text-stone-500">
+                No programme delegations registered yet for {team.name}.
+              </div>
+            ) : (
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-stone-50 border-b border-stone-200 text-stone-600 font-bold uppercase text-[10px]">
+                    <th className="py-2.5 px-3">Code</th>
+                    <th className="py-2.5 px-3">Programme Title</th>
+                    <th className="py-2.5 px-3">Category &amp; Type</th>
+                    <th className="py-2.5 px-3">Registered Delegates</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-stone-100">
+                  {programmes.map(p => (
+                    <tr key={p.id} className="hover:bg-stone-50/50">
+                      <td className="py-2.5 px-3 font-mono font-bold text-[#A91F35]">{p.code}</td>
+                      <td className="py-2.5 px-3 font-bold text-stone-900">{p.title}</td>
+                      <td className="py-2.5 px-3 text-stone-600">{p.category} • {p.classification}</td>
+                      <td className="py-2.5 px-3">
+                        <div className="flex flex-wrap gap-1">
+                          {(p.teamParticipants || []).map(pt => (
+                            <span key={pt.studentId} className="inline-block bg-stone-100 px-1.5 py-0.5 rounded text-[10px] font-mono">
+                              {pt.chestNo}: {pt.name}
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </div>
         )}
 

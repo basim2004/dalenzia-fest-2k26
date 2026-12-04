@@ -77,19 +77,25 @@ export function registerPwaService(onUpdateAvailable) {
               }
             });
           });
+          // Re-check for updated service worker when user returns to tab without clearing storage/auth
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+              registration.update().catch(() => {});
+            }
+          });
+
+          // Reload page when new worker takes control after skipWaiting without wiping sessionStorage auth
+          let refreshing = false;
+          navigator.serviceWorker.addEventListener('controllerchange', () => {
+            if (!refreshing) {
+              refreshing = true;
+              window.location.reload();
+            }
+          });
         })
         .catch((error) => {
           console.warn('[PWA] Service worker registration failed:', error);
         });
-
-      // Reload page when new worker takes control after skipWaiting
-      let refreshing = false;
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (!refreshing) {
-          refreshing = true;
-          window.location.reload();
-        }
-      });
     });
   }
 }

@@ -98,7 +98,7 @@ export default function TeamLeaderDashboard({ teamId, onNavigateModule }) {
           { label: 'Team', value: stats.teamName, sub: `Code: ${stats.teamCode}`, icon: Shield, color: '#A91F35', mod: 'myteam' },
           { label: 'Leader', value: stats.teamLeaderName, sub: 'Squad Leader', icon: Crown, color: '#b45309', mod: 'profile' },
           { label: 'Asst Leader', value: stats.asstLeaderName, sub: 'Assistant Leader', icon: Crown, color: '#d97706', mod: 'profile' },
-          { label: 'Total Members', value: `${stats.totalTeamMembers} / 22`, sub: 'Official Roster', icon: Users, color: '#A91F35', mod: 'students' },
+          { label: 'Total Members', value: `${stats.totalTeamMembers} / 23`, sub: 'Official Roster', icon: Users, color: '#A91F35', mod: 'students' },
           { label: 'Allocated', value: stats.allocatedStudents, sub: 'Active Squad', icon: UserCheck, color: '#047857', mod: 'students' },
           { label: 'Unallocated', value: stats.unallocatedStudents || 0, sub: 'In Registry', icon: AlertCircle, color: '#4338ca', mod: 'students' },
           { label: 'Profile', value: `${stats.profileCompletion}%`, sub: 'Setup Complete', icon: Sparkles, color: '#059669', mod: 'profile' }
@@ -144,7 +144,7 @@ export default function TeamLeaderDashboard({ teamId, onNavigateModule }) {
           </button>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="p-3.5 rounded-2xl bg-blue-50/60 border border-blue-200/80 flex flex-col justify-between">
             <span className="text-[10px] font-bold uppercase tracking-wider text-blue-900">Sub Junior Category</span>
             <div className="mt-2 flex items-baseline justify-between">
@@ -174,12 +174,11 @@ export default function TeamLeaderDashboard({ teamId, onNavigateModule }) {
       {/* 3. QUICK ACTION SHORTCUTS */}
       <div className="bg-white rounded-3xl p-5 sm:p-6 border border-stone-200 shadow-xs space-y-4">
         <h2 className="text-base font-bold text-stone-900 font-serif">Squad Management Shortcuts</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {[
-            { label: 'Add Existing Student', icon: UserCheck, mod: 'students', color: '#A91F35' },
-            { label: 'Register Competition', icon: Trophy, mod: 'competitions', color: '#d97706' },
-            { label: 'Register Programme', icon: Calendar, mod: 'programmes', color: '#4338ca' },
-            { label: 'View Published Results', icon: Award, mod: 'results', color: '#047857' },
+            { label: 'Squad Allocation', icon: UserCheck, mod: 'students', color: '#A91F35' },
+            { label: 'Programme Registration', icon: Calendar, mod: 'programmes', color: '#4338ca' },
+            { label: 'Published Results', icon: Award, mod: 'results', color: '#047857' },
             { label: 'Export Squad Reports', icon: FileSpreadsheet, mod: 'reports', color: '#0284c7' }
           ].map((act, i) => {
             const Icon = act.icon;
@@ -232,17 +231,17 @@ export default function TeamLeaderDashboard({ teamId, onNavigateModule }) {
                 >
                   <div className="flex items-center gap-2.5">
                     <div className="w-8 h-8 rounded-xl bg-[#A91F35] text-white flex items-center justify-center font-bold text-xs">
-                      {s.name.charAt(0)}
+                      {(s.name || 'S').charAt(0)}
                     </div>
                     <div>
                       <div className="text-xs font-bold text-stone-900">{s.name}</div>
                       <div className="text-[10px] text-stone-500 font-mono">
-                        Chest No: <strong className="text-[#A91F35]">{s.chestNo}</strong> | {s.category}
+                        Chest No: <strong className="text-[#A91F35]">{s.chestNo}</strong> | {s.classCategory || s.category || 'Member'}
                       </div>
                     </div>
                   </div>
                   <span className="text-[10px] font-bold text-stone-600 bg-white px-2 py-0.5 rounded-md border border-stone-200">
-                    {s.compCategory || 'Active'}
+                    {s.classCategory || 'Active'}
                   </span>
                 </div>
               ))
@@ -250,15 +249,15 @@ export default function TeamLeaderDashboard({ teamId, onNavigateModule }) {
           </div>
         </div>
 
-        {/* Right: Competition Registrations */}
+        {/* Right: Registered Programmes */}
         <div className="bg-white rounded-3xl p-5 sm:p-6 border border-stone-200 shadow-xs space-y-4">
           <div className="flex items-center justify-between border-b border-stone-100 pb-3">
             <div className="flex items-center gap-2">
               <Trophy className="w-5 h-5 text-amber-600" />
-              <h3 className="text-base font-bold text-stone-900 font-serif">Registered Competitions</h3>
+              <h3 className="text-base font-bold text-stone-900 font-serif">Registered Programmes</h3>
             </div>
             <button
-              onClick={() => onNavigateModule && onNavigateModule('competitions')}
+              onClick={() => onNavigateModule && onNavigateModule('programmes')}
               className="text-xs font-bold text-[#A91F35] hover:text-[#8B1A2C] flex items-center gap-1"
             >
               <span>View All</span>
@@ -269,7 +268,7 @@ export default function TeamLeaderDashboard({ teamId, onNavigateModule }) {
           <div className="space-y-2">
             {stats.recentRegistrations.length === 0 ? (
               <div className="p-6 text-center text-xs text-stone-500">
-                No competition registrations recorded yet. Click 'View All' to register candidates.
+                No programme registrations recorded yet. Click 'View All' to register delegates.
               </div>
             ) : (
               stats.recentRegistrations.map((comp) => (
@@ -280,7 +279,7 @@ export default function TeamLeaderDashboard({ teamId, onNavigateModule }) {
                   <div className="space-y-0.5">
                     <div className="text-xs font-bold text-stone-900 line-clamp-1">{comp.competitionTitle}</div>
                     <div className="text-[10px] text-stone-500 font-mono">
-                      {comp.competitionCode} • {comp.venue}
+                      {comp.competitionCode} • {comp.venue || 'Venue Not Configured'}
                     </div>
                   </div>
                   <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full shrink-0">

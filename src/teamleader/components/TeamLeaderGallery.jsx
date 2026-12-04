@@ -12,20 +12,28 @@ import {
 import { festivalStore } from '../../admin/data/festivalStore';
 
 export default function TeamLeaderGallery() {
-  const [albums, setAlbums] = useState(() => festivalStore.getGalleryAlbums());
-  const [mediaList, setMediaList] = useState(() => festivalStore.getGalleryMedia());
+  const [albums, setAlbums] = useState(() => {
+    const res = festivalStore.getPublicGalleryAlbums();
+    return Array.isArray(res) ? res : [];
+  });
+  const [mediaList, setMediaList] = useState(() => {
+    const res = festivalStore.getPublicGalleryMedia();
+    return Array.isArray(res) ? res : (Array.isArray(res?.media) ? res.media : []);
+  });
   const [selectedAlbumId, setSelectedAlbumId] = useState('all');
   const [previewMedia, setPreviewMedia] = useState(null);
 
   useEffect(() => {
     const unsub = festivalStore.subscribe(() => {
-      setAlbums(festivalStore.getGalleryAlbums());
-      setMediaList(festivalStore.getGalleryMedia());
+      const nextAlbums = festivalStore.getPublicGalleryAlbums();
+      const nextMedia = festivalStore.getPublicGalleryMedia();
+      setAlbums(Array.isArray(nextAlbums) ? nextAlbums : []);
+      setMediaList(Array.isArray(nextMedia) ? nextMedia : (Array.isArray(nextMedia?.media) ? nextMedia.media : []));
     });
     return () => unsub();
   }, []);
 
-  const filteredMedia = mediaList.filter(m => {
+  const filteredMedia = (Array.isArray(mediaList) ? mediaList : []).filter(m => {
     const matchAlbum = selectedAlbumId === 'all' || m.albumId === selectedAlbumId;
     return matchAlbum && (m.status === 'Published' || !m.status);
   });
@@ -131,12 +139,20 @@ export default function TeamLeaderGallery() {
               </div>
 
               <div className="aspect-16/9 bg-black flex items-center justify-center p-2">
-                <img
-                  src={previewMedia.url || '/assets/dalenzia_fest_logo.png'}
-                  alt={previewMedia.title}
-                  className="max-h-full max-w-full object-contain"
-                  onError={(e) => { e.target.src = '/assets/dalenzia_fest_logo.png'; }}
-                />
+                {previewMedia.type === 'video' && previewMedia.url ? (
+                  <video
+                    src={previewMedia.url}
+                    controls
+                    className="max-h-full max-w-full"
+                  />
+                ) : (
+                  <img
+                    src={previewMedia.url || '/assets/dalenzia_fest_logo.png'}
+                    alt={previewMedia.title}
+                    className="max-h-full max-w-full object-contain"
+                    onError={(e) => { e.target.src = '/assets/dalenzia_fest_logo.png'; }}
+                  />
+                )}
               </div>
 
               <div className="p-4 bg-white text-xs text-stone-600 flex justify-between items-center">

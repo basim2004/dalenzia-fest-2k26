@@ -14,6 +14,7 @@ import {
   Lock
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
+import { unifiedChangePassword } from '../../services/unifiedAuthService';
 
 export default function TeamLeaderProfile({ teamId, leaderSession, onLogout }) {
   const [profile, setProfile] = useState(() => festivalStore.getTeamLeaderProfile(teamId));
@@ -24,6 +25,7 @@ export default function TeamLeaderProfile({ teamId, leaderSession, onLogout }) {
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
 
   // Toast
   const [toast, setToast] = useState(null);
@@ -43,7 +45,7 @@ export default function TeamLeaderProfile({ teamId, leaderSession, onLogout }) {
     }
   };
 
-  const handleChangePassword = (e) => {
+  const handleChangePassword = async (e) => {
     e.preventDefault();
     if (newPassword !== confirmPassword) {
       showToast('New password and confirmation do not match.', 'error');
@@ -54,14 +56,17 @@ export default function TeamLeaderProfile({ teamId, leaderSession, onLogout }) {
       return;
     }
 
+    setIsChangingPassword(true);
     try {
-      festivalStore.updateTeamLeaderPassword(teamId, oldPassword, newPassword);
+      await unifiedChangePassword('TEAM_LEADER', teamId, oldPassword, newPassword);
       setOldPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      showToast('Password changed successfully!');
+      showToast('Password updated and synchronized securely!');
     } catch (err) {
-      showToast(err.message, 'error');
+      showToast(err.message || 'Failed to update password.', 'error');
+    } finally {
+      setIsChangingPassword(false);
     }
   };
 
@@ -240,9 +245,10 @@ export default function TeamLeaderProfile({ teamId, leaderSession, onLogout }) {
             <div className="pt-2">
               <button
                 type="submit"
-                className="px-5 py-2 rounded-xl bg-stone-900 hover:bg-black text-white font-bold shadow-xs transition-colors"
+                disabled={isChangingPassword}
+                className="px-5 py-2 rounded-xl bg-stone-900 hover:bg-black disabled:opacity-50 text-white font-bold shadow-xs transition-colors"
               >
-                Update Password
+                {isChangingPassword ? 'Updating...' : 'Update Password'}
               </button>
             </div>
           </form>

@@ -22,9 +22,11 @@ export default function TeamLeaderGuests() {
   }, []);
 
   const filteredGuests = guests.filter(g =>
-    g.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    (g.designation || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-    (g.organization || '').toLowerCase().includes(searchQuery.toLowerCase())
+    g && (
+      String(g.name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+      String(g.designation || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+      String(g.organization || '').toLowerCase().includes(searchQuery.toLowerCase())
+    )
   );
 
   return (
@@ -74,7 +76,7 @@ export default function TeamLeaderGuests() {
             >
               <div className="flex items-center gap-3">
                 <div className="w-12 h-12 rounded-2xl bg-[#A91F35] text-[#E6A916] flex items-center justify-center font-serif font-black text-base shadow-sm shrink-0">
-                  {g.name.charAt(0)}
+                  {(g.name || 'G').charAt(0)}
                 </div>
                 <div className="space-y-0.5">
                   <h3 className="font-bold text-stone-900 text-sm leading-tight">{g.name}</h3>
