@@ -223,7 +223,7 @@ export default function TeamCharterPdfModal({ isOpen, onClose, highlightTeamId =
                 {/* Header Pill */}
                 <div className="bg-[#E6A916] text-white py-3 px-4 text-center">
                   <h2 className="text-xl sm:text-2xl font-black uppercase tracking-wider">
-                    {team2?.name || 'TEAM 2'}
+                    {team2?.name || 'PHOENIX'}
                   </h2>
                 </div>
 
@@ -231,7 +231,7 @@ export default function TeamCharterPdfModal({ isOpen, onClose, highlightTeamId =
                 <div className="p-4 bg-amber-50/50 border-b border-amber-100 space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-black text-[#D97706]">
-                      (L) {team2?.leader || 'Hashim'}
+                      (L) {team2?.leader || 'Irfan'}
                     </span>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-800">
                       Senior
@@ -239,7 +239,7 @@ export default function TeamCharterPdfModal({ isOpen, onClose, highlightTeamId =
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-black text-[#D97706]">
-                      (AL) {team2?.asstLeader || 'Irfan Edayyur'}
+                      (AL) {team2?.asstLeader || 'Hashim'}
                     </span>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-800">
                       Senior

@@ -30,6 +30,17 @@ import {
 import { festivalStore } from '../admin/data/festivalStore';
 import { subscribeToTeams } from '../firebase/firebaseService';
 
+function normalizePublicTeamName(rawName, teamId = '') {
+  const s = String(rawName || '').trim().toLowerCase();
+  if (teamId === 'team-1' || s.includes('dazzler') || s.includes('victoria') || s === 'team 1') {
+    return 'VICTORIA';
+  }
+  if (teamId === 'team-2' || s.includes('dynamo') || s.includes('phoenix') || s === 'team 2') {
+    return 'PHOENIX';
+  }
+  return rawName ? String(rawName).trim() : '-';
+}
+
 function normalizePublishedResultItem(raw) {
   if (!raw || typeof raw !== 'object') return null;
 
@@ -40,7 +51,7 @@ function normalizePublishedResultItem(raw) {
         rankNum: p?.rankNum || idx + 1,
         name: p?.name || 'TBA',
         chestNo: p?.chestNo || '-',
-        team: p?.team || p?.teamName || '-',
+        team: normalizePublicTeamName(p?.team || p?.teamName, p?.teamId),
         pts: p?.pts ?? p?.points ?? 0,
         grade: p?.grade || '-'
       }))
@@ -50,7 +61,7 @@ function normalizePublishedResultItem(raw) {
           rankNum: 1,
           name: raw.firstPrize.name || 'Winner',
           chestNo: raw.firstPrize.chestNo || '-',
-          team: raw.firstPrize.teamName || raw.firstPrize.team || '-',
+          team: normalizePublicTeamName(raw.firstPrize.teamName || raw.firstPrize.team, raw.firstPrize.teamId),
           pts: raw.firstPrize.points ?? 0,
           grade: raw.firstPrize.grade || '-'
         },
@@ -59,7 +70,7 @@ function normalizePublishedResultItem(raw) {
           rankNum: 2,
           name: raw.secondPrize.name || 'Runner-Up',
           chestNo: raw.secondPrize.chestNo || '-',
-          team: raw.secondPrize.teamName || raw.secondPrize.team || '-',
+          team: normalizePublicTeamName(raw.secondPrize.teamName || raw.secondPrize.team, raw.secondPrize.teamId),
           pts: raw.secondPrize.points ?? 0,
           grade: raw.secondPrize.grade || '-'
         },
@@ -68,7 +79,7 @@ function normalizePublishedResultItem(raw) {
           rankNum: 3,
           name: raw.thirdPrize.name || 'Third Place',
           chestNo: raw.thirdPrize.chestNo || '-',
-          team: raw.thirdPrize.teamName || raw.thirdPrize.team || '-',
+          team: normalizePublicTeamName(raw.thirdPrize.teamName || raw.thirdPrize.team, raw.thirdPrize.teamId),
           pts: raw.thirdPrize.points ?? 0,
           grade: raw.thirdPrize.grade || '-'
         }
@@ -156,7 +167,12 @@ export default function ResultsPage({
 
   // Dynamic genuine team standings from approved scores
   const sortedTeams = useMemo(() => {
-    return [...teamsList].sort((a, b) => (b.points || 0) - (a.points || 0));
+    return [...teamsList]
+      .map((t) => ({
+        ...t,
+        name: normalizePublicTeamName(t?.name, t?.id)
+      }))
+      .sort((a, b) => (b.points || 0) - (a.points || 0));
   }, [teamsList]);
 
   const topTeam = sortedTeams[0] || { name: 'VICTORIA', points: 0, leader: 'Noufal', members: 23 };
@@ -633,10 +649,10 @@ export default function ResultsPage({
                           SQUAD 01 • 🏆 VICTORIA
                         </span>
                         <h3 className="text-3xl font-serif font-black text-stone-900 mt-2">
-                          {dazzlers.name}
+                          🏆 {normalizePublicTeamName(dazzlers.name, 'team-1')}
                         </h3>
                         <p className="text-xs text-stone-600 font-medium">
-                          Leader: <strong className="text-stone-900">{dazzlers.leader || 'Noufal'}</strong> • {dazzlers.members || 22} Registered Scholars
+                          Leader: <strong className="text-stone-900">{dazzlers.leader || 'Noufal'}</strong> • {dazzlers.members || 23} Registered Scholars
                         </p>
                       </div>
                       <div className="w-14 h-14 rounded-2xl bg-[#E6A916]/20 border-2 border-[#E6A916] flex items-center justify-center text-amber-700 shadow-sm">
@@ -682,7 +698,7 @@ export default function ResultsPage({
                           SQUAD 02 • 🔥 PHOENIX
                         </span>
                         <h3 className="text-3xl font-serif font-black text-stone-900 mt-2">
-                          {dynamos.name}
+                          🔥 {normalizePublicTeamName(dynamos.name, 'team-2')}
                         </h3>
                         <p className="text-xs text-stone-600 font-medium">
                           Leader: <strong className="text-stone-900">{dynamos.leader || 'Irfan'}</strong> • {dynamos.members || 23} Registered Scholars
@@ -832,7 +848,7 @@ export default function ResultsPage({
                                 <div className="text-[10px] font-mono text-stone-500">Chest No: {s.chestNo}</div>
                               </td>
                               <td className="p-3.5 font-medium">{s.category}</td>
-                              <td className="p-3.5 font-semibold text-stone-800">{s.teamName}</td>
+                              <td className="p-3.5 font-semibold text-stone-800">{normalizePublicTeamName(s.teamName, s.teamId)}</td>
                               <td className="p-3.5 text-center font-mono text-[11px]">
                                 {s.firstPlaces}🥇 · {s.secondPlaces}🥈 · {s.thirdPlaces}🥉
                               </td>
@@ -1208,7 +1224,7 @@ export default function ResultsPage({
                         {scholar.points} PTS
                       </div>
                       <div className="text-xs font-semibold text-stone-600">
-                        Chest No: <span className="font-mono text-stone-800">{scholar.chestNo}</span> · Squad: <span className="text-[#A91F35] font-bold">{scholar.teamName}</span>
+                        Chest No: <span className="font-mono text-stone-800">{scholar.chestNo}</span> · Squad: <span className="text-[#A91F35] font-bold">{normalizePublicTeamName(scholar.teamName, scholar.teamId)}</span>
                       </div>
                       <div className="text-xs text-stone-500 font-medium pt-1">
                         <span className="font-bold text-stone-700">Podiums:</span> {scholar.firstPlaces}🥇 · {scholar.secondPlaces}🥈 · {scholar.thirdPlaces}🥉
