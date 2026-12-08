@@ -122,7 +122,7 @@ async function run() {
   assert(validateParticipantRegistration({ student: subJrStu, competition: cGen }).allowed === true, 'GENERAL allows Sub Junior');
   assert(validateParticipantRegistration({ student: jrStu, competition: cGen }).allowed === true, 'GENERAL allows Junior');
   assert(validateParticipantRegistration({ student: srStu, competition: cGen }).allowed === true, 'GENERAL allows Senior');
-  assert(validateParticipantRegistration({ student: srStuDy, competition: cGen }).allowed === true, 'GENERAL allows Dynamos Senior');
+  assert(validateParticipantRegistration({ student: srStuDy, competition: cGen }).allowed === true, 'GENERAL allows PHOENIX Senior');
   assert(subJrStu.classCategory === 'Sub Junior' && jrStu.classCategory === 'Junior' && srStu.classCategory === 'Senior', 'Student profile categories remain unchanged');
 
   // Test 7: Changing ON STAGE <-> OFF STAGE leaves category and studentAgeCategory untouched

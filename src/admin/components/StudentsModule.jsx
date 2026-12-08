@@ -1612,8 +1612,8 @@ function OfficialIdCardModalPreview({ student, onClose }) {
     if (!student) return null;
     const rawTeam = student.teamName || student.team;
     const teamString = typeof rawTeam === 'object' && rawTeam !== null
-      ? (rawTeam.displayName || rawTeam.name || 'Dynamos')
-      : (typeof rawTeam === 'string' && rawTeam.trim() ? rawTeam : 'Dynamos');
+      ? (rawTeam.displayName || rawTeam.name || 'PHOENIX')
+      : (typeof rawTeam === 'string' && rawTeam.trim() ? rawTeam : 'PHOENIX');
 
     const rawCategory = student.category || student.classCategory;
     const categoryString = typeof rawCategory === 'object' && rawCategory !== null

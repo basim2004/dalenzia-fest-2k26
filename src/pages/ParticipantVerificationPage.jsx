@@ -369,7 +369,7 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
                 {/* Squad */}
                 <div className="p-3 rounded-2xl bg-white/10 backdrop-blur-sm border border-white/10">
                   <div className="text-[10px] uppercase font-bold text-[#E5A91A] tracking-wider">Assigned Squad</div>
-                  <div className="text-sm font-black text-white mt-0.5">{participant.teamName || participant.team || 'Dynamos'}</div>
+                  <div className="text-sm font-black text-white mt-0.5">{participant.teamName || participant.team || 'PHOENIX'}</div>
                 </div>
 
                 {/* Category */}

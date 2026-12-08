@@ -119,7 +119,7 @@ export default function FestivalNumbers() {
     return 77;
   }, []);
 
-  // 3. TOTAL TEAMS (Live Firebase / store count of active official teams: Dazzlers & Dynamos)
+  // 3. TOTAL TEAMS (Live Firebase / store count of active official teams: VICTORIA & PHOENIX)
   const [teamsCount, setTeamsCount] = useState(() => {
     const localTeams = festivalStore.getTeams ? festivalStore.getTeams() : [];
     const active = localTeams.filter(t => t.status !== 'Inactive');

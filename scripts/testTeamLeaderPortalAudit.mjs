@@ -64,8 +64,8 @@ async function run() {
   assert(adminSrc.includes('competitions'), 'Admin Competition Management untouched');
   assert(appSrc.includes("hash.startsWith('#teamleader/')"), 'App.jsx preserves #teamleader/... sub-routes across refresh');
 
-  const dzSession = { role: 'TEAM_LEADER', teamId: 'team-1', name: 'Noufal', teamName: 'Dazzlers' };
-  const dySession = { role: 'TEAM_LEADER', teamId: 'team-2', name: 'Hashim', teamName: 'Dynamos' };
+  const dzSession = { role: 'TEAM_LEADER', teamId: 'team-1', name: 'Noufal', teamName: 'VICTORIA' };
+  const dySession = { role: 'TEAM_LEADER', teamId: 'team-2', name: 'Irfan', teamName: 'PHOENIX' };
 
   // 2. Test scoped Firebase fetches for Team Leaders
   await festivalStore.refreshStudentsFromFirebase({ role: 'TEAM_LEADER', teamId: 'team-1' });
@@ -165,7 +165,7 @@ async function run() {
 
   // 5. Verify Dashboard stats, Results, Leaderboard, Schedule, Guests, Announcements, Gallery, Posters, Reports, Helpdesk getters work safely
   const stats = festivalStore.getTeamLeaderDashboardStats('team-1');
-  assert(stats.teamName === 'Dazzlers' && stats.totalTeamMembers === 23, 'Dashboard stats valid for Dazzlers (23)');
+  assert(stats.teamName === 'VICTORIA' && stats.totalTeamMembers === 23, 'Dashboard stats valid for VICTORIA (23)');
   const sched = festivalStore.getTeamLeaderSchedule('team-1');
   assert(Array.isArray(sched.confirmedEvents) && sched.confirmedEvents.length >= 7, 'Master Schedule loaded confirmed events');
   const rep = festivalStore.getTeamReportsData('team-1');

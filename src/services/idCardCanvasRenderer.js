@@ -133,8 +133,8 @@ export async function renderStudentCardToCanvas(canvas, student, options = {}) {
 
   // 4. Draw Team (Dynamic Field 2 - English only, centered in gold pill)
   const resolveTeamName = (val) => {
-    if (!val) return 'Dynamos';
-    if (typeof val === 'object') return val.displayName || val.name || 'Dynamos';
+    if (!val) return 'PHOENIX';
+    if (typeof val === 'object') return val.displayName || val.name || 'PHOENIX';
     return String(val);
   };
   const rawTeam = resolveTeamName(student.team || student.teamName).toUpperCase();

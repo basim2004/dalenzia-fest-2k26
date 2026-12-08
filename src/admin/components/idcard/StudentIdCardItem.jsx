@@ -135,8 +135,8 @@ export default function StudentIdCardItem({
           <div className="text-[11px] text-stone-500 flex items-center gap-2 mt-0.5">
             <span className="font-bold text-amber-700">
               {typeof (student.team || student.teamName) === 'object' && (student.team || student.teamName) !== null
-                ? ((student.team || student.teamName).displayName || (student.team || student.teamName).name || 'Dynamos')
-                : (student.team || student.teamName || 'Dynamos')}
+                ? ((student.team || student.teamName).displayName || (student.team || student.teamName).name || 'PHOENIX')
+                : (student.team || student.teamName || 'PHOENIX')}
             </span>
             <span>•</span>
             <span>

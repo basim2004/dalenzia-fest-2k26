@@ -623,7 +623,7 @@ export default function DashboardView({ onNavigateModule }) {
                     {stats?.studentOverview?.assignedToTeams || 46} / {stats?.studentOverview?.totalActual || 46} Scholars
                   </div>
                   <div className="text-[10px] text-stone-500 mt-0.5">
-                    Dazzlers: 23 • Dynamos: 23
+                    🏆 VICTORIA: 23 • 🔥 PHOENIX: 23
                   </div>
                 </div>
 

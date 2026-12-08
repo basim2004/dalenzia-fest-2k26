@@ -57,7 +57,7 @@ export default function OfficialCandidatePass({
   const displayChestNo = student?.chestNo ? (String(student.chestNo).startsWith('C-') ? String(student.chestNo) : `C-${student.chestNo}`) : 'C-000';
   const cleanId = String(student?.id || student?.studentId || 'STU-1001');
   const cleanCategory = resolveText(student?.classCategory || student?.category, 'Senior');
-  const cleanSquad = resolveText(student?.teamName || student?.team, 'Dynamos');
+  const cleanSquad = resolveText(student?.teamName || student?.team, 'PHOENIX');
   const cleanInstitution = resolveText(student?.institution || ID_CARD_CONFIG.festival.institution, 'Dalailussunna Dars, Ayiroor');
   const categoryLetter = getCategoryLetter(cleanCategory);
 

@@ -159,8 +159,8 @@ export default function ResultsPage({
     return [...teamsList].sort((a, b) => (b.points || 0) - (a.points || 0));
   }, [teamsList]);
 
-  const topTeam = sortedTeams[0] || { name: 'Dazzlers', points: 0, leader: 'Noufal', members: 22 };
-  const secondTeam = sortedTeams[1] || { name: 'Dynamos', points: 0, leader: 'Hashim', members: 22 };
+  const topTeam = sortedTeams[0] || { name: 'VICTORIA', points: 0, leader: 'Noufal', members: 23 };
+  const secondTeam = sortedTeams[1] || { name: 'PHOENIX', points: 0, leader: 'Irfan', members: 23 };
   const hasApprovedScores = (topTeam.points || 0) > 0 || (secondTeam.points || 0) > 0;
   const isPointsTied = (topTeam.points || 0) === (secondTeam.points || 0);
   const pointsLead = Math.abs((topTeam.points || 0) - (secondTeam.points || 0));
@@ -444,7 +444,7 @@ export default function ResultsPage({
                           ? `Lead: ${topTeam.name} (${topTeam.points || 0} PTS)`
                           : hasApprovedScores && isPointsTied
                           ? `Tied: ${topTeam.name} & ${secondTeam.name} (${topTeam.points || 0} PTS)`
-                          : 'Standings: Dazzlers vs Dynamos'}
+                          : 'Standings: 🏆 VICTORIA vs 🔥 PHOENIX'}
                       </div>
                     </div>
                   </div>
@@ -603,14 +603,14 @@ export default function ResultsPage({
           </div>
 
           {(() => {
-            const dazzlers = teamsList.find(t => t.id === 'team-1' || t.name === 'Dazzlers') || teamsList[0] || { name: 'Dazzlers', points: 0, color: '#E6A916', leader: 'Noufal', members: 22 };
-            const dynamos = teamsList.find(t => t.id === 'team-2' || t.name === 'Dynamos') || teamsList[1] || { name: 'Dynamos', points: 0, color: '#A91F35', leader: 'Hashim', members: 22 };
+            const dazzlers = teamsList.find(t => t.id === 'team-1' || t.name === 'VICTORIA' || t.name === 'Dazzlers') || teamsList[0] || { name: 'VICTORIA', points: 0, color: '#E6A916', leader: 'Noufal', members: 23 };
+            const dynamos = teamsList.find(t => t.id === 'team-2' || t.name === 'PHOENIX' || t.name === 'Dynamos') || teamsList[1] || { name: 'PHOENIX', points: 0, color: '#A91F35', leader: 'Irfan', members: 23 };
             
             const totalPoints = (dazzlers.points || 0) + (dynamos.points || 0);
             const dazzlersPct = totalPoints > 0 ? Math.round((dazzlers.points / totalPoints) * 100) : 50;
             const dynamosPct = totalPoints > 0 ? (100 - dazzlersPct) : 50;
             const pointsDiff = Math.abs((dazzlers.points || 0) - (dynamos.points || 0));
-            const leaderName = (dazzlers.points || 0) > (dynamos.points || 0) ? 'Dazzlers' : ((dynamos.points || 0) > (dazzlers.points || 0) ? 'Dynamos' : 'Tied');
+            const leaderName = (dazzlers.points || 0) > (dynamos.points || 0) ? 'VICTORIA' : ((dynamos.points || 0) > (dazzlers.points || 0) ? 'PHOENIX' : 'Tied');
 
             const categoryStandings = festivalStore.getCategoryLeaderboard();
             const studentStandings = festivalStore.getStudentLeaderboard();
@@ -630,7 +630,7 @@ export default function ResultsPage({
                     <div className="flex items-start justify-between">
                       <div className="space-y-1">
                         <span className="px-3 py-1 rounded-full bg-[#E6A916] text-stone-950 text-[10px] font-black uppercase tracking-wider">
-                          SQUAD 01 • DAZZLERS
+                          SQUAD 01 • 🏆 VICTORIA
                         </span>
                         <h3 className="text-3xl font-serif font-black text-stone-900 mt-2">
                           {dazzlers.name}
@@ -661,7 +661,7 @@ export default function ResultsPage({
 
                     <div className="text-xs text-stone-600 flex items-center justify-between pt-2 border-t border-stone-200">
                       <span>Official Squad Color: <strong>Gold (#E6A916)</strong></span>
-                      {leaderName === 'Dazzlers' && pointsDiff > 0 && (
+                      {leaderName === 'VICTORIA' && pointsDiff > 0 && (
                         <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
                           Leading by +{pointsDiff} pts
                         </span>
@@ -679,13 +679,13 @@ export default function ResultsPage({
                     <div className="flex items-start justify-between">
                       <div className="space-y-1">
                         <span className="px-3 py-1 rounded-full bg-[#A91F35] text-white text-[10px] font-black uppercase tracking-wider">
-                          SQUAD 02 • DYNAMOS
+                          SQUAD 02 • 🔥 PHOENIX
                         </span>
                         <h3 className="text-3xl font-serif font-black text-stone-900 mt-2">
                           {dynamos.name}
                         </h3>
                         <p className="text-xs text-stone-600 font-medium">
-                          Leader: <strong className="text-stone-900">{dynamos.leader || 'Hashim'}</strong> • {dynamos.members || 22} Registered Scholars
+                          Leader: <strong className="text-stone-900">{dynamos.leader || 'Irfan'}</strong> • {dynamos.members || 23} Registered Scholars
                         </p>
                       </div>
                       <div className="w-14 h-14 rounded-2xl bg-[#A91F35]/20 border-2 border-[#A91F35] flex items-center justify-center text-[#A91F35] shadow-sm">
@@ -710,7 +710,7 @@ export default function ResultsPage({
 
                     <div className="text-xs text-stone-600 flex items-center justify-between pt-2 border-t border-stone-200">
                       <span>Official Squad Color: <strong>Crimson (#A91F35)</strong></span>
-                      {leaderName === 'Dynamos' && pointsDiff > 0 && (
+                      {leaderName === 'PHOENIX' && pointsDiff > 0 && (
                         <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
                           Leading by +{pointsDiff} pts
                         </span>
@@ -722,11 +722,11 @@ export default function ResultsPage({
                 {/* LIVE DUAL SQUAD COMPARISON BAR */}
                 <div className="p-6 rounded-3xl bg-white border border-stone-200 shadow-sm space-y-3">
                   <div className="flex items-center justify-between text-xs font-bold text-stone-700">
-                    <span className="text-[#E6A916]">Dazzlers ({dazzlersPct}%)</span>
+                    <span className="text-[#E6A916]">🏆 VICTORIA ({dazzlersPct}%)</span>
                     <span className="text-stone-500 uppercase font-mono text-[10px]">
                       {pointsDiff === 0 ? 'Teams Tied in Points' : `${leaderName} Lead by ${pointsDiff} Points`}
                     </span>
-                    <span className="text-[#A91F35]">Dynamos ({dynamosPct}%)</span>
+                    <span className="text-[#A91F35]">🔥 PHOENIX ({dynamosPct}%)</span>
                   </div>
                   <div className="h-4 w-full bg-stone-100 rounded-full overflow-hidden flex shadow-inner">
                     <div style={{ width: `${dazzlersPct}%` }} className="bg-[#E6A916] transition-all duration-700" />
@@ -753,8 +753,8 @@ export default function ResultsPage({
                           <th className="p-3.5">Category</th>
                           <th className="p-3.5">Total Events</th>
                           <th className="p-3.5">Published Results</th>
-                          <th className="p-3.5 text-center text-[#E6A916]">Dazzlers Pts</th>
-                          <th className="p-3.5 text-center text-[#A91F35]">Dynamos Pts</th>
+                          <th className="p-3.5 text-center text-[#E6A916]">🏆 VICTORIA Pts</th>
+                          <th className="p-3.5 text-center text-[#A91F35]">🔥 PHOENIX Pts</th>
                           <th className="p-3.5 text-right">Category Status</th>
                         </tr>
                       </thead>
@@ -937,7 +937,7 @@ export default function ResultsPage({
               </h3>
               <p className="text-xs text-stone-500">
                 {searchQuery
-                  ? 'Try searching for candidate name, chest number, squad (Dazzlers or Dynamos), or event title.'
+                  ? 'Try searching for candidate name, chest number, squad (VICTORIA or PHOENIX), or event title.'
                   : 'Certified competition results will appear here in real-time once verified by the Convener Secretariat.'}
               </p>
             </div>

@@ -56,7 +56,7 @@ export function parseRosterCsv(csvText) {
     const chestNo = getVal(cells, ['Chest No', 'ChestNo', 'chest_no'], '');
     const fullName = getVal(cells, ['Full Name', 'FullName', 'Name', 'Student Name'], 'Candidate');
     const category = getVal(cells, ['Category', 'Class Category', 'ClassCategory'], 'Senior');
-    const team = getVal(cells, ['Team', 'Team Name', 'Squad'], 'Dynamos');
+    const team = getVal(cells, ['Team', 'Team Name', 'Squad'], 'PHOENIX');
     const dob = getVal(cells, ['DOB', 'Date of Birth'], '');
     const institution = getVal(cells, ['Institution', 'School', 'Madrasa'], ID_CARD_CONFIG.festival.institution);
     const phone = getVal(cells, ['Phone', 'Mobile'], '');

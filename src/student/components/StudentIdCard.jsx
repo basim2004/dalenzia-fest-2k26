@@ -24,8 +24,8 @@ export default function StudentIdCard({ studentSession }) {
       if (data) {
         const rawTeam = data.teamName || data.team;
         const teamStr = typeof rawTeam === 'object' && rawTeam !== null
-          ? (rawTeam.displayName || rawTeam.name || 'Dynamos')
-          : (typeof rawTeam === 'string' && rawTeam.trim() ? rawTeam : 'Dynamos');
+          ? (rawTeam.displayName || rawTeam.name || 'PHOENIX')
+          : (typeof rawTeam === 'string' && rawTeam.trim() ? rawTeam : 'PHOENIX');
 
         const rawCat = data.classCategory || data.category;
         const catStr = typeof rawCat === 'object' && rawCat !== null

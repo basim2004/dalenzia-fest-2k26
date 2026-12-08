@@ -90,7 +90,7 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
           chestNo: chest,
           fullName: s.name || 'Candidate',
           category: s.classCategory || 'Senior',
-          team: s.teamName || 'Dynamos',
+          team: s.teamName || 'PHOENIX',
           dob: s.dob || '2008-05-15',
           institution: s.institution || ID_CARD_CONFIG.festival.institution,
           phone: s.phone || '',
@@ -602,7 +602,7 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/10 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] font-bold text-stone-400">Team-Wise A3:</span>
-            {['Dazzlers', 'Dynamos'].map(teamName => (
+            {['VICTORIA', 'PHOENIX'].map(teamName => (
               <button
                 key={teamName}
                 onClick={() => handleExportTeamPdf(teamName)}
@@ -653,8 +653,8 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
           className="px-3 py-2 rounded-2xl bg-stone-50 border border-stone-200 text-xs font-semibold text-stone-700 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
         >
           <option value="all">All Teams (Squads)</option>
-          <option value="Dazzlers">Dazzlers</option>
-          <option value="Dynamos">Dynamos</option>
+          <option value="VICTORIA">VICTORIA</option>
+          <option value="PHOENIX">PHOENIX</option>
         </select>
 
         {/* Category Filter (Category-wise generation) */}
@@ -823,7 +823,7 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
                 <p className="text-xs text-stone-400">
                   {typeof (previewStudent.team || previewStudent.teamName) === 'object' && (previewStudent.team || previewStudent.teamName) !== null
                     ? ((previewStudent.team || previewStudent.teamName).displayName || (previewStudent.team || previewStudent.teamName).name)
-                    : (previewStudent.team || previewStudent.teamName || 'Dynamos')} • {typeof (previewStudent.category || previewStudent.classCategory) === 'object' && (previewStudent.category || previewStudent.classCategory) !== null
+                    : (previewStudent.team || previewStudent.teamName || 'PHOENIX')} • {typeof (previewStudent.category || previewStudent.classCategory) === 'object' && (previewStudent.category || previewStudent.classCategory) !== null
                     ? ((previewStudent.category || previewStudent.classCategory).displayName || (previewStudent.category || previewStudent.classCategory).name)
                     : (previewStudent.category || previewStudent.classCategory || 'Senior')} • Official Event Credential
                 </p>
@@ -1049,12 +1049,12 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
                 <div>
                   <label className="font-bold text-stone-700 block mb-1">3. Team (Squad)</label>
                   <select
-                    value={editingStudent.team || editingStudent.teamName || 'Dynamos'}
+                    value={editingStudent.team || editingStudent.teamName || 'PHOENIX'}
                     onChange={(e) => setEditingStudent({ ...editingStudent, team: e.target.value, teamName: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-stone-200 font-bold"
                   >
-                    <option value="Dazzlers">Dazzlers</option>
-                    <option value="Dynamos">Dynamos</option>
+                    <option value="VICTORIA">VICTORIA</option>
+                    <option value="PHOENIX">PHOENIX</option>
                   </select>
                 </div>
                 <div>

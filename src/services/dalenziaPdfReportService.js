@@ -1370,8 +1370,8 @@ export async function generateCompetitionParticipationPdf({
   if (mode === 'individual' && scopedComps.length === 1) {
     const comp = scopedComps[0];
     const pts = comp._scopedParticipants;
-    const dazzlersCnt = pts.filter((p) => p.teamId === 'team-1' || String(p.teamName || '').toLowerCase().includes('dazzler')).length;
-    const dynamosCnt = pts.filter((p) => p.teamId === 'team-2' || String(p.teamName || '').toLowerCase().includes('dynamo')).length;
+    const dazzlersCnt = pts.filter((p) => p.teamId === 'team-1' || String(p.teamName || '').toLowerCase().includes('victoria') || String(p.teamName || '').toLowerCase().includes('dazzler')).length;
+    const dynamosCnt = pts.filter((p) => p.teamId === 'team-2' || String(p.teamName || '').toLowerCase().includes('phoenix') || String(p.teamName || '').toLowerCase().includes('dynamo')).length;
 
     drawKpiStrip(ctx, [
       { label: 'Event Code', value: comp._code, sub: comp._cls, accent: 'crimson' },
@@ -1379,7 +1379,7 @@ export async function generateCompetitionParticipationPdf({
       { label: 'Total Participants', value: pts.length, sub: teamName || 'Verified Enrollment', accent: 'crimson' },
       teamId
         ? { label: 'Team Squad', value: teamName || teamId, sub: 'Team-Scoped Roster', accent: 'gold' }
-        : { label: 'Squad Split', value: `${dazzlersCnt} / ${dynamosCnt}`, sub: 'Dazzlers / Dynamos', accent: 'gold' }
+        : { label: 'Squad Split', value: `${dazzlersCnt} / ${dynamosCnt}`, sub: 'VICTORIA / PHOENIX', accent: 'gold' }
     ]);
 
     const venueInfo = comp.venue || comp.date
@@ -1730,8 +1730,8 @@ export async function generateCategoryWiseParticipationPdf({
       { label: 'Scholars', key: 'scholars', width: 24, align: 'right' },
       { label: 'Competitions', key: 'comps', width: 28, align: 'right' },
       { label: 'Total Entries', key: 'entries', width: 28, align: 'right', bold: true },
-      { label: 'Dazzlers', key: 'dz', width: 30, align: 'right' },
-      { label: 'Dynamos', key: 'dy', width: 32, align: 'right' }
+      { label: 'VICTORIA', key: 'dz', width: 30, align: 'right' },
+      { label: 'PHOENIX', key: 'dy', width: 32, align: 'right' }
     ],
     rows: [
       ...summaryRows.map((r) => ({
@@ -1844,7 +1844,7 @@ export async function generateStudentWiseParticipationPdf({
     department,
     subtitle: isSingle
       ? `${singleStudent.name}  |  Chest: ${singleStudent.chestNo}  |  Team: ${singleStudent.teamName || teamName || '-'}  |  ${singleStudent.classCategory || singleStudent.category || '-'}`
-      : `${sortedStudents.length} Verified Student(s)${teamName ? `  |  Squad: ${teamName}` : '  |  Dazzlers & Dynamos'}`,
+      : `${sortedStudents.length} Verified Student(s)${teamName ? `  |  Squad: ${teamName}` : '  |  VICTORIA & PHOENIX'}`,
     dateRange: 'DECEMBER 21-23, 2026',
     generatedAt,
     logoDataUrl

@@ -140,7 +140,7 @@ export const INITIAL_TEAM_LEADERS = [
   {
     id: 'TL-1',
     teamId: 'team-1',
-    teamName: 'Dazzlers',
+    teamName: 'VICTORIA',
     name: 'Noufal',
     studentId: 'STU-1001',
     asstLeader: 'Hafiz Hassan',
@@ -159,11 +159,11 @@ export const INITIAL_TEAM_LEADERS = [
   {
     id: 'TL-2',
     teamId: 'team-2',
-    teamName: 'Dynamos',
-    name: 'Hashim',
-    studentId: 'STU-1005',
-    asstLeader: 'Irfan Edayyur',
-    asstLeaderStudentId: 'STU-1008',
+    teamName: 'PHOENIX',
+    name: 'Irfan',
+    studentId: 'STU-1008',
+    asstLeader: 'Hashim',
+    asstLeaderStudentId: 'STU-1005',
     username: 'hashim',
     loginUsername: 'hashim@teamleader',
     email: 'leader2@dalenziafest.in',
@@ -180,52 +180,52 @@ export const INITIAL_TEAM_LEADERS = [
 export const INITIAL_TEAMS = OFFICIAL_TEAMS;
 
 export const INITIAL_REGISTERED_STUDENTS = [
-  {"id":"STU-1001","chestNo":"C-101","name":"Noufal","classCategory":"Senior","teamId":"team-1","teamName":"Dazzlers","institution":"Dalailussunna Dars, Ayiroor","phone":"+91 98471 20001","email":"noufal@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10","isLeader":true,"role":"Leader"},
-  {"id":"STU-1002","chestNo":"C-102","name":"Hafiz Hassan","classCategory":"Senior","teamId":"team-1","teamName":"Dazzlers","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"hafiz.hassan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10","isAsstLeader":true,"role":"Asst Leader"},
-  {"id":"STU-1003","chestNo":"C-103","name":"Binyamin","classCategory":"Senior","teamId":"team-1","teamName":"Dazzlers","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"binyamin@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1004","chestNo":"C-104","name":"Hafiz Sinan","classCategory":"Senior","teamId":"team-1","teamName":"Dazzlers","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"hafiz.sinan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1005","chestNo":"C-105","name":"Hashim","classCategory":"Senior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"+91 98471 20002","email":"hashim@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10","isLeader":true,"role":"Leader"},
-  {"id":"STU-1006","chestNo":"C-106","name":"Aslam Sha","classCategory":"Senior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"aslam.sha@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1007","chestNo":"C-107","name":"Hafiz Hussain","classCategory":"Senior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"hafiz.hussan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1008","chestNo":"C-108","name":"Irfan Edayyur","classCategory":"Senior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"irfan.edayur@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10","isAsstLeader":true,"role":"Asst Leader"},
-  {"id":"STU-1009","chestNo":"C-109","name":"Midlaj P (Midlaj Kadampuzha)","classCategory":"Junior","teamId":"team-1","teamName":"Dazzlers","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"midlaj.p@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1010","chestNo":"C-110","name":"Sahal (Sahl)","classCategory":"Junior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"sahal@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1011","chestNo":"C-111","name":"Shammas","classCategory":"Senior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"shammas@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1012","chestNo":"C-112","name":"Razeen","classCategory":"Junior","teamId":"team-1","teamName":"Dazzlers","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"razeen@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1013","chestNo":"C-113","name":"Sulthan","classCategory":"Senior","teamId":"team-1","teamName":"Dazzlers","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"sulthan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1014","chestNo":"C-114","name":"Rizwan","classCategory":"Senior","teamId":"team-1","teamName":"Dazzlers","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"rizwan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1015","chestNo":"C-115","name":"Husain Shinaf","classCategory":"Senior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"husain.shinaf@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1016","chestNo":"C-116","name":"Rayyan Razi","classCategory":"Junior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"rayyan.razi@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1017","chestNo":"C-117","name":"Anshid T","classCategory":"Junior","teamId":"team-1","teamName":"Dazzlers","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"anshid.t@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1018","chestNo":"C-118","name":"Aflah P (Aflah Tirur)","classCategory":"Junior","teamId":"team-1","teamName":"Dazzlers","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"aflah.p@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1019","chestNo":"C-119","name":"Aflah AK","classCategory":"Junior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"aflah.ak@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1020","chestNo":"C-120","name":"Athif","classCategory":"Junior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"athif@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1021","chestNo":"C-121","name":"Midlaj M (Midlaj Manoor)","classCategory":"Junior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"midlaj.m@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1022","chestNo":"C-122","name":"Fakih","classCategory":"Junior","teamId":"team-1","teamName":"Dazzlers","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"fakih@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1023","chestNo":"C-123","name":"Uvais","classCategory":"Junior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"uvais@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1024","chestNo":"C-124","name":"Nihal","classCategory":"Junior","teamId":"team-1","teamName":"Dazzlers","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"nihal@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1025","chestNo":"C-125","name":"Ahnaf","classCategory":"Junior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"ahnaf@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1026","chestNo":"C-126","name":"Anshid","classCategory":"Junior","teamId":"team-1","teamName":"Dazzlers","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"anshid@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1027","chestNo":"C-127","name":"Zayan","classCategory":"Junior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"zayan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1028","chestNo":"C-128","name":"Rifaee","classCategory":"Sub Junior","teamId":"team-1","teamName":"Dazzlers","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"rifaee@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1029","chestNo":"C-129","name":"Rizwan","classCategory":"Sub Junior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"rizwan.2@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1030","chestNo":"C-130","name":"Abdul Nasar","classCategory":"Sub Junior","teamId":"team-1","teamName":"Dazzlers","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"abdul.nasar@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1031","chestNo":"C-131","name":"Shaheen","classCategory":"Sub Junior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"shaheen@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1032","chestNo":"C-132","name":"Sayyid Dilbar","classCategory":"Sub Junior","teamId":"team-1","teamName":"Dazzlers","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"seyyid.dilbar@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1033","chestNo":"C-133","name":"Nusaih","classCategory":"Sub Junior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"nusaih@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1034","chestNo":"C-134","name":"Ali Akbar","classCategory":"Sub Junior","teamId":"team-1","teamName":"Dazzlers","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"ali.akbar@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1035","chestNo":"C-135","name":"Toufeeq","classCategory":"Sub Junior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"toufeeq@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1036","chestNo":"C-136","name":"Touheed","classCategory":"Sub Junior","teamId":"team-1","teamName":"Dazzlers","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"touheed@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1037","chestNo":"C-137","name":"Subhan","classCategory":"Sub Junior","teamId":"team-1","teamName":"Dazzlers","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"subhan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1038","chestNo":"C-138","name":"Farhan","classCategory":"Sub Junior","teamId":"team-1","teamName":"Dazzlers","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"farhan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1039","chestNo":"C-139","name":"Thahir","classCategory":"Sub Junior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"thahir@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1040","chestNo":"C-140","name":"Faizan","classCategory":"Sub Junior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"faizan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1041","chestNo":"C-141","name":"Shidan","classCategory":"Sub Junior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"shidan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1042","chestNo":"C-142","name":"Yaseen","classCategory":"Sub Junior","teamId":"team-1","teamName":"Dazzlers","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"yaseen@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1043","chestNo":"C-143","name":"Sinan Edakkara","classCategory":"Sub Junior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"sinan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1044","chestNo":"C-144","name":"Fasil","classCategory":"Sub Junior","teamId":"team-1","teamName":"Dazzlers","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"fasil@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1045","chestNo":"C-145","name":"Abdul Haq","classCategory":"Sub Junior","teamId":"team-2","teamName":"Dynamos","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"abdul.haq@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1046","chestNo":"C-146","name":"Ziyad","classCategory":"Sub Junior","teamId":"team-1","teamName":"Dazzlers","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"ziyad@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"}
+  {"id":"STU-1001","chestNo":"C-101","name":"Noufal","classCategory":"Senior","teamId":"team-1","teamName":"VICTORIA","institution":"Dalailussunna Dars, Ayiroor","phone":"+91 98471 20001","email":"noufal@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10","isLeader":true,"role":"Leader"},
+  {"id":"STU-1002","chestNo":"C-102","name":"Hafiz Hassan","classCategory":"Senior","teamId":"team-1","teamName":"VICTORIA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"hafiz.hassan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10","isAsstLeader":true,"role":"Asst Leader"},
+  {"id":"STU-1003","chestNo":"C-103","name":"Binyamin","classCategory":"Senior","teamId":"team-1","teamName":"VICTORIA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"binyamin@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1004","chestNo":"C-104","name":"Hafiz Sinan","classCategory":"Senior","teamId":"team-1","teamName":"VICTORIA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"hafiz.sinan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1005","chestNo":"C-105","name":"Hashim","classCategory":"Senior","teamId":"team-2","teamName":"PHOENIX","institution":"Dalailussunna Dars, Ayiroor","phone":"+91 98471 20002","email":"hashim@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10","isLeader":true,"role":"Leader"},
+  {"id":"STU-1006","chestNo":"C-106","name":"Aslam Sha","classCategory":"Senior","teamId":"team-2","teamName":"PHOENIX","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"aslam.sha@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1007","chestNo":"C-107","name":"Hafiz Hussain","classCategory":"Senior","teamId":"team-2","teamName":"PHOENIX","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"hafiz.hussan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1008","chestNo":"C-108","name":"Irfan Edayyur","classCategory":"Senior","teamId":"team-2","teamName":"PHOENIX","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"irfan.edayur@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10","isAsstLeader":true,"role":"Asst Leader"},
+  {"id":"STU-1009","chestNo":"C-109","name":"Midlaj P (Midlaj Kadampuzha)","classCategory":"Junior","teamId":"team-1","teamName":"VICTORIA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"midlaj.p@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1010","chestNo":"C-110","name":"Sahal (Sahl)","classCategory":"Junior","teamId":"team-2","teamName":"PHOENIX","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"sahal@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1011","chestNo":"C-111","name":"Shammas","classCategory":"Senior","teamId":"team-2","teamName":"PHOENIX","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"shammas@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1012","chestNo":"C-112","name":"Razeen","classCategory":"Junior","teamId":"team-1","teamName":"VICTORIA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"razeen@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1013","chestNo":"C-113","name":"Sulthan","classCategory":"Senior","teamId":"team-1","teamName":"VICTORIA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"sulthan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1014","chestNo":"C-114","name":"Rizwan","classCategory":"Senior","teamId":"team-1","teamName":"VICTORIA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"rizwan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1015","chestNo":"C-115","name":"Husain Shinaf","classCategory":"Senior","teamId":"team-2","teamName":"PHOENIX","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"husain.shinaf@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1016","chestNo":"C-116","name":"Rayyan Razi","classCategory":"Junior","teamId":"team-2","teamName":"PHOENIX","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"rayyan.razi@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1017","chestNo":"C-117","name":"Anshid T","classCategory":"Junior","teamId":"team-1","teamName":"VICTORIA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"anshid.t@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1018","chestNo":"C-118","name":"Aflah P (Aflah Tirur)","classCategory":"Junior","teamId":"team-1","teamName":"VICTORIA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"aflah.p@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1019","chestNo":"C-119","name":"Aflah AK","classCategory":"Junior","teamId":"team-2","teamName":"PHOENIX","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"aflah.ak@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1020","chestNo":"C-120","name":"Athif","classCategory":"Junior","teamId":"team-2","teamName":"PHOENIX","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"athif@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1021","chestNo":"C-121","name":"Midlaj M (Midlaj Manoor)","classCategory":"Junior","teamId":"team-2","teamName":"PHOENIX","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"midlaj.m@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1022","chestNo":"C-122","name":"Fakih","classCategory":"Junior","teamId":"team-1","teamName":"VICTORIA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"fakih@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1023","chestNo":"C-123","name":"Uvais","classCategory":"Junior","teamId":"team-2","teamName":"PHOENIX","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"uvais@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1024","chestNo":"C-124","name":"Nihal","classCategory":"Junior","teamId":"team-1","teamName":"VICTORIA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"nihal@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1025","chestNo":"C-125","name":"Ahnaf","classCategory":"Junior","teamId":"team-2","teamName":"PHOENIX","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"ahnaf@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1026","chestNo":"C-126","name":"Anshid","classCategory":"Junior","teamId":"team-1","teamName":"VICTORIA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"anshid@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1027","chestNo":"C-127","name":"Zayan","classCategory":"Junior","teamId":"team-2","teamName":"PHOENIX","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"zayan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1028","chestNo":"C-128","name":"Rifaee","classCategory":"Sub Junior","teamId":"team-1","teamName":"VICTORIA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"rifaee@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1029","chestNo":"C-129","name":"Rizwan","classCategory":"Sub Junior","teamId":"team-2","teamName":"PHOENIX","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"rizwan.2@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1030","chestNo":"C-130","name":"Abdul Nasar","classCategory":"Sub Junior","teamId":"team-1","teamName":"VICTORIA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"abdul.nasar@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1031","chestNo":"C-131","name":"Shaheen","classCategory":"Sub Junior","teamId":"team-2","teamName":"PHOENIX","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"shaheen@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1032","chestNo":"C-132","name":"Sayyid Dilbar","classCategory":"Sub Junior","teamId":"team-1","teamName":"VICTORIA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"seyyid.dilbar@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1033","chestNo":"C-133","name":"Nusaih","classCategory":"Sub Junior","teamId":"team-2","teamName":"PHOENIX","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"nusaih@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1034","chestNo":"C-134","name":"Ali Akbar","classCategory":"Sub Junior","teamId":"team-1","teamName":"VICTORIA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"ali.akbar@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1035","chestNo":"C-135","name":"Toufeeq","classCategory":"Sub Junior","teamId":"team-2","teamName":"PHOENIX","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"toufeeq@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1036","chestNo":"C-136","name":"Touheed","classCategory":"Sub Junior","teamId":"team-1","teamName":"VICTORIA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"touheed@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1037","chestNo":"C-137","name":"Subhan","classCategory":"Sub Junior","teamId":"team-1","teamName":"VICTORIA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"subhan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1038","chestNo":"C-138","name":"Farhan","classCategory":"Sub Junior","teamId":"team-1","teamName":"VICTORIA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"farhan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1039","chestNo":"C-139","name":"Thahir","classCategory":"Sub Junior","teamId":"team-2","teamName":"PHOENIX","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"thahir@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1040","chestNo":"C-140","name":"Faizan","classCategory":"Sub Junior","teamId":"team-2","teamName":"PHOENIX","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"faizan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1041","chestNo":"C-141","name":"Shidan","classCategory":"Sub Junior","teamId":"team-2","teamName":"PHOENIX","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"shidan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1042","chestNo":"C-142","name":"Yaseen","classCategory":"Sub Junior","teamId":"team-1","teamName":"VICTORIA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"yaseen@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1043","chestNo":"C-143","name":"Sinan Edakkara","classCategory":"Sub Junior","teamId":"team-2","teamName":"PHOENIX","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"sinan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1044","chestNo":"C-144","name":"Fasil","classCategory":"Sub Junior","teamId":"team-1","teamName":"VICTORIA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"fasil@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1045","chestNo":"C-145","name":"Abdul Haq","classCategory":"Sub Junior","teamId":"team-2","teamName":"PHOENIX","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"abdul.haq@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1046","chestNo":"C-146","name":"Ziyad","classCategory":"Sub Junior","teamId":"team-1","teamName":"VICTORIA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"ziyad@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"}
 ];
 
 export const INITIAL_STAGE_CONTROLLERS = [
@@ -938,19 +938,98 @@ class FestivalStore {
       currentData.judges = INITIAL_DATA.judges;
     }
 
-    // Ensure official teams exist and are named Dazzlers & Dynamos
+    // Ensure official teams exist and are named VICTORIA & PHOENIX (in-place, deduplicated)
+    const normalizeOfficialTeamName = (teamId, rawName = '') => {
+      const s = String(rawName || '').trim().toLowerCase();
+      if (teamId === 'team-1' || s.includes('dazzler') || s.includes('victoria') || s === 'team 1') return 'VICTORIA';
+      if (teamId === 'team-2' || s.includes('dynamo') || s.includes('phoenix') || s === 'team 2') return 'PHOENIX';
+      return rawName ? String(rawName).trim() : '';
+    };
+    const normalizeTeamEligibilityLabel = (rawElig = '') => {
+      const s = String(rawElig || '').trim();
+      if (!s) return 'VICTORIA & PHOENIX';
+      return s.replace(/dazzlers/gi, 'VICTORIA').replace(/dynamos/gi, 'PHOENIX');
+    };
+
     if (!currentData.teams || !Array.isArray(currentData.teams) || currentData.teams.length === 0) {
       currentData.teams = JSON.parse(JSON.stringify(OFFICIAL_TEAMS));
     } else {
+      const teamMap = new Map();
       currentData.teams.forEach(t => {
-        if (t.id === 'team-1') {
-          t.name = 'Dazzlers';
-          t.code = 'DAZ';
-          t.color = '#E6A916';
-        } else if (t.id === 'team-2') {
-          t.name = 'Dynamos';
-          t.code = 'DYN';
-          t.color = '#A91F35';
+        if (!t) return;
+        const canonicalId = (t.id === 'team-1' || String(t.name || '').toLowerCase().includes('dazzler') || String(t.name || '').toLowerCase().includes('victoria'))
+          ? 'team-1'
+          : (t.id === 'team-2' || String(t.name || '').toLowerCase().includes('dynamo') || String(t.name || '').toLowerCase().includes('phoenix'))
+            ? 'team-2'
+            : t.id;
+        const prev = teamMap.get(canonicalId) || {};
+        const merged = { ...prev, ...t, id: canonicalId };
+        if (canonicalId === 'team-1') {
+          merged.name = 'VICTORIA';
+          merged.displayName = 'VICTORIA';
+          merged.badge = '🏆';
+          merged.leader = 'Noufal';
+          merged.asstLeader = merged.asstLeader || 'Hafiz Hassan';
+          merged.code = 'VIC';
+          merged.color = '#E6A916';
+        } else if (canonicalId === 'team-2') {
+          merged.name = 'PHOENIX';
+          merged.displayName = 'PHOENIX';
+          merged.badge = '🔥';
+          merged.leader = 'Irfan';
+          merged.leaderStudentId = 'STU-1008';
+          merged.asstLeader = 'Hashim';
+          merged.asstLeaderStudentId = 'STU-1005';
+          merged.code = 'PHX';
+          merged.color = '#A91F35';
+        }
+        teamMap.set(canonicalId, merged);
+      });
+      OFFICIAL_TEAMS.forEach(ot => {
+        if (!teamMap.has(ot.id)) teamMap.set(ot.id, JSON.parse(JSON.stringify(ot)));
+      });
+      currentData.teams = Array.from(teamMap.values());
+    }
+
+    // In-place normalize team names across existing students, allocations, registrations, competitions & results
+    if (Array.isArray(currentData.registeredStudents)) {
+      currentData.registeredStudents.forEach(s => {
+        if (!s) return;
+        const nextName = normalizeOfficialTeamName(s.teamId, s.teamName);
+        if (nextName) s.teamName = nextName;
+      });
+    }
+    if (Array.isArray(currentData.studentProgrammeAllocations)) {
+      currentData.studentProgrammeAllocations.forEach(a => {
+        if (!a) return;
+        const nextName = normalizeOfficialTeamName(a.teamId, a.teamName);
+        if (nextName) a.teamName = nextName;
+      });
+    }
+    if (Array.isArray(currentData.registrations)) {
+      currentData.registrations.forEach(r => {
+        if (!r) return;
+        const nextName = normalizeOfficialTeamName(r.teamId, r.teamName);
+        if (nextName) r.teamName = nextName;
+      });
+    }
+    if (Array.isArray(currentData.programmeAssignments)) {
+      currentData.programmeAssignments.forEach(p => {
+        if (!p) return;
+        if (p.eligibility) p.eligibility = normalizeTeamEligibilityLabel(p.eligibility);
+        if (Array.isArray(p.participants)) {
+          p.participants.forEach(pt => {
+            if (!pt) return;
+            const nextName = normalizeOfficialTeamName(pt.teamId, pt.teamName);
+            if (nextName) pt.teamName = nextName;
+          });
+        }
+        if (Array.isArray(p.generalEntries)) {
+          p.generalEntries.forEach(ge => {
+            if (!ge) return;
+            const nextName = normalizeOfficialTeamName(ge.teamId, ge.teamName);
+            if (nextName) ge.teamName = nextName;
+          });
         }
       });
     }
@@ -1032,7 +1111,7 @@ class FestivalStore {
           const resolvedTitle = masterMatch
             ? masterMatch.name
             : (p.competitionTitle || p.title || p.name);
-          const resolvedElig = p.eligibility || masterMatch?.eligibility || 'Dazzlers & Dynamos';
+          const resolvedElig = p.eligibility || masterMatch?.eligibility || 'VICTORIA & PHOENIX';
           const resolvedEligibleTeamIds = resolveEligibleTeamIds({
             eligibility: resolvedElig,
             eligibleTeamIds: p.eligibleTeamIds || masterMatch?.eligibleTeamIds
@@ -1110,7 +1189,7 @@ class FestivalStore {
           source: cp.source,
           order: cp.order,
           isOfficialCharter: true,
-          eligibility: cp.eligibility || 'Dazzlers & Dynamos',
+          eligibility: cp.eligibility || 'VICTORIA & PHOENIX',
           eligibleTeamIds: cp.eligibleTeamIds || ['team-1', 'team-2'],
           venue: null,
           stage: null,
@@ -1268,15 +1347,18 @@ class FestivalStore {
     } else {
       currentData.teamLeaders.forEach(l => {
         if (l.teamId === 'team-1') {
-          l.teamName = 'Dazzlers';
+          l.teamName = 'VICTORIA';
+          l.name = 'Noufal';
           l.asstLeader = 'Hafiz Hassan';
           l.asstLeaderStudentId = 'STU-1002';
           l.loginUsername = 'noufal@teamleader';
           if (!l.phone) l.phone = '+91 98471 20001';
         } else if (l.teamId === 'team-2') {
-          l.teamName = 'Dynamos';
-          l.asstLeader = 'Irfan Edayyur';
-          l.asstLeaderStudentId = 'STU-1008';
+          l.teamName = 'PHOENIX';
+          l.name = 'Irfan';
+          l.studentId = 'STU-1008';
+          l.asstLeader = 'Hashim';
+          l.asstLeaderStudentId = 'STU-1005';
           l.loginUsername = 'hashim@teamleader';
           if (!l.phone) l.phone = '+91 98471 20002';
         }
@@ -5915,18 +5997,29 @@ class FestivalStore {
       }
     });
 
+    const normCloudTeamName = (teamId, rawName = '') => {
+      const s = String(rawName || '').trim().toLowerCase();
+      if (teamId === 'team-1' || s.includes('dazzler') || s.includes('victoria')) return 'VICTORIA';
+      if (teamId === 'team-2' || s.includes('dynamo') || s.includes('phoenix')) return 'PHOENIX';
+      return rawName ? String(rawName).trim() : '';
+    };
+
     let changed = false;
     cloudStudents.forEach(cs => {
       if (!cs || !cs.id || deletedSet.has(cs.id)) return;
       const prev = mergedMap.get(cs.id);
+      const resolvedTeamId = cs.teamId || prev?.teamId || 'team-1';
+      const resolvedTeamName = normCloudTeamName(resolvedTeamId, cs.teamName || prev?.teamName) || (resolvedTeamId === 'team-1' ? 'VICTORIA' : 'PHOENIX');
       if (!prev) {
-        mergedMap.set(cs.id, { ...cs });
+        mergedMap.set(cs.id, { ...cs, teamId: resolvedTeamId, teamName: resolvedTeamName });
         changed = true;
       } else {
         const next = {
           ...prev,
           ...cs,
           id: prev.id,
+          teamId: resolvedTeamId,
+          teamName: resolvedTeamName,
           classCategory: normalizeCategoryName(cs.classCategory || prev.classCategory, { migrateLegacy: true })
         };
         if (
@@ -6429,7 +6522,7 @@ class FestivalStore {
         participants,
         rules: c.rules || 'Official Dalenzia Fest 2K26 Charter judging guidelines apply.',
         description: c.description || `Official Dalenzia Fest 2K26 ${compCategory} ${compClassification} competition.`,
-        eligibility: c.eligibility || 'Dazzlers & Dynamos',
+        eligibility: c.eligibility || 'VICTORIA & PHOENIX',
         submittedEvaluationsCount,
         resultPoster
       };
@@ -6574,7 +6667,7 @@ class FestivalStore {
       instructions: c.instructions || '',
       rules: c.rules || 'Official Dalenzia Fest 2K26 Charter judging rubric applies.',
       description: c.description || 'Official Dalenzia Fest 2K26 competition.',
-      eligibility: c.eligibility || 'Dazzlers & Dynamos',
+      eligibility: c.eligibility || 'VICTORIA & PHOENIX',
       status: c.status || 'Upcoming',
       isPublished: Boolean(c.isPublished),
       publishedAt: c.publishedAt || null,
@@ -6691,7 +6784,7 @@ class FestivalStore {
             ? (cleanMeta.requiredMembers ? Number(cleanMeta.requiredMembers) : null)
             : (existing?.requiredMembers ?? masterMatch?.requiredMembers ?? null),
           maxEntriesPerTeam: Number(cleanMeta.maxEntriesPerTeam || existing?.maxEntriesPerTeam || ((mergedType === 'Group' || mergedType === 'Team') ? 2 : 3)),
-          eligibility: cleanMeta.eligibility || existing?.eligibility || 'Dazzlers & Dynamos',
+          eligibility: cleanMeta.eligibility || existing?.eligibility || 'VICTORIA & PHOENIX',
           eligibleTeamIds: resolveEligibleTeamIds({
             eligibility: cleanMeta.eligibility || existing?.eligibility,
             eligibleTeamIds: cleanMeta.eligibleTeamIds || existing?.eligibleTeamIds
@@ -6802,7 +6895,7 @@ class FestivalStore {
       ? parsedMaxEntries
       : (type === 'Team' ? 1 : (type === 'Group' ? 2 : 3));
 
-    const eligibilityLabel = compData.eligibility || 'Dazzlers & Dynamos';
+    const eligibilityLabel = compData.eligibility || 'VICTORIA & PHOENIX';
     const eligibleTeamIds = resolveEligibleTeamIds({
       eligibility: eligibilityLabel,
       eligibleTeamIds: compData.eligibleTeamIds
@@ -7017,7 +7110,7 @@ class FestivalStore {
 
     if (updateFields.eligibility !== undefined || updateFields.eligibleTeamIds !== undefined) {
       const eligVal = updateFields.eligibility !== undefined ? updateFields.eligibility : comp.eligibility;
-      comp.eligibility = eligVal || 'Dazzlers & Dynamos';
+      comp.eligibility = eligVal || 'VICTORIA & PHOENIX';
       comp.eligibleTeamIds = resolveEligibleTeamIds({
         eligibility: comp.eligibility,
         eligibleTeamIds: updateFields.eligibleTeamIds
@@ -10405,7 +10498,7 @@ class FestivalStore {
       const team = (this.data.teams || []).find(t => t.id === leader.teamId) || {
         id: leader.teamId,
         name: leader.teamName,
-        code: leader.teamId === 'team-1' ? 'DAZ' : 'DYN'
+        code: leader.teamId === 'team-1' ? 'VIC' : 'PHX'
       };
 
       const session = {
@@ -11679,9 +11772,9 @@ class FestivalStore {
       return {
         id: `TL-${teamId}`,
         teamId,
-        teamName: team ? team.name : (teamId === 'team-1' ? 'Dazzlers' : 'Dynamos'),
-        name: team ? team.leader : (teamId === 'team-1' ? 'Noufal' : 'Hashim'),
-        asstLeader: team ? team.asstLeader : (teamId === 'team-1' ? 'Hafiz Hassan' : 'Irfan Edayyur'),
+        teamName: team ? team.name : (teamId === 'team-1' ? 'VICTORIA' : 'PHOENIX'),
+        name: team ? team.leader : (teamId === 'team-1' ? 'Noufal' : 'Irfan'),
+        asstLeader: team ? team.asstLeader : (teamId === 'team-1' ? 'Hafiz Hassan' : 'Hashim'),
         email: `leader${teamId === 'team-1' ? '1' : '2'}@dalenziafest.in`,
         phone: team ? team.leaderContact : (teamId === 'team-1' ? '+91 98471 20001' : '+91 98471 20002'),
         role: 'team_leader',
@@ -11691,7 +11784,7 @@ class FestivalStore {
     return {
       ...leader,
       teamName: team ? team.name : leader.teamName,
-      asstLeader: team?.asstLeader || leader.asstLeader || (teamId === 'team-1' ? 'Hafiz Hassan' : 'Irfan Edayyur')
+      asstLeader: team?.asstLeader || leader.asstLeader || (teamId === 'team-1' ? 'Hafiz Hassan' : 'Hashim')
     };
   }
 
@@ -14380,9 +14473,11 @@ class FestivalStore {
         category: cat,
         totalEvents: progs.length,
         publishedEvents: published,
+        victoriaPoints: dazzlersPts,
+        phoenixPoints: dynamosPts,
         dazzlersPoints: dazzlersPts,
         dynamosPoints: dynamosPts,
-        leader: dazzlersPts > dynamosPts ? 'Dazzlers' : (dynamosPts > dazzlersPts ? 'Dynamos' : 'Tied')
+        leader: dazzlersPts > dynamosPts ? 'VICTORIA' : (dynamosPts > dazzlersPts ? 'PHOENIX' : 'Tied')
       };
     });
   }
@@ -14688,7 +14783,7 @@ class FestivalStore {
         throw new Error(`Category mismatch: ${stu.name} belongs to ${stuCat}, whereas "${prog.officialName}" is for ${prog.applicableCategory}.`);
       }
       if (prog.teamScope && prog.teamScope !== 'BOTH' && stu.teamId !== prog.teamScope) {
-        const expectedTeam = prog.teamScope === 'team-1' ? 'Dazzlers' : 'Dynamos';
+        const expectedTeam = prog.teamScope === 'team-1' ? 'VICTORIA' : 'PHOENIX';
         throw new Error(`Team scope mismatch: ${stu.name} belongs to ${stu.teamName}, whereas this entry is scoped to ${expectedTeam}.`);
       }
 

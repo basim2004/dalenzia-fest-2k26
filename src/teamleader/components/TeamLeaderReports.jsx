@@ -39,7 +39,7 @@ export default function TeamLeaderReports({ teamId }) {
     return () => unsub();
   }, [teamId]);
 
-  const team = reportData.team || { id: teamId, name: teamId === 'team-1' ? 'Dazzlers' : 'Dynamos', code: teamId === 'team-1' ? 'DAZ' : 'DYN', rank: 1, points: 0 };
+  const team = reportData.team || { id: teamId, name: teamId === 'team-1' ? 'VICTORIA' : 'PHOENIX', code: teamId === 'team-1' ? 'VIC' : 'PHX', rank: 1, points: 0 };
   const students = reportData.students || [];
   const programmes = reportData.programmes || [];
   const results = reportData.results || [];

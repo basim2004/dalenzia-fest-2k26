@@ -115,8 +115,10 @@ export function resolveEligibleTeamIds(competition = {}) {
     return competition.eligibleTeamIds.map((t) => String(t).trim()).filter(Boolean);
   }
   const elig = String(competition.eligibility || '').trim().toLowerCase();
-  if (elig.includes('dazzler') && !elig.includes('dynamo')) return ['team-1'];
-  if (elig.includes('dynamo') && !elig.includes('dazzler')) return ['team-2'];
+  const isTeam1 = elig.includes('victoria') || elig.includes('dazzler');
+  const isTeam2 = elig.includes('phoenix') || elig.includes('dynamo');
+  if (isTeam1 && !isTeam2) return ['team-1'];
+  if (isTeam2 && !isTeam1) return ['team-2'];
   return ['team-1', 'team-2'];
 }
 

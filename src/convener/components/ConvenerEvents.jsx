@@ -666,7 +666,7 @@ export default function ConvenerEvents({ convenerSession = null }) {
                   {comp.requiredMembers && (comp.type === 'Group' || comp.type === 'Team')
                     ? ` (${comp.requiredMembers} Members)`
                     : ''}
-                  {comp.eligibility && comp.eligibility !== 'Dazzlers & Dynamos' ? ` • ${comp.eligibility}` : ''}
+                  {comp.eligibility && comp.eligibility !== 'VICTORIA & PHOENIX' ? ` • ${comp.eligibility}` : ''}
                 </div>
               </div>
 
@@ -722,10 +722,10 @@ export default function ConvenerEvents({ convenerSession = null }) {
               </div>
               <div className="flex items-center justify-between text-[10px] text-stone-600">
                 <span>
-                  Dazzlers: <strong>{comp.dazzlersCount ?? (comp.participants || []).filter((p) => p.teamId === 'team-1').length}</strong>
+                  🏆 VICTORIA: <strong>{comp.dazzlersCount ?? (comp.participants || []).filter((p) => p.teamId === 'team-1').length}</strong>
                 </span>
                 <span>
-                  Dynamos: <strong>{comp.dynamosCount ?? (comp.participants || []).filter((p) => p.teamId === 'team-2').length}</strong>
+                  🔥 PHOENIX: <strong>{comp.dynamosCount ?? (comp.participants || []).filter((p) => p.teamId === 'team-2').length}</strong>
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2">
@@ -1045,8 +1045,8 @@ export default function ConvenerEvents({ convenerSession = null }) {
                           active: studentTeamFilter === 'all' && (studentCategoryScope === 'all' || studentCategoryScope === 'compatible'),
                           onClick: () => { setStudentTeamFilter('all'); setStudentCategoryScope(isGen ? 'all' : 'compatible'); }
                         },
-                        { label: 'Dazzlers', active: studentTeamFilter === 'team-1', onClick: () => setStudentTeamFilter(prev => prev === 'team-1' ? 'all' : 'team-1') },
-                        { label: 'Dynamos', active: studentTeamFilter === 'team-2', onClick: () => setStudentTeamFilter(prev => prev === 'team-2' ? 'all' : 'team-2') },
+                        { label: '🏆 VICTORIA', active: studentTeamFilter === 'team-1', onClick: () => setStudentTeamFilter(prev => prev === 'team-1' ? 'all' : 'team-1') },
+                        { label: '🔥 PHOENIX', active: studentTeamFilter === 'team-2', onClick: () => setStudentTeamFilter(prev => prev === 'team-2' ? 'all' : 'team-2') },
                         ...ageChips
                       ];
                       return (
@@ -1103,7 +1103,7 @@ export default function ConvenerEvents({ convenerSession = null }) {
                           General Programme ({activeEnrollmentComp.classification === 'Off Stage' ? 'OFF STAGE' : 'ON STAGE'}) • {isGroupOrGeneralProgramme(activeEnrollmentComp) ? 'GROUP (Leader Only)' : 'INDIVIDUAL'}
                         </span>
                         <span className="text-[10px] font-mono text-[#A91F35]">
-                          {activeEnrollmentComp.eligibility || 'Dazzlers & Dynamos'}
+                          {activeEnrollmentComp.eligibility || 'VICTORIA & PHOENIX'}
                         </span>
                       </div>
                       <div className="text-[10px] text-amber-900">

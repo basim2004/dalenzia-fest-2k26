@@ -1,47 +1,47 @@
 Student ID,Chest No,Full Name,Category,Team,DOB,Institution,Phone,Email,Events Count,Points,Status
-STU-1001,C-101,Noufal,Senior,Dazzlers,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 98471 20001,noufal@dalanzia.org,1,10,Active
-STU-1002,C-102,Hafiz Hassan,Senior,Dazzlers,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,hafiz.hassan@dalanzia.org,2,15,Active
-STU-1003,C-103,Binyamin,Senior,Dazzlers,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,binyamin@dalanzia.org,3,20,Active
-STU-1004,C-104,Hafiz Sinan,Senior,Dazzlers,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,hafiz.sinan@dalanzia.org,4,25,Active
-STU-1005,C-105,Hashim,Senior,Dynamos,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 98471 20002,hashim@dalanzia.org,1,30,Active
-STU-1006,C-106,Aslam Sha,Senior,Dynamos,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,aslam.sha@dalanzia.org,2,10,Active
-STU-1007,C-107,Hafiz Hussain,Senior,Dynamos,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,hafiz.hussan@dalanzia.org,3,15,Active
-STU-1008,C-108,Irfan Edayyur,Senior,Dynamos,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,irfan.edayur@dalanzia.org,4,20,Active
-STU-1009,C-109,Midlaj P (Midlaj Kadampuzha),Junior,Dazzlers,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,midlaj.p@dalanzia.org,1,25,Active
-STU-1010,C-110,Sahal (Sahl),Junior,Dynamos,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,sahal@dalanzia.org,2,30,Active
-STU-1011,C-111,Shammas,Senior,Dynamos,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,shammas@dalanzia.org,3,10,Active
-STU-1012,C-112,Razeen,Junior,Dazzlers,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,razeen@dalanzia.org,4,15,Active
-STU-1013,C-113,Sulthan,Senior,Dazzlers,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,sulthan@dalanzia.org,1,20,Active
-STU-1014,C-114,Rizwan,Senior,Dazzlers,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,rizwan@dalanzia.org,2,25,Active
-STU-1015,C-115,Husain Shinaf,Senior,Dynamos,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,husain.shinaf@dalanzia.org,3,30,Active
-STU-1016,C-116,Rayyan Razi,Junior,Dynamos,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,rayyan.razi@dalanzia.org,4,10,Active
-STU-1017,C-117,Anshid T,Junior,Dazzlers,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,anshid.t@dalanzia.org,1,15,Active
-STU-1018,C-118,Aflah P (Aflah Tirur),Junior,Dazzlers,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,aflah.p@dalanzia.org,2,20,Active
-STU-1019,C-119,Aflah AK,Junior,Dynamos,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,aflah.ak@dalanzia.org,3,25,Active
-STU-1020,C-120,Athif,Junior,Dynamos,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,athif@dalanzia.org,4,30,Active
-STU-1021,C-121,Midlaj M (Midlaj Manoor),Junior,Dynamos,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,midlaj.m@dalanzia.org,1,10,Active
-STU-1022,C-122,Fakih,Junior,Dazzlers,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,fakih@dalanzia.org,2,15,Active
-STU-1023,C-123,Uvais,Junior,Dynamos,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,uvais@dalanzia.org,3,20,Active
-STU-1024,C-124,Nihal,Junior,Dazzlers,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,nihal@dalanzia.org,4,25,Active
-STU-1025,C-125,Ahnaf,Junior,Dynamos,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,ahnaf@dalanzia.org,1,30,Active
-STU-1026,C-126,Anshid,Junior,Dazzlers,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,anshid@dalanzia.org,2,10,Active
-STU-1027,C-127,Zayan,Junior,Dynamos,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,zayan@dalanzia.org,3,15,Active
-STU-1028,C-128,Rifaee,Sub Junior,Dazzlers,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,rifaee@dalanzia.org,4,20,Active
-STU-1029,C-129,Rizwan,Sub Junior,Dynamos,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,rizwan.2@dalanzia.org,1,25,Active
-STU-1030,C-130,Abdul Nasar,Sub Junior,Dazzlers,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,abdul.nasar@dalanzia.org,2,30,Active
-STU-1031,C-131,Shaheen,Sub Junior,Dynamos,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,shaheen@dalanzia.org,3,10,Active
-STU-1032,C-132,Sayyid Dilbar,Sub Junior,Dazzlers,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,seyyid.dilbar@dalanzia.org,4,15,Active
-STU-1033,C-133,Nusaih,Sub Junior,Dynamos,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,nusaih@dalanzia.org,1,20,Active
-STU-1034,C-134,Ali Akbar,Sub Junior,Dazzlers,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,ali.akbar@dalanzia.org,2,25,Active
-STU-1035,C-135,Toufeeq,Sub Junior,Dynamos,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,toufeeq@dalanzia.org,3,30,Active
-STU-1036,C-136,Touheed,Sub Junior,Dazzlers,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,touheed@dalanzia.org,4,10,Active
-STU-1037,C-137,Subhan,Sub Junior,Dazzlers,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,subhan@dalanzia.org,1,15,Active
-STU-1038,C-138,Farhan,Sub Junior,Dazzlers,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,farhan@dalanzia.org,2,20,Active
-STU-1039,C-139,Thahir,Sub Junior,Dynamos,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,thahir@dalanzia.org,3,25,Active
-STU-1040,C-140,Faizan,Sub Junior,Dynamos,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,faizan@dalanzia.org,4,30,Active
-STU-1041,C-141,Shidan,Sub Junior,Dynamos,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,shidan@dalanzia.org,1,10,Active
-STU-1042,C-142,Yaseen,Sub Junior,Dazzlers,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,yaseen@dalanzia.org,2,15,Active
-STU-1043,C-143,Sinan Edakkara,Sub Junior,Dynamos,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,sinan@dalanzia.org,3,20,Active
-STU-1044,C-144,Fasil,Sub Junior,Dazzlers,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,fasil@dalanzia.org,4,25,Active
-STU-1045,C-145,Abdul Haq,Sub Junior,Dynamos,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,abdul.haq@dalanzia.org,1,30,Active
-STU-1046,C-146,Ziyad,Sub Junior,Dazzlers,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,ziyad@dalanzia.org,2,10,Active
+STU-1001,C-101,Noufal,Senior,VICTORIA,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 98471 20001,noufal@dalanzia.org,1,10,Active
+STU-1002,C-102,Hafiz Hassan,Senior,VICTORIA,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,hafiz.hassan@dalanzia.org,2,15,Active
+STU-1003,C-103,Binyamin,Senior,VICTORIA,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,binyamin@dalanzia.org,3,20,Active
+STU-1004,C-104,Hafiz Sinan,Senior,VICTORIA,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,hafiz.sinan@dalanzia.org,4,25,Active
+STU-1005,C-105,Hashim,Senior,PHOENIX,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 98471 20002,hashim@dalanzia.org,1,30,Active
+STU-1006,C-106,Aslam Sha,Senior,PHOENIX,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,aslam.sha@dalanzia.org,2,10,Active
+STU-1007,C-107,Hafiz Hussain,Senior,PHOENIX,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,hafiz.hussan@dalanzia.org,3,15,Active
+STU-1008,C-108,Irfan Edayyur,Senior,PHOENIX,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,irfan.edayur@dalanzia.org,4,20,Active
+STU-1009,C-109,Midlaj P (Midlaj Kadampuzha),Junior,VICTORIA,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,midlaj.p@dalanzia.org,1,25,Active
+STU-1010,C-110,Sahal (Sahl),Junior,PHOENIX,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,sahal@dalanzia.org,2,30,Active
+STU-1011,C-111,Shammas,Senior,PHOENIX,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,shammas@dalanzia.org,3,10,Active
+STU-1012,C-112,Razeen,Junior,VICTORIA,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,razeen@dalanzia.org,4,15,Active
+STU-1013,C-113,Sulthan,Senior,VICTORIA,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,sulthan@dalanzia.org,1,20,Active
+STU-1014,C-114,Rizwan,Senior,VICTORIA,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,rizwan@dalanzia.org,2,25,Active
+STU-1015,C-115,Husain Shinaf,Senior,PHOENIX,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,husain.shinaf@dalanzia.org,3,30,Active
+STU-1016,C-116,Rayyan Razi,Junior,PHOENIX,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,rayyan.razi@dalanzia.org,4,10,Active
+STU-1017,C-117,Anshid T,Junior,VICTORIA,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,anshid.t@dalanzia.org,1,15,Active
+STU-1018,C-118,Aflah P (Aflah Tirur),Junior,VICTORIA,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,aflah.p@dalanzia.org,2,20,Active
+STU-1019,C-119,Aflah AK,Junior,PHOENIX,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,aflah.ak@dalanzia.org,3,25,Active
+STU-1020,C-120,Athif,Junior,PHOENIX,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,athif@dalanzia.org,4,30,Active
+STU-1021,C-121,Midlaj M (Midlaj Manoor),Junior,PHOENIX,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,midlaj.m@dalanzia.org,1,10,Active
+STU-1022,C-122,Fakih,Junior,VICTORIA,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,fakih@dalanzia.org,2,15,Active
+STU-1023,C-123,Uvais,Junior,PHOENIX,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,uvais@dalanzia.org,3,20,Active
+STU-1024,C-124,Nihal,Junior,VICTORIA,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,nihal@dalanzia.org,4,25,Active
+STU-1025,C-125,Ahnaf,Junior,PHOENIX,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,ahnaf@dalanzia.org,1,30,Active
+STU-1026,C-126,Anshid,Junior,VICTORIA,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,anshid@dalanzia.org,2,10,Active
+STU-1027,C-127,Zayan,Junior,PHOENIX,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,zayan@dalanzia.org,3,15,Active
+STU-1028,C-128,Rifaee,Sub Junior,VICTORIA,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,rifaee@dalanzia.org,4,20,Active
+STU-1029,C-129,Rizwan,Sub Junior,PHOENIX,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,rizwan.2@dalanzia.org,1,25,Active
+STU-1030,C-130,Abdul Nasar,Sub Junior,VICTORIA,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,abdul.nasar@dalanzia.org,2,30,Active
+STU-1031,C-131,Shaheen,Sub Junior,PHOENIX,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,shaheen@dalanzia.org,3,10,Active
+STU-1032,C-132,Sayyid Dilbar,Sub Junior,VICTORIA,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,seyyid.dilbar@dalanzia.org,4,15,Active
+STU-1033,C-133,Nusaih,Sub Junior,PHOENIX,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,nusaih@dalanzia.org,1,20,Active
+STU-1034,C-134,Ali Akbar,Sub Junior,VICTORIA,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,ali.akbar@dalanzia.org,2,25,Active
+STU-1035,C-135,Toufeeq,Sub Junior,PHOENIX,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,toufeeq@dalanzia.org,3,30,Active
+STU-1036,C-136,Touheed,Sub Junior,VICTORIA,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,touheed@dalanzia.org,4,10,Active
+STU-1037,C-137,Subhan,Sub Junior,VICTORIA,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,subhan@dalanzia.org,1,15,Active
+STU-1038,C-138,Farhan,Sub Junior,VICTORIA,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,farhan@dalanzia.org,2,20,Active
+STU-1039,C-139,Thahir,Sub Junior,PHOENIX,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,thahir@dalanzia.org,3,25,Active
+STU-1040,C-140,Faizan,Sub Junior,PHOENIX,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,faizan@dalanzia.org,4,30,Active
+STU-1041,C-141,Shidan,Sub Junior,PHOENIX,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,shidan@dalanzia.org,1,10,Active
+STU-1042,C-142,Yaseen,Sub Junior,VICTORIA,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,yaseen@dalanzia.org,2,15,Active
+STU-1043,C-143,Sinan Edakkara,Sub Junior,PHOENIX,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,sinan@dalanzia.org,3,20,Active
+STU-1044,C-144,Fasil,Sub Junior,VICTORIA,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,fasil@dalanzia.org,4,25,Active
+STU-1045,C-145,Abdul Haq,Sub Junior,PHOENIX,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,abdul.haq@dalanzia.org,1,30,Active
+STU-1046,C-146,Ziyad,Sub Junior,VICTORIA,2008-05-15,"Dalailussunna Dars, Ayiroor",+91 8589951951,ziyad@dalanzia.org,2,10,Active
