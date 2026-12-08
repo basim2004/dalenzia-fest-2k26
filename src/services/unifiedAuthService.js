@@ -12,7 +12,7 @@ import {
   signOut as fbSignOut
 } from "firebase/auth";
 import { auth, db, firebaseConfig } from "../firebase/config.js";
-import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore";
+import { doc, getDoc, setDoc, collection, getDocs, serverTimestamp } from "firebase/firestore";
 import { festivalStore } from "../admin/data/festivalStore.js";
 
 export const PORTAL_ROLES = {
@@ -81,6 +81,8 @@ function getAuthAdapter() {
     signOut: fbSignOut,
     getDoc,
     setDoc,
+    collection,
+    getDocs,
     doc,
     serverTimestamp,
     getSecondaryAuth() {
@@ -756,6 +758,375 @@ export function resetPortalAccountPassword(role, accountId, actorRole = null) {
 }
 
 /**
+ * Strictly Main-Admin read-only System Account Register builder.
+ * Reconciles production Firestore `staff_roles` records with `festivalStore` profiles.
+ * NEVER exposes passwords, password hashes, or auth tokens.
+ */
+export async function fetchLiveSystemAccountRegister({ actorRole = null } = {}) {
+  const ADMIN_AUTHORIZED = ["super_admin", "admin", "developer", "MAIN_ADMIN", "result_mgr", "reg_mgr"];
+  if (actorRole && !ADMIN_AUTHORIZED.includes(String(actorRole))) {
+    throw new Error("Access Denied: Complete System Account Register is strictly restricted to Main Admin.");
+  }
+
+  const data = festivalStore.data || {};
+  const programmes = Array.isArray(data.programmeAssignments) ? data.programmeAssignments : [];
+
+  // 1. Read live Firestore staff_roles records (read-only)
+  const staffRoleDocs = [];
+  let firebaseSyncStatus = "synced";
+  try {
+    const adapter = getAuthAdapter();
+    if (adapter.collection && adapter.getDocs && db) {
+      const snap = await adapter.getDocs(adapter.collection(db, "staff_roles"));
+      snap.forEach((d) => {
+        const docData = d.data() || {};
+        staffRoleDocs.push({
+          uid: d.id,
+          role: String(docData.role || "").trim().toLowerCase(),
+          name: docData.name || docData.displayName || "",
+          email: docData.email || "",
+          loginUsername: docData.loginUsername || docData.username || "",
+          accountId: docData.accountId || "",
+          teamId: docData.teamId || "",
+          studentId: docData.studentId || "",
+          judgeId: docData.judgeId || "",
+          status: docData.status || (docData.active === false ? "Inactive" : "Active"),
+          passwordChanged: Boolean(docData.passwordChanged)
+        });
+      });
+    } else {
+      firebaseSyncStatus = "offline-fallback";
+    }
+  } catch {
+    firebaseSyncStatus = "offline-fallback";
+  }
+
+  const matchedUids = new Set();
+  const seenKeys = new Set();
+
+  const findStaffMatch = ({ id, email, loginUsername, studentId, judgeId }) => {
+    const idLow = String(id || "").trim().toLowerCase();
+    const emLow = String(email || "").trim().toLowerCase();
+    const luLow = String(loginUsername || "").trim().toLowerCase();
+    const stLow = String(studentId || "").trim().toLowerCase();
+    const jgLow = String(judgeId || "").trim().toLowerCase();
+    const match = staffRoleDocs.find((sr) => {
+      if (matchedUids.has(sr.uid)) return false;
+      const srAcc = String(sr.accountId || "").trim().toLowerCase();
+      const srEm = String(sr.email || "").trim().toLowerCase();
+      const srLu = String(sr.loginUsername || "").trim().toLowerCase();
+      const srSt = String(sr.studentId || "").trim().toLowerCase();
+      const srJg = String(sr.judgeId || "").trim().toLowerCase();
+      return (
+        (idLow && srAcc && srAcc === idLow) ||
+        (stLow && srSt && srSt === stLow) ||
+        (jgLow && srJg && srJg === jgLow) ||
+        (emLow && srEm && srEm === emLow) ||
+        (luLow && srLu && srLu === luLow)
+      );
+    });
+    if (match) matchedUids.add(match.uid);
+    return match || null;
+  };
+
+  const normalizeTeamLabel = (teamId, rawTeamName = "") => {
+    const s = String(rawTeamName || "").trim().toLowerCase();
+    if (teamId === "team-1" || s.includes("victoria") || s.includes("dazzler")) return "VICTORIA";
+    if (teamId === "team-2" || s.includes("phoenix") || s.includes("dynamo")) return "PHOENIX";
+    return rawTeamName ? String(rawTeamName).trim() : "-";
+  };
+
+  const makeEntry = ({
+    categoryKey,
+    userId,
+    fullName,
+    username,
+    email,
+    userRole,
+    assignedTeam = "-",
+    assignedStage = "-",
+    assignedDetails = "-",
+    chestNo = "-",
+    studentCategory = "-",
+    status = "Active",
+    passwordChanged = false,
+    staffMatch = null,
+    teamId = ""
+  }) => {
+    const cleanUsername = String(username || "").trim();
+    const cleanEmail = String(email || (cleanUsername ? toInternalFirebaseAuthEmail(cleanUsername) : "")).trim();
+    const dedupKey = `${categoryKey}:${String(userId || cleanUsername || cleanEmail).toLowerCase()}`;
+    if (seenKeys.has(dedupKey)) return null;
+    seenKeys.add(dedupKey);
+
+    const missingFields = [];
+    if (!String(fullName || "").trim()) missingFields.push("Name");
+    if (!cleanUsername && !cleanEmail) missingFields.push("Login ID");
+    if (categoryKey === "STUDENT" && (!chestNo || chestNo === "-")) missingFields.push("Chest No");
+
+    return {
+      categoryKey,
+      userId: userId || staffMatch?.uid || "-",
+      firebaseUid: staffMatch?.uid || "-",
+      fullName: String(fullName || "").trim() || "Incomplete Profile",
+      username: cleanUsername || "-",
+      email: cleanEmail || "-",
+      userRole,
+      assignedTeam,
+      teamId,
+      assignedStage,
+      assignedDetails,
+      chestNo,
+      studentCategory,
+      status: status === "Inactive" ? "Inactive" : "Active",
+      passwordStatus: (passwordChanged || staffMatch?.passwordChanged) ? "Set" : "Reset Required",
+      profileCompleteness: missingFields.length > 0 ? `Incomplete (${missingFields.join(", ")})` : "Complete",
+      authSynced: Boolean(staffMatch)
+    };
+  };
+
+  const sections = {
+    MAIN_ADMIN: [],
+    CONVENER: [],
+    TEAM_LEADER: [],
+    STAGE_CONTROLLER: [],
+    JUDGE: [],
+    STUDENT: [],
+    OTHER: []
+  };
+
+  // 1. Main Admin Accounts
+  (data.adminUsers || []).forEach((a) => {
+    const loginUsername = a.loginUsername || `${a.username || a.id}@admin`;
+    const email = a.email || toInternalFirebaseAuthEmail(loginUsername);
+    const staffMatch = findStaffMatch({ id: a.id, email, loginUsername });
+    const entry = makeEntry({
+      categoryKey: "MAIN_ADMIN",
+      userId: a.id,
+      fullName: a.name,
+      username: loginUsername,
+      email,
+      userRole: a.designation || "Main Admin",
+      assignedDetails: "Full System Control",
+      status: a.status || "Active",
+      passwordChanged: Boolean(a.passwordChanged),
+      staffMatch
+    });
+    if (entry) sections.MAIN_ADMIN.push(entry);
+  });
+
+  // 2. Convener Accounts
+  if (data.convenerUser) {
+    const c = data.convenerUser;
+    const loginUsername = c.loginUsername || `${c.username || "irfan"}@convener`;
+    const email = c.email || toInternalFirebaseAuthEmail(loginUsername);
+    const staffMatch = findStaffMatch({ id: c.id || "CNV-01", email, loginUsername });
+    const entry = makeEntry({
+      categoryKey: "CONVENER",
+      userId: c.id || "CNV-01",
+      fullName: c.name,
+      username: loginUsername,
+      email,
+      userRole: "Festival Convener",
+      assignedDetails: "Festival Secretariat",
+      status: c.status || "Active",
+      passwordChanged: Boolean(c.passwordChanged),
+      staffMatch
+    });
+    if (entry) sections.CONVENER.push(entry);
+  }
+
+  // 3. Team Leader Accounts (VICTORIA - Noufal, PHOENIX - Irfan)
+  (data.teamLeaders || []).forEach((l) => {
+    const loginUsername = l.loginUsername || `${l.username || l.id}@teamleader`;
+    const email = l.email || toInternalFirebaseAuthEmail(loginUsername);
+    const staffMatch = findStaffMatch({ id: l.id, email, loginUsername, studentId: l.studentId });
+    const teamLabel = normalizeTeamLabel(l.teamId, l.teamName);
+    const leaderName = l.teamId === "team-1" ? (l.name || "Noufal") : l.teamId === "team-2" ? (l.name || "Irfan") : l.name;
+    const entry = makeEntry({
+      categoryKey: "TEAM_LEADER",
+      userId: l.id,
+      fullName: leaderName,
+      username: loginUsername,
+      email,
+      userRole: "Team Leader",
+      assignedTeam: teamLabel,
+      teamId: l.teamId || "",
+      assignedDetails: l.asstLeader ? `Asst: ${l.asstLeader}` : teamLabel,
+      status: l.status || "Active",
+      passwordChanged: Boolean(l.passwordChanged),
+      staffMatch
+    });
+    if (entry) sections.TEAM_LEADER.push(entry);
+  });
+
+  // 4. Stage Controller Accounts
+  (data.stageControllers || []).forEach((sc) => {
+    const loginUsername = sc.loginUsername || `${sc.username || sc.id}@stagecontroller`;
+    const email = sc.email || toInternalFirebaseAuthEmail(loginUsername);
+    const staffMatch = findStaffMatch({ id: sc.id, email, loginUsername });
+    const entry = makeEntry({
+      categoryKey: "STAGE_CONTROLLER",
+      userId: sc.id,
+      fullName: sc.name,
+      username: loginUsername,
+      email,
+      userRole: "Stage Controller",
+      assignedStage: sc.stageName || sc.stageId || "Unassigned Stage",
+      assignedDetails: sc.stageId || "-",
+      status: sc.status || "Active",
+      passwordChanged: Boolean(sc.passwordChanged),
+      staffMatch
+    });
+    if (entry) sections.STAGE_CONTROLLER.push(entry);
+  });
+
+  // 5. Judge Accounts (with existing competition assignments)
+  (data.judges || []).forEach((j) => {
+    const loginUsername = j.loginUsername || `${j.username || j.id}@judge`;
+    const email = j.email || toInternalFirebaseAuthEmail(loginUsername);
+    const staffMatch = findStaffMatch({ id: j.id, email, loginUsername, judgeId: j.id });
+    const assignedComps = programmes.filter((p) => {
+      const ids = Array.isArray(p.assignedJudgeIds) ? p.assignedJudgeIds : [];
+      return ids.includes(j.id) || (Array.isArray(j.assignedCompetitions) && j.assignedCompetitions.includes(p.id));
+    });
+    const assignmentSummary = assignedComps.length > 0
+      ? `${assignedComps.length} Item(s): ${assignedComps.slice(0, 3).map((c) => c.code || c.name).join(", ")}${assignedComps.length > 3 ? " +" : ""}`
+      : (j.designation || j.category || "No Competitions Assigned");
+    const entry = makeEntry({
+      categoryKey: "JUDGE",
+      userId: j.id,
+      fullName: j.name,
+      username: loginUsername,
+      email,
+      userRole: "Official Judge",
+      assignedDetails: assignmentSummary,
+      status: j.status || "Active",
+      passwordChanged: Boolean(j.passwordChanged),
+      staffMatch
+    });
+    if (entry) sections.JUDGE.push(entry);
+  });
+
+  // 6. Student Accounts (all registered students across VICTORIA & PHOENIX)
+  const studentAccounts = Array.isArray(data.studentAccounts) ? data.studentAccounts : [];
+  (data.registeredStudents || []).forEach((s) => {
+    const acc = studentAccounts.find((a) => a.studentId === s.id || a.id === s.id);
+    const compactId = String(s.id || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const loginUsername = acc?.loginUsername || s.loginUsername || `${compactId}@student`;
+    const email = acc?.email || s.email || toInternalFirebaseAuthEmail(loginUsername);
+    const staffMatch = findStaffMatch({ id: s.id, email, loginUsername, studentId: s.id });
+    const teamLabel = normalizeTeamLabel(s.teamId, s.teamName);
+    const entry = makeEntry({
+      categoryKey: "STUDENT",
+      userId: s.id,
+      fullName: s.name,
+      username: loginUsername,
+      email,
+      userRole: s.isLeader ? "Student (Team Leader)" : "Student",
+      assignedTeam: teamLabel,
+      teamId: s.teamId || "",
+      chestNo: s.chestNo || "-",
+      studentCategory: s.classCategory || "-",
+      assignedDetails: s.institution || "Dalailussunna Dars, Ayiroor",
+      status: acc?.status || s.status || "Active",
+      passwordChanged: Boolean(acc?.passwordChanged),
+      staffMatch
+    });
+    if (entry) sections.STUDENT.push(entry);
+  });
+
+  // Sort students: VICTORIA first, then PHOENIX, then by chest number
+  sections.STUDENT.sort((a, b) => {
+    if (a.teamId !== b.teamId) return a.teamId === "team-1" ? -1 : 1;
+    return String(a.chestNo || "").localeCompare(String(b.chestNo || ""), undefined, { numeric: true });
+  });
+
+  // 7. Other Registered System Users (volunteers + unmatched Firebase staff_roles records)
+  (data.volunteers || []).forEach((v) => {
+    const loginUsername = v.loginUsername || (v.username ? `${v.username}@volunteer` : "");
+    const staffMatch = findStaffMatch({ id: v.id, email: v.email, loginUsername });
+    const entry = makeEntry({
+      categoryKey: "OTHER",
+      userId: v.id,
+      fullName: v.name,
+      username: loginUsername,
+      email: v.email,
+      userRole: v.role || "Volunteer",
+      assignedDetails: v.assignedDuty || "Festival Volunteer",
+      status: v.status || "Active",
+      passwordChanged: Boolean(v.passwordChanged),
+      staffMatch
+    });
+    if (entry) sections.OTHER.push(entry);
+  });
+
+  staffRoleDocs.forEach((sr) => {
+    if (matchedUids.has(sr.uid)) return;
+    const roleMap = {
+      main_admin: "MAIN_ADMIN",
+      super_admin: "MAIN_ADMIN",
+      admin: "MAIN_ADMIN",
+      developer: "MAIN_ADMIN",
+      convener: "CONVENER",
+      team_leader: "TEAM_LEADER",
+      stage_controller: "STAGE_CONTROLLER",
+      judge: "JUDGE",
+      student: "STUDENT"
+    };
+    const targetCat = roleMap[sr.role] || "OTHER";
+    const entry = makeEntry({
+      categoryKey: targetCat,
+      userId: sr.accountId || sr.studentId || sr.judgeId || sr.uid,
+      fullName: sr.name || sr.email || sr.loginUsername || "Firebase Auth User",
+      username: sr.loginUsername || "-",
+      email: sr.email || "-",
+      userRole: ROLE_LABELS[PORTAL_ROLES[targetCat]] || sr.role || "System User",
+      assignedTeam: sr.teamId ? normalizeTeamLabel(sr.teamId, "") : "-",
+      teamId: sr.teamId || "",
+      assignedDetails: "Firebase Auth / staff_roles Record",
+      status: sr.status || "Active",
+      passwordChanged: Boolean(sr.passwordChanged),
+      staffMatch: sr
+    });
+    if (entry) sections[targetCat].push(entry);
+  });
+
+  const allAccounts = [
+    ...sections.MAIN_ADMIN,
+    ...sections.CONVENER,
+    ...sections.TEAM_LEADER,
+    ...sections.STAGE_CONTROLLER,
+    ...sections.JUDGE,
+    ...sections.STUDENT,
+    ...sections.OTHER
+  ];
+
+  return {
+    generatedAt: new Date().toISOString(),
+    firebaseSyncStatus,
+    staffRoleCount: staffRoleDocs.length,
+    totals: {
+      all: allAccounts.length,
+      mainAdmin: sections.MAIN_ADMIN.length,
+      convener: sections.CONVENER.length,
+      teamLeader: sections.TEAM_LEADER.length,
+      stageController: sections.STAGE_CONTROLLER.length,
+      judge: sections.JUDGE.length,
+      student: sections.STUDENT.length,
+      studentVictoria: sections.STUDENT.filter((s) => s.teamId === "team-1" || s.assignedTeam === "VICTORIA").length,
+      studentPhoenix: sections.STUDENT.filter((s) => s.teamId === "team-2" || s.assignedTeam === "PHOENIX").length,
+      other: sections.OTHER.length,
+      active: allAccounts.filter((a) => a.status === "Active").length,
+      passwordSet: allAccounts.filter((a) => a.passwordStatus === "Set").length,
+      resetRequired: allAccounts.filter((a) => a.passwordStatus !== "Set").length
+    },
+    sections,
+    allAccounts
+  };
+}
+
+/**
  * Send official Firebase Auth password reset email for authorized accounts with valid recovery email
  */
 export async function sendAuthorizedPasswordResetEmail(emailAddress) {
@@ -788,5 +1159,6 @@ export default {
   provisionFirebaseAccountByAdmin,
   getUnifiedPortalAccounts,
   togglePortalAccountStatus,
-  resetPortalAccountPassword
+  resetPortalAccountPassword,
+  fetchLiveSystemAccountRegister
 };

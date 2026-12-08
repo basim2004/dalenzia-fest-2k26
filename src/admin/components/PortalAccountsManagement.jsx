@@ -17,15 +17,19 @@ import {
   Mic2,
   Building,
   RefreshCw,
-  ShieldAlert
+  ShieldAlert,
+  FileDown,
+  Loader2
 } from 'lucide-react';
 import {
   getUnifiedPortalAccounts,
   togglePortalAccountStatus,
   resetPortalAccountPassword,
+  fetchLiveSystemAccountRegister,
   PORTAL_ROLES,
   ROLE_LABELS
 } from '../../services/unifiedAuthService';
+import { generateSystemAccountRegisterPdf } from '../../services/dalenziaPdfReportService';
 import { festivalStore } from '../data/festivalStore';
 
 const ADMIN_AUTHORIZED_ROLES = ['super_admin', 'admin', 'developer', 'MAIN_ADMIN', 'result_mgr', 'reg_mgr'];
@@ -54,6 +58,7 @@ export default function PortalAccountsManagement() {
   const [selectedRole, setSelectedRole] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [toast, setToast] = useState(null);
+  const [exportingScope, setExportingScope] = useState(null);
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
@@ -133,6 +138,26 @@ export default function PortalAccountsManagement() {
     }
   };
 
+  const handleExportRegisterPdf = async (scope) => {
+    if (!isAuthorizedAdmin) return;
+    setExportingScope(scope);
+    try {
+      const actorRole = adminSession?.role || adminSession?.roleKey || 'MAIN_ADMIN';
+      const registerData = await fetchLiveSystemAccountRegister({ actorRole });
+      const res = await generateSystemAccountRegisterPdf({
+        registerData,
+        categoryScope: scope,
+        actorRole,
+        download: true
+      });
+      showToast(`Exported ${res.fileName} (${res.pageCount} page${res.pageCount === 1 ? '' : 's'}).`);
+    } catch (e) {
+      showToast(e?.message || 'Failed to generate System Account Register PDF.', 'error');
+    } finally {
+      setExportingScope(null);
+    }
+  };
+
   const getRoleBadgeStyle = (role) => {
     switch (role) {
       case PORTAL_ROLES.MAIN_ADMIN:
@@ -196,6 +221,61 @@ export default function PortalAccountsManagement() {
           <div className="text-[10px] font-bold uppercase tracking-wider text-stone-500">Initial Pending</div>
           <div className="text-2xl font-serif font-black text-amber-600 mt-1">{initialPendingCount}</div>
           <div className="text-[11px] text-stone-500 mt-0.5">Prompt on first login</div>
+        </div>
+      </div>
+
+      {/* Confidential System Account Register PDF Export */}
+      <div className="bg-white rounded-3xl p-5 border-2 border-[#A91F35]/20 shadow-xs space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded-full bg-[#A91F35]/10 text-[#A91F35] text-[10px] font-black uppercase tracking-wider">
+                Confidential · Main Admin Only
+              </span>
+              <span className="text-[11px] font-semibold text-stone-500">
+                Reconciled with Firebase Auth &amp; Database
+              </span>
+            </div>
+            <h3 className="font-serif font-black text-base text-stone-900 mt-1">
+              DALENZIA FEST 2K26 — System Account Register PDF Export
+            </h3>
+            <p className="text-xs text-stone-500">
+              Print-ready A4 portrait directory. Passwords, hashes, and tokens are never exported (Password Status only).
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={Boolean(exportingScope)}
+            onClick={() => handleExportRegisterPdf('ALL')}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-[#A91F35] hover:bg-[#8e192c] disabled:opacity-60 text-white text-xs font-black shadow-sm transition-all cursor-pointer shrink-0"
+          >
+            {exportingScope === 'ALL' ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4 text-[#E6A916]" />}
+            <span>Export All Accounts</span>
+          </button>
+        </div>
+
+        <div className="flex flex-wrap gap-2 pt-2 border-t border-stone-100">
+          {[
+            { scope: 'MAIN_ADMIN', label: 'Export Main Admin Accounts' },
+            { scope: 'CONVENER', label: 'Export Convener Accounts' },
+            { scope: 'TEAM_LEADER', label: 'Export Team Leader Accounts' },
+            { scope: 'STAGE_CONTROLLER', label: 'Export Stage Controller Accounts' },
+            { scope: 'JUDGE', label: 'Export Judge Accounts' },
+            { scope: 'STUDENT', label: 'Export Student Accounts' },
+            { scope: 'OTHER', label: 'Export Other System Users' }
+          ].map((btn) => (
+            <button
+              key={btn.scope}
+              type="button"
+              disabled={Boolean(exportingScope)}
+              onClick={() => handleExportRegisterPdf(btn.scope)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-stone-200 bg-[#FAF7F0] hover:bg-[#E6A916]/15 hover:border-[#E6A916] disabled:opacity-60 text-stone-800 text-[11px] font-bold transition-all cursor-pointer"
+            >
+              {exportingScope === btn.scope ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#A91F35]" /> : <FileDown className="w-3.5 h-3.5 text-[#A91F35]" />}
+              <span>{btn.label}</span>
+            </button>
+          ))}
         </div>
       </div>
 

@@ -2083,3 +2083,203 @@ export async function generateStudentSelfParticipationPdf({
   if (download) doc.save(resolvedFilename);
   return result;
 }
+
+/**
+ * 13. SYSTEM ACCOUNT REGISTER (MAIN ADMIN CONFIDENTIAL EXPORT)
+ * Generates an institutional A4 portrait PDF directory of all registered accounts
+ * across Main Admin, Convener, Team Leader, Stage Controller, Judge, Student
+ * (organized by VICTORIA & PHOENIX), and Other Registered System Users.
+ * Strictly excludes passwords, password hashes, and authentication tokens.
+ */
+export async function generateSystemAccountRegisterPdf({
+  registerData,
+  categoryScope = 'ALL',
+  actorRole = null,
+  download = true,
+  print = false,
+  fileName = ''
+} = {}) {
+  const ADMIN_AUTHORIZED = ['super_admin', 'admin', 'developer', 'MAIN_ADMIN', 'result_mgr', 'reg_mgr'];
+  if (actorRole && !ADMIN_AUTHORIZED.includes(String(actorRole))) {
+    throw new Error('Access Denied: Complete System Account Register PDF export is restricted to Main Admin only.');
+  }
+  if (!registerData || !registerData.sections) {
+    throw new Error('System Account Register data is required.');
+  }
+
+  const scopeMap = {
+    ALL: { label: 'All System Accounts', fileSlug: 'Complete' },
+    MAIN_ADMIN: { label: 'Main Admin Accounts', fileSlug: 'Main_Admin' },
+    CONVENER: { label: 'Convener Accounts', fileSlug: 'Convener' },
+    TEAM_LEADER: { label: 'Team Leader Accounts', fileSlug: 'Team_Leader' },
+    STAGE_CONTROLLER: { label: 'Stage Controller Accounts', fileSlug: 'Stage_Controller' },
+    JUDGE: { label: 'Judge Accounts', fileSlug: 'Judge' },
+    STUDENT: { label: 'Student Accounts', fileSlug: 'Student' },
+    OTHER: { label: 'Other Registered System Users', fileSlug: 'Other_Users' }
+  };
+
+  const activeScope = scopeMap[categoryScope] || scopeMap.ALL;
+  const title = categoryScope === 'ALL'
+    ? 'SYSTEM ACCOUNT REGISTER'
+    : `SYSTEM ACCOUNT REGISTER - ${activeScope.label.toUpperCase()}`;
+  const subtitle = 'Complete Administrative & User Directory  |  Confidential - Authorized Administrative Use Only';
+  const department = 'CONFIDENTIAL - AUTHORIZED ADMINISTRATIVE USE ONLY';
+  const dateRange = `Scope: ${activeScope.label}  |  Firebase Sync: ${registerData.firebaseSyncStatus === 'synced' ? 'Live Reconciled' : 'Store Verified'}`;
+  const resolvedFilename = fileName || `DALENZIA_2K26_System_Account_Register_${activeScope.fileSlug}.pdf`;
+
+  const selectedKeys = categoryScope === 'ALL'
+    ? ['MAIN_ADMIN', 'CONVENER', 'TEAM_LEADER', 'STAGE_CONTROLLER', 'JUDGE', 'STUDENT', 'OTHER']
+    : [categoryScope];
+
+  const scopedAccounts = selectedKeys.flatMap((k) => registerData.sections[k] || []);
+  const activeCount = scopedAccounts.filter((a) => a.status === 'Active').length;
+  const inactiveCount = scopedAccounts.length - activeCount;
+  const pwdSetCount = scopedAccounts.filter((a) => a.passwordStatus === 'Set').length;
+  const resetReqCount = scopedAccounts.length - pwdSetCount;
+  const vicStuCount = (registerData.sections.STUDENT || []).filter((s) => s.teamId === 'team-1' || s.assignedTeam === 'VICTORIA').length;
+  const phxStuCount = (registerData.sections.STUDENT || []).filter((s) => s.teamId === 'team-2' || s.assignedTeam === 'PHOENIX').length;
+
+  const logoDataUrl = await loadOfficialLogoDataUrl();
+  const generatedAt = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const ctx = createLayoutContext(doc, {
+    title,
+    subtitle,
+    department,
+    dateRange,
+    generatedAt,
+    logoDataUrl
+  });
+
+  drawKpiStrip(ctx, [
+    {
+      label: 'Accounts Exported',
+      value: `${scopedAccounts.length}`,
+      sub: activeScope.label,
+      accent: 'crimson'
+    },
+    {
+      label: 'Account Status',
+      value: `${activeCount} Active`,
+      sub: `${inactiveCount} Inactive`,
+      accent: 'gold'
+    },
+    {
+      label: 'Password Status',
+      value: `${pwdSetCount} Set`,
+      sub: `${resetReqCount} Reset Required`,
+      accent: 'crimson'
+    },
+    {
+      label: 'Student Squad Split',
+      value: `${vicStuCount} / ${phxStuCount}`,
+      sub: 'VICTORIA / PHOENIX',
+      accent: 'gold'
+    }
+  ]);
+
+  const formatRowNotes = (acc) => {
+    const parts = [acc.userRole];
+    if (acc.assignedTeam && acc.assignedTeam !== '-') parts.push(`Team: ${acc.assignedTeam}`);
+    if (acc.assignedStage && acc.assignedStage !== '-') parts.push(`Stage: ${acc.assignedStage}`);
+    if (acc.assignedDetails && acc.assignedDetails !== '-' && acc.assignedDetails !== acc.assignedTeam) {
+      parts.push(acc.assignedDetails);
+    }
+    if (acc.profileCompleteness && acc.profileCompleteness !== 'Complete') {
+      parts.push(acc.profileCompleteness);
+    }
+    return parts.filter(Boolean).join(' | ');
+  };
+
+  const renderStandardSection = (sectionTitle, list, assignmentLabel = 'Role & Assignment') => {
+    drawSectionHeader(ctx, sectionTitle, `${list.length} Account(s)`, 22);
+    drawVectorTable(ctx, {
+      columns: [
+        { label: 'ID', key: 'userId', width: 20, bold: true },
+        { label: 'Full Name', key: 'fullName', width: 32, bold: true },
+        { label: 'Username / Email', key: 'login', width: 48 },
+        { label: assignmentLabel, key: 'assignment', width: 46 },
+        { label: 'Status', key: 'status', width: 16, align: 'center', bold: true },
+        { label: 'Password', key: 'passwordStatus', width: 22, align: 'center' }
+      ],
+      rows: list.map((acc) => ({
+        userId: acc.userId || '-',
+        fullName: acc.fullName || 'Incomplete Profile',
+        login: `${acc.username || '-'}\n${acc.email || '-'}`,
+        assignment: formatRowNotes(acc),
+        status: acc.status || 'Active',
+        passwordStatus: acc.passwordStatus || 'Reset Required'
+      })),
+      repeatSectionTitle: sectionTitle,
+      emptyMessage: `No registered accounts found in ${sectionTitle}.`
+    });
+  };
+
+  const renderStudentTeamTable = (teamTitle, list) => {
+    drawSectionHeader(ctx, teamTitle, `${list.length} Student(s)`, 22);
+    drawVectorTable(ctx, {
+      columns: [
+        { label: 'Chest', key: 'chestNo', width: 16, align: 'center', bold: true, accentColor: BRAND_COLORS.crimson },
+        { label: 'Full Name', key: 'fullName', width: 36, bold: true },
+        { label: 'Username / Email', key: 'login', width: 52 },
+        { label: 'Category', key: 'studentCategory', width: 24, align: 'center' },
+        { label: 'ID', key: 'userId', width: 20, align: 'center' },
+        { label: 'Status', key: 'status', width: 15, align: 'center', bold: true },
+        { label: 'Password', key: 'passwordStatus', width: 21, align: 'center' }
+      ],
+      rows: list.map((s) => ({
+        chestNo: s.chestNo || '-',
+        fullName: s.profileCompleteness && s.profileCompleteness !== 'Complete'
+          ? `${s.fullName} (${s.profileCompleteness})`
+          : (s.fullName || 'Incomplete Profile'),
+        login: `${s.username || '-'}\n${s.email || '-'}`,
+        studentCategory: s.studentCategory || '-',
+        userId: s.userId || '-',
+        status: s.status || 'Active',
+        passwordStatus: s.passwordStatus || 'Reset Required'
+      })),
+      repeatSectionTitle: teamTitle,
+      emptyMessage: `No student accounts found for ${teamTitle}.`
+    });
+  };
+
+  if (selectedKeys.includes('MAIN_ADMIN')) {
+    renderStandardSection('1. Main Admin Accounts', registerData.sections.MAIN_ADMIN || [], 'Role & Access');
+  }
+  if (selectedKeys.includes('CONVENER')) {
+    renderStandardSection('2. Convener Accounts', registerData.sections.CONVENER || [], 'Role & Authority');
+  }
+  if (selectedKeys.includes('TEAM_LEADER')) {
+    renderStandardSection('3. Team Leader Accounts', registerData.sections.TEAM_LEADER || [], 'Assigned Team & Role');
+  }
+  if (selectedKeys.includes('STAGE_CONTROLLER')) {
+    renderStandardSection('4. Stage Controller Accounts', registerData.sections.STAGE_CONTROLLER || [], 'Assigned Stage');
+  }
+  if (selectedKeys.includes('JUDGE')) {
+    renderStandardSection('5. Judge Accounts', registerData.sections.JUDGE || [], 'Judge Assignments');
+  }
+  if (selectedKeys.includes('STUDENT')) {
+    const allStudents = registerData.sections.STUDENT || [];
+    const victoriaStudents = allStudents.filter((s) => s.teamId === 'team-1' || s.assignedTeam === 'VICTORIA');
+    const phoenixStudents = allStudents.filter((s) => s.teamId === 'team-2' || s.assignedTeam === 'PHOENIX');
+    const unassignedStudents = allStudents.filter((s) => s.teamId !== 'team-1' && s.assignedTeam !== 'VICTORIA' && s.teamId !== 'team-2' && s.assignedTeam !== 'PHOENIX');
+
+    renderStudentTeamTable('6A. Student Accounts - VICTORIA (Leader: Noufal)', victoriaStudents);
+    renderStudentTeamTable('6B. Student Accounts - PHOENIX (Leader: Irfan)', phoenixStudents);
+    if (unassignedStudents.length > 0) {
+      renderStudentTeamTable('6C. Student Accounts - Unassigned / Incomplete Team', unassignedStudents);
+    }
+  }
+  if (selectedKeys.includes('OTHER')) {
+    renderStandardSection('7. Other Registered System Users', registerData.sections.OTHER || [], 'Role & Source');
+  }
+
+  const result = finalizePdfDocument(doc, resolvedFilename, {
+    title,
+    department,
+    generatedAt
+  });
+  if (print) printVectorPdf(result);
+  if (download) doc.save(resolvedFilename);
+  return result;
+}
