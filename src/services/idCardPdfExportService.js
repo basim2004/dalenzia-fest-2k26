@@ -13,6 +13,7 @@ import { jsPDF } from 'jspdf';
 import JSZip from 'jszip';
 import { ID_CARD_CONFIG } from '../config/idCardConfig';
 import { renderStudentCardToCanvas } from './idCardCanvasRenderer';
+import { normalizeIdCardTeamName } from './idCardVerificationService';
 
 /**
  * Extract registration number from student record
@@ -229,7 +230,8 @@ export async function generateIdCardsPdf(rawStudents, options = {}, onProgress =
  * Generate Team-Wise A3 PDF (Filtered by team, naturally sorted by registration number)
  */
 export async function generateTeamWisePdf(allStudents, teamName, options = {}, onProgress = null) {
-  const filtered = allStudents.filter(s => (s.team || s.teamName || '').toLowerCase() === teamName.toLowerCase());
+  const targetTeam = normalizeIdCardTeamName(teamName).toLowerCase();
+  const filtered = allStudents.filter(s => normalizeIdCardTeamName(s.team || s.teamName, s.teamId).toLowerCase() === targetTeam);
   return generateIdCardsPdf(filtered, options, onProgress);
 }
 

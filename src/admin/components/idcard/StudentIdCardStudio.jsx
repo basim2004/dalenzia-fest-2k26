@@ -7,7 +7,7 @@ import {
 import { jsPDF } from 'jspdf';
 import { ID_CARD_CONFIG } from '../../../config/idCardConfig';
 import StudentIdCardItem from './StudentIdCardItem';
-import { parseRosterCsv, verifyAllStudentsQrs } from '../../../services/idCardVerificationService';
+import { parseRosterCsv, verifyAllStudentsQrs, normalizeIdCardTeamName } from '../../../services/idCardVerificationService';
 import {
   generateIdCardsPdf,
   exportAllCardsAsZip,
@@ -90,7 +90,7 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
           chestNo: chest,
           fullName: s.name || 'Candidate',
           category: s.classCategory || 'Senior',
-          team: s.teamName || 'PHOENIX',
+          team: normalizeIdCardTeamName(s.teamName || s.team, s.teamId),
           dob: s.dob || '2008-05-15',
           institution: s.institution || ID_CARD_CONFIG.festival.institution,
           phone: s.phone || '',
@@ -248,7 +248,8 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
 
   // Export Team-wise A3 PDF
   const handleExportTeamPdf = async (teamName) => {
-    const list = students.filter(s => (s.team || s.teamName || '').toLowerCase() === teamName.toLowerCase());
+    const targetTeam = normalizeIdCardTeamName(teamName).toLowerCase();
+    const list = students.filter(s => normalizeIdCardTeamName(s.team || s.teamName, s.teamId).toLowerCase() === targetTeam);
     if (list.length === 0) {
       alert(`No active students found in team "${teamName}".`);
       return;
@@ -821,9 +822,7 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
                   {previewStudent.fullName || previewStudent.name} (Chest: {previewStudent.chestNo})
                 </h3>
                 <p className="text-xs text-stone-400">
-                  {typeof (previewStudent.team || previewStudent.teamName) === 'object' && (previewStudent.team || previewStudent.teamName) !== null
-                    ? ((previewStudent.team || previewStudent.teamName).displayName || (previewStudent.team || previewStudent.teamName).name)
-                    : (previewStudent.team || previewStudent.teamName || 'PHOENIX')} • {typeof (previewStudent.category || previewStudent.classCategory) === 'object' && (previewStudent.category || previewStudent.classCategory) !== null
+                  {normalizeIdCardTeamName(previewStudent.team || previewStudent.teamName, previewStudent.teamId)} • {typeof (previewStudent.category || previewStudent.classCategory) === 'object' && (previewStudent.category || previewStudent.classCategory) !== null
                     ? ((previewStudent.category || previewStudent.classCategory).displayName || (previewStudent.category || previewStudent.classCategory).name)
                     : (previewStudent.category || previewStudent.classCategory || 'Senior')} • Official Event Credential
                 </p>

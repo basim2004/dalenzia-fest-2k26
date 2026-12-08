@@ -15,6 +15,7 @@
 
 import QRCode from 'qrcode';
 import { ID_CARD_CONFIG } from '../config/idCardConfig';
+import { normalizeIdCardTeamName } from './idCardVerificationService';
 
 const imageCache = new Map();
 
@@ -132,12 +133,7 @@ export async function renderStudentCardToCanvas(canvas, student, options = {}) {
   ctx.restore();
 
   // 4. Draw Team (Dynamic Field 2 - English only, centered in gold pill)
-  const resolveTeamName = (val) => {
-    if (!val) return 'PHOENIX';
-    if (typeof val === 'object') return val.displayName || val.name || 'PHOENIX';
-    return String(val);
-  };
-  const rawTeam = resolveTeamName(student.team || student.teamName).toUpperCase();
+  const rawTeam = normalizeIdCardTeamName(student.team || student.teamName, student.teamId).toUpperCase();
   const teamText = `TEAM: ${rawTeam}`;
 
   ctx.save();

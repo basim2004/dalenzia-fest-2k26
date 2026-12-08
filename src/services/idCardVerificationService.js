@@ -9,13 +9,27 @@
 
 import QRCode from 'qrcode';
 import jsQR from 'jsqr';
-import { ID_CARD_CONFIG } from '../config/idCardConfig';
+import { ID_CARD_CONFIG } from '../config/idCardConfig.js';
 
 /**
  * Parse CSV text into student records
  * @param {string} csvText 
  * @returns {{ students: Array, summary: Object, warnings: Array, inactiveStudents: Array }}
  */
+export function normalizeIdCardTeamName(val, teamId = '') {
+  if (val && typeof val === 'object') {
+    return normalizeIdCardTeamName(val.displayName || val.name || '', val.id || teamId);
+  }
+  const s = String(val || '').trim().toLowerCase();
+  if (teamId === 'team-1' || s.includes('dazzler') || s.includes('victoria') || s === 'team 1') {
+    return 'VICTORIA';
+  }
+  if (teamId === 'team-2' || s.includes('dynamo') || s.includes('phoenix') || s === 'team 2') {
+    return 'PHOENIX';
+  }
+  return val ? String(val).trim() : 'PHOENIX';
+}
+
 export function parseRosterCsv(csvText) {
   if (!csvText || typeof csvText !== 'string') {
     throw new Error('CSV content is empty or invalid.');
@@ -56,7 +70,8 @@ export function parseRosterCsv(csvText) {
     const chestNo = getVal(cells, ['Chest No', 'ChestNo', 'chest_no'], '');
     const fullName = getVal(cells, ['Full Name', 'FullName', 'Name', 'Student Name'], 'Candidate');
     const category = getVal(cells, ['Category', 'Class Category', 'ClassCategory'], 'Senior');
-    const team = getVal(cells, ['Team', 'Team Name', 'Squad'], 'PHOENIX');
+    const rawTeam = getVal(cells, ['Team', 'Team Name', 'Squad'], 'PHOENIX');
+    const team = normalizeIdCardTeamName(rawTeam);
     const dob = getVal(cells, ['DOB', 'Date of Birth'], '');
     const institution = getVal(cells, ['Institution', 'School', 'Madrasa'], ID_CARD_CONFIG.festival.institution);
     const phone = getVal(cells, ['Phone', 'Mobile'], '');

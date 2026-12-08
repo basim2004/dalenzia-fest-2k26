@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Download, CheckCircle, AlertTriangle, Eye, RefreshCw, QrCode } from 'lucide-react';
 import { renderStudentCardToCanvas } from '../../../services/idCardCanvasRenderer';
-import { verifyQrPayload } from '../../../services/idCardVerificationService';
+import { verifyQrPayload, normalizeIdCardTeamName } from '../../../services/idCardVerificationService';
 import { ID_CARD_CONFIG } from '../../../config/idCardConfig';
 
 export default function StudentIdCardItem({
@@ -134,9 +134,7 @@ export default function StudentIdCardItem({
           </div>
           <div className="text-[11px] text-stone-500 flex items-center gap-2 mt-0.5">
             <span className="font-bold text-amber-700">
-              {typeof (student.team || student.teamName) === 'object' && (student.team || student.teamName) !== null
-                ? ((student.team || student.teamName).displayName || (student.team || student.teamName).name || 'PHOENIX')
-                : (student.team || student.teamName || 'PHOENIX')}
+              {normalizeIdCardTeamName(student.team || student.teamName, student.teamId)}
             </span>
             <span>•</span>
             <span>
