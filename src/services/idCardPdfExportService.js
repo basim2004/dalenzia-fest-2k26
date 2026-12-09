@@ -65,6 +65,9 @@ export function generatePreFlightSummary(students, cardsPerPage = 21) {
   const duplicates = [];
   const missingRegs = [];
   const recordsWithIssues = [];
+  let victoriaCount = 0;
+  let phoenixCount = 0;
+  let legacyTeamNameCount = 0;
 
   sorted.forEach((s, idx) => {
     const reg = getStudentRegistrationNo(s);
@@ -85,8 +88,16 @@ export function generatePreFlightSummary(students, cardsPerPage = 21) {
     if (!s.chestNo) {
       recordsWithIssues.push({ student: s, reason: 'Missing Chest Number' });
     }
-    if (!s.team && !s.teamName) {
+    if (!s.team && !s.teamName && !s.teamId) {
       recordsWithIssues.push({ student: s, reason: 'Missing Team' });
+    } else {
+      const renderedTeam = normalizeIdCardTeamName(s.team || s.teamName, s.teamId);
+      if (renderedTeam === 'VICTORIA') victoriaCount++;
+      else if (renderedTeam === 'PHOENIX') phoenixCount++;
+      if (/dazzler|dynamo/i.test(String(renderedTeam))) {
+        legacyTeamNameCount++;
+        recordsWithIssues.push({ student: s, reason: `Legacy Team Name (${renderedTeam})` });
+      }
     }
   });
 
@@ -98,13 +109,16 @@ export function generatePreFlightSummary(students, cardsPerPage = 21) {
     totalPages,
     firstRegNo: total > 0 ? getStudentRegistrationNo(sorted[0]) : 'N/A',
     lastRegNo: total > 0 ? getStudentRegistrationNo(sorted[total - 1]) : 'N/A',
+    victoriaCount,
+    phoenixCount,
+    legacyTeamNameCount,
     missingRecordsCount: missingRegs.length,
     missingRecords: missingRegs,
     duplicateRecordsCount: duplicates.length,
     duplicateRecords: duplicates,
     recordsWithIssuesCount: recordsWithIssues.length,
     recordsWithIssues,
-    isCompleteAndValid: missingRegs.length === 0 && duplicates.length === 0 && recordsWithIssues.length === 0,
+    isCompleteAndValid: missingRegs.length === 0 && duplicates.length === 0 && recordsWithIssues.length === 0 && legacyTeamNameCount === 0,
     sortedStudents: sorted
   };
 }
@@ -121,8 +135,11 @@ export async function generateIdCardsPdf(rawStudents, options = {}, onProgress =
     throw new Error('No eligible students selected for PDF generation.');
   }
 
-  // Strictly sort all students by Registration Number using natural sorting
-  const students = naturalSortStudentsByRegistrationNo(rawStudents);
+  // Strictly sort all students by Registration Number using natural sorting and normalize team names before rendering
+  const students = naturalSortStudentsByRegistrationNo(rawStudents).map((s) => {
+    const resolvedTeam = normalizeIdCardTeamName(s.team || s.teamName, s.teamId);
+    return { ...s, team: resolvedTeam, teamName: resolvedTeam };
+  });
 
   const presetKey = options.preset || 'A3_PORTRAIT';
   const layout = ID_CARD_CONFIG.sheets[presetKey] || ID_CARD_CONFIG.sheets.A3_PORTRAIT;

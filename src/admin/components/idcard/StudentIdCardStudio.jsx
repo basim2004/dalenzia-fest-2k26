@@ -593,9 +593,13 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
           </div>
 
           <div className="p-3 rounded-2xl bg-white/5 border border-white/10">
-            <div className="text-[10px] text-stone-400 uppercase font-bold">Action Needed</div>
-            <div className="text-xl font-black text-emerald-400 mt-0.5">{globalSummary.recordsWithIssuesCount}</div>
-            <div className="text-[10px] text-emerald-400 font-semibold mt-0.5">Clean & Verified</div>
+            <div className="text-[10px] text-stone-400 uppercase font-bold">Rendered Teams</div>
+            <div className="text-sm font-black text-emerald-400 mt-0.5">
+              {globalSummary.victoriaCount || 0} VIC / {globalSummary.phoenixCount || 0} PHX
+            </div>
+            <div className="text-[10px] text-emerald-400 font-semibold mt-0.5">
+              {globalSummary.legacyTeamNameCount ? `${globalSummary.legacyTeamNameCount} Legacy` : 'Clean & Verified'}
+            </div>
           </div>
         </div>
 

@@ -104,6 +104,17 @@ function getRoundedRectSvgPath(x, y, w, h, r) {
     `Z`;
 }
 
+function normalizeVectorTeamName(rawName, teamId = '') {
+  const s = String(rawName || '').trim().toLowerCase();
+  if (teamId === 'team-1' || s.includes('dazzler') || s.includes('victoria') || s === 'team 1') {
+    return 'VICTORIA';
+  }
+  if (teamId === 'team-2' || s.includes('dynamo') || s.includes('phoenix') || s === 'team 2') {
+    return 'PHOENIX';
+  }
+  return rawName ? String(rawName).trim().toUpperCase() : 'PHOENIX';
+}
+
 // Draw Complete 100% Vector Card on a PDF Page at (X, Y)
 function drawVectorCard(page, embeddedMasterCard, student, originX, originY) {
   // 1. Draw Master Vector Artwork (Form XObject: logos, emblems, ribbons, curves, gradients, date/venue text)
@@ -131,7 +142,7 @@ function drawVectorCard(page, embeddedMasterCard, student, originX, originY) {
   });
 
   // 3. Team Name (Montserrat SemiBold - Maroon inside Yellow Pill)
-  const rawTeam = (student.teamName || student.team || 'Dazzlers').toUpperCase();
+  const rawTeam = normalizeVectorTeamName(student.teamName || student.team, student.teamId).toUpperCase();
   const teamText = `TEAM: ${rawTeam}`;
   let teamSize = 4.45;
   let teamWidth = fontSemiBold.getAdvanceWidth(teamText, teamSize);
@@ -359,7 +370,9 @@ async function buildAllDeliverables() {
 
     const a3PdfBytes = await a3Doc.save();
     fs.writeFileSync('output/DALENZIA_2K26_Official_ID_Cards_A3_PORTRAIT_VECTOR.pdf', a3PdfBytes);
-    console.log(`Saved Deliverable 3: output/DALENZIA_2K26_Official_ID_Cards_A3_PORTRAIT_VECTOR.pdf (${(a3PdfBytes.length / (1024 * 1024)).toFixed(2)} MB)`);
+    fs.mkdirSync('public/downloads', { recursive: true });
+    fs.writeFileSync('public/downloads/DALENZIA_2K26_Official_ID_Cards_A3_PORTRAIT_VECTOR.pdf', a3PdfBytes);
+    console.log(`Saved Deliverable 3: output & public/downloads/DALENZIA_2K26_Official_ID_Cards_A3_PORTRAIT_VECTOR.pdf (${(a3PdfBytes.length / (1024 * 1024)).toFixed(2)} MB)`);
 
     // Also save Sample A3 Sheet 1 separately for immediate sample review
     const sampleSheet1Doc = await PDFDocument.create();
@@ -367,7 +380,8 @@ async function buildAllDeliverables() {
     sampleSheet1Doc.addPage(embeddedSheet1);
     const sampleSheet1Bytes = await sampleSheet1Doc.save();
     fs.writeFileSync('output/Dalenzia2K26_Sample_A3_Sheet_1.pdf', sampleSheet1Bytes);
-    console.log('Saved Deliverable 2: output/Dalenzia2K26_Sample_A3_Sheet_1.pdf');
+    fs.writeFileSync('public/downloads/Dalenzia2K26_Sample_A3_Sheet_1.pdf', sampleSheet1Bytes);
+    console.log('Saved Deliverable 2: output & public/downloads/Dalenzia2K26_Sample_A3_Sheet_1.pdf');
   }
 
   // =========================================================================
@@ -384,6 +398,9 @@ async function buildAllDeliverables() {
       const safeName = (st.name || 'student').replace(/[^a-zA-Z0-9_\-]/g, '_');
       const filename = `${st.chestNo}_${st.id}_${safeName}.pdf`;
       fs.writeFileSync(path.join('output/individual_cards', filename), bytes);
+      if (st.id === 'STU-1001') {
+        fs.writeFileSync('public/downloads/Dalenzia2K26_Sample_IDCard_STU-1001.pdf', bytes);
+      }
     }
     console.log(`Saved Deliverable 4: 46 Individual Vector PDFs in output/individual_cards/`);
   }
