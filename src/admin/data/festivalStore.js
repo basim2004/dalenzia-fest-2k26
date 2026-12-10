@@ -203,7 +203,7 @@ export const INITIAL_REGISTERED_STUDENTS = [
   {"id":"STU-1004","chestNo":"C-104","name":"Hafiz Sinan","classCategory":"Senior","teamId":"team-1","teamName":"NAJMOVA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"hafiz.sinan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
   {"id":"STU-1005","chestNo":"C-105","name":"Hashim","classCategory":"Senior","teamId":"team-2","teamName":"HIKMORA","institution":"Dalailussunna Dars, Ayiroor","phone":"+91 98471 20002","email":"hashim@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10","isLeader":true,"role":"Leader"},
   {"id":"STU-1006","chestNo":"C-106","name":"Aslam Sha","classCategory":"Senior","teamId":"team-2","teamName":"HIKMORA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"aslam.sha@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
-  {"id":"STU-1007","chestNo":"C-107","name":"Hafiz Hussain","classCategory":"Senior","teamId":"team-2","teamName":"HIKMORA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"hafiz.hussan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
+  {"id":"STU-1007","chestNo":"C-107","name":"Hussan","classCategory":"Senior","teamId":"team-2","teamName":"HIKMORA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"hafiz.hussan@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
   {"id":"STU-1008","chestNo":"C-108","name":"Irfan Edayyur","classCategory":"Senior","teamId":"team-2","teamName":"HIKMORA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"irfan.edayur@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10","isAsstLeader":true,"role":"Asst Leader"},
   {"id":"STU-1009","chestNo":"C-109","name":"Midlaj P (Midlaj Kadampuzha)","classCategory":"Junior","teamId":"team-1","teamName":"NAJMOVA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"midlaj.p@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
   {"id":"STU-1010","chestNo":"C-110","name":"Sahal (Sahl)","classCategory":"Junior","teamId":"team-2","teamName":"HIKMORA","institution":"Dalailussunna Dars, Ayiroor","phone":"","email":"sahal@dalanzia.org","status":"Active","gender":"Male","registeredAt":"2026-11-10"},
@@ -1189,10 +1189,13 @@ class FestivalStore {
       });
     }
 
-    // In-place normalize team names across existing students, allocations, registrations, competitions & results
+    // In-place normalize team names and unedited seed spellings across existing students, allocations, registrations, competitions & results
     if (Array.isArray(currentData.registeredStudents)) {
       currentData.registeredStudents.forEach(s => {
         if (!s) return;
+        if (s.id === 'STU-1007' && s.name === 'Hafiz Hussain' && !s.studentManuallyEdited) {
+          s.name = 'Hussan';
+        }
         const nextName = normalizeOfficialTeamName(s.teamId, s.teamName);
         if (nextName) s.teamName = nextName;
       });

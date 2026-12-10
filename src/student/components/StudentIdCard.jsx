@@ -19,35 +19,42 @@ export default function StudentIdCard({ studentSession }) {
 
   useEffect(() => {
     if (!studentId) return;
-    try {
-      const data = festivalStore.getStudentById(studentId) || festivalStore.getStudentIdCardData(studentId);
-      if (data) {
-        const rawTeam = data.teamName || data.team;
-        const teamStr = typeof rawTeam === 'object' && rawTeam !== null
-          ? (rawTeam.displayName || rawTeam.name || 'HIKMORA')
-          : (typeof rawTeam === 'string' && rawTeam.trim() ? rawTeam : 'HIKMORA');
+    const syncStudentCardRecord = () => {
+      try {
+        const data = festivalStore.getStudentById(studentId) || festivalStore.getStudentIdCardData(studentId);
+        if (data) {
+          const rawTeam = data.teamName || data.team;
+          const teamStr = typeof rawTeam === 'object' && rawTeam !== null
+            ? (rawTeam.displayName || rawTeam.name || 'HIKMORA')
+            : (typeof rawTeam === 'string' && rawTeam.trim() ? rawTeam : 'HIKMORA');
 
-        const rawCat = data.classCategory || data.category;
-        const catStr = typeof rawCat === 'object' && rawCat !== null
-          ? (rawCat.displayName || rawCat.name || 'Senior')
-          : (typeof rawCat === 'string' && rawCat.trim() ? rawCat : 'Senior');
+          const rawCat = data.classCategory || data.category;
+          const catStr = typeof rawCat === 'object' && rawCat !== null
+            ? (rawCat.displayName || rawCat.name || 'Senior')
+            : (typeof rawCat === 'string' && rawCat.trim() ? rawCat : 'Senior');
 
-        const enriched = {
-          id: data.id || data.studentId || studentId,
-          chestNo: data.chestNo || '',
-          fullName: data.name || data.studentName || 'Candidate',
-          team: teamStr,
-          teamName: teamStr,
-          category: catStr,
-          classCategory: catStr,
-          institution: typeof data.institution === 'string' ? data.institution : ID_CARD_CONFIG.festival.institution,
-          verificationUrl: ID_CARD_CONFIG.qr.formatUrl(data.chestNo, data.id || studentId)
-        };
-        setStudent(enriched);
+          const enriched = {
+            id: data.id || data.studentId || studentId,
+            chestNo: data.chestNo || '',
+            fullName: data.name || data.studentName || 'Candidate',
+            team: teamStr,
+            teamName: teamStr,
+            category: catStr,
+            classCategory: catStr,
+            institution: typeof data.institution === 'string' ? data.institution : ID_CARD_CONFIG.festival.institution,
+            verificationUrl: ID_CARD_CONFIG.qr.formatUrl(data.chestNo, data.id || studentId)
+          };
+          setStudent(enriched);
+        }
+      } catch (e) {
+        console.error('Error fetching student card data:', e);
       }
-    } catch (e) {
-      console.error('Error fetching student card data:', e);
-    }
+    };
+
+    syncStudentCardRecord();
+    festivalStore.refreshStudentsFromFirebase().catch(() => {});
+    const unsub = festivalStore.subscribe(syncStudentCardRecord);
+    return () => unsub();
   }, [studentId]);
 
   useEffect(() => {

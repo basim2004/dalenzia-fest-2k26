@@ -52,7 +52,7 @@ const vicPdfText = Buffer.from(vicPdf.doc.output('arraybuffer')).toString('latin
 assert(vicPdfText.includes('NAJMOVA - OFFICIAL TEAM PERFORMANCE REPORT'));
 assert(vicPdfText.toUpperCase().includes('NOUFAL'));
 assert(vicPdfText.includes('Page 1 of '));
-assert(!vicPdfText.includes('Hafiz Hussain'), 'NAJMOVA PDF must NOT leak HIKMORA students');
+assert(!vicPdfText.includes('Hussan'), 'NAJMOVA PDF must NOT leak HIKMORA students');
 
 const phxPdf = await generateDetailedTeamReportPdf({
   teamReport: phxTeam,
@@ -62,7 +62,7 @@ const phxPdf = await generateDetailedTeamReportPdf({
 assert.equal(phxPdf.filename, 'DALENZIA_HIKMORA_Team_Report.pdf');
 const phxPdfText = Buffer.from(phxPdf.doc.output('arraybuffer')).toString('latin1');
 assert(phxPdfText.includes('HIKMORA - OFFICIAL TEAM PERFORMANCE REPORT'));
-assert(phxPdfText.includes('Hafiz Hussain'));
+assert(phxPdfText.includes('Hussan'));
 assert(!phxPdfText.includes('Hafiz Hassan'), 'HIKMORA PDF must NOT leak NAJMOVA students');
 
 // Programme Reports filtering + PDF

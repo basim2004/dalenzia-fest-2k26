@@ -29,6 +29,7 @@ export default function StudentsModule({ activeSection }) {
   // Core Data State from festivalStore
   const [stats, setStats] = useState(() => festivalStore.getStudentStats());
   const [teams, setTeams] = useState(() => festivalStore.getTeams());
+  const [allStudents, setAllStudents] = useState(() => festivalStore.getStudents());
   const [students, setStudents] = useState(() => festivalStore.getStudents());
   const [auditLogs, setAuditLogs] = useState(() => festivalStore.getAuditLogs());
 
@@ -87,6 +88,7 @@ export default function StudentsModule({ activeSection }) {
   const refreshData = () => {
     setStats(festivalStore.getStudentStats());
     setTeams(festivalStore.getTeams());
+    setAllStudents(festivalStore.getStudents());
     setStudents(festivalStore.getStudents({
       query: searchQuery,
       team: selectedTeamFilter,
@@ -924,7 +926,7 @@ export default function StudentsModule({ activeSection }) {
       {/* TAB 3: ID CARD STUDIO */}
       {/* ========================================================================= */}
       {activeTab === 'idcards' && (
-        <StudentIdCardStudio defaultStudents={students} teams={teams} />
+        <StudentIdCardStudio defaultStudents={allStudents} teams={teams} />
       )}
 
       {/* ========================================================================= */}

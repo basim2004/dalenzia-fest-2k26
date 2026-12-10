@@ -131,7 +131,10 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
         return;
       }
 
-      // 1. Fetch registered students from store
+      // 1. Refresh from live Firebase Student Database first (if reachable), falling back to local store
+      if (typeof window !== 'undefined') {
+        await festivalStore.refreshStudentsFromFirebase().catch(() => {});
+      }
       let allStudents = festivalStore.getStudents() || [];
 
       // 2. Matching algorithm supporting chest numbers, IDs, and tokens

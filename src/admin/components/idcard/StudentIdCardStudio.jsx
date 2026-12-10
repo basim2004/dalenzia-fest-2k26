@@ -10,14 +10,18 @@ import StudentIdCardItem from './StudentIdCardItem';
 import { parseRosterCsv, verifyAllStudentsQrs, normalizeIdCardTeamName } from '../../../services/idCardVerificationService';
 import {
   generateIdCardsPdf,
+  generateVectorIdCardsPdf,
   exportAllCardsAsZip,
   generatePreFlightSummary,
   generateTeamWisePdf,
+  generateTeamWiseVectorPdf,
   generateCategoryWisePdf,
   generateSingleCardPdf,
+  generateSingleVectorCardPdf,
   getStudentRegistrationNo,
   naturalSortStudentsByRegistrationNo
 } from '../../../services/idCardPdfExportService';
+import { festivalStore } from '../../data/festivalStore';
 import { renderStudentCardToCanvas } from '../../../services/idCardCanvasRenderer';
 import OfficialCandidatePass from '../../../components/OfficialCandidatePass';
 
@@ -27,6 +31,7 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
   const [inactiveStudents, setInactiveStudents] = useState([]);
   const [warnings, setWarnings] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isCustomCsvActive, setIsCustomCsvActive] = useState(false);
 
   // Search & Filter
   const [searchQuery, setSearchQuery] = useState('');
@@ -55,63 +60,130 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
 
   const fileInputRef = useRef(null);
 
-  // Pre-load official CSV on mount
+  const buildIdCardRecordsFromStore = (rawList = []) => {
+    const active = [];
+    const inactive = [];
+    const storeWarnings = [];
+    const seenChest = new Set();
+
+    (rawList || []).forEach((s, idx) => {
+      if (!s) return;
+      const chest = String(s.chestNo || `C-${101 + idx}`).trim();
+      const stuId = String(s.id || s.studentId || `STU-${1001 + idx}`).trim();
+      const rawName = s.name || s.fullName || 'Candidate';
+      const exactName = String(
+        typeof rawName === 'object' && rawName !== null ? (rawName.displayName || rawName.name || 'Candidate') : rawName
+      ).trim();
+      const rawCat = s.classCategory || s.category || 'Senior';
+      const category = String(
+        typeof rawCat === 'object' && rawCat !== null ? (rawCat.displayName || rawCat.name || 'Senior') : rawCat
+      ).trim();
+      const vUrl = ID_CARD_CONFIG.qr.formatUrl(chest, stuId);
+      const status = String(s.status || 'Active').trim();
+
+      if (chest && seenChest.has(chest.toUpperCase())) {
+        storeWarnings.push({
+          type: 'DUPLICATE_CHEST',
+          studentId: stuId,
+          name: exactName,
+          message: `Duplicate Chest Number "${chest}" for "${exactName}".`
+        });
+      }
+      if (chest) seenChest.add(chest.toUpperCase());
+
+      const record = {
+        id: stuId,
+        registrationNo: stuId,
+        chestNo: chest,
+        fullName: exactName,
+        name: exactName,
+        category,
+        classCategory: category,
+        team: normalizeIdCardTeamName(s.teamName || s.team, s.teamId),
+        teamId: s.teamId || '',
+        dob: s.dob || '2008-05-15',
+        institution: s.institution || ID_CARD_CONFIG.festival.institution,
+        phone: s.phone || '',
+        email: s.email || '',
+        eventsCount: s.registeredEventsCount || 0,
+        points: s.totalPoints || 0,
+        status: status.toLowerCase() === 'active' ? 'Active' : status,
+        verificationUrl: vUrl,
+        expectedQrPayload: vUrl
+      };
+
+      if (record.status === 'Active') {
+        active.push(record);
+      } else {
+        inactive.push(record);
+      }
+    });
+
+    const sortedActive = naturalSortStudentsByRegistrationNo(active);
+    setStudents(sortedActive);
+    setInactiveStudents(inactive);
+    setWarnings(storeWarnings);
+    runVerification(sortedActive);
+  };
+
+  // Keep ID cards live-synced with the Student Database (unless a custom CSV was uploaded)
   useEffect(() => {
-    loadOfficialRoster();
+    festivalStore.refreshStudentsFromFirebase().catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (isCustomCsvActive) return;
+    const liveList = (defaultStudents && defaultStudents.length > 0)
+      ? defaultStudents
+      : festivalStore.getStudents();
+
+    if (liveList && liveList.length > 0) {
+      buildIdCardRecordsFromStore(liveList);
+      setIsLoading(false);
+    } else {
+      loadOfficialRoster();
+    }
+  }, [defaultStudents, isCustomCsvActive]);
 
   const loadOfficialRoster = async () => {
     setIsLoading(true);
     try {
+      const storeStudents = festivalStore.getStudents();
+      if (storeStudents && storeStudents.length > 0) {
+        buildIdCardRecordsFromStore(storeStudents);
+        return;
+      }
       const response = await fetch('/data/dalenzia_students_roster_2026-11-28.csv');
       if (response.ok) {
         const text = await response.text();
-        applyCsvData(text);
-      } else {
-        fallbackToStoreStudents();
+        applyCsvData(text, false);
       }
     } catch (e) {
-      console.warn('Could not fetch CSV from /data, using store candidates:', e);
-      fallbackToStoreStudents();
+      console.warn('Could not fetch fallback roster CSV:', e);
     } finally {
       setIsLoading(false);
     }
   };
 
-  const fallbackToStoreStudents = () => {
-    if (defaultStudents && defaultStudents.length > 0) {
-      const active = defaultStudents.map((s, idx) => {
-        const chest = s.chestNo || `C-${101 + idx}`;
-        const stuId = s.id || `STU-${1001 + idx}`;
-        const vUrl = ID_CARD_CONFIG.qr.formatUrl(chest, stuId);
-        return {
-          id: stuId,
-          registrationNo: stuId,
-          chestNo: chest,
-          fullName: s.name || 'Candidate',
-          category: s.classCategory || 'Senior',
-          team: normalizeIdCardTeamName(s.teamName || s.team, s.teamId),
-          dob: s.dob || '2008-05-15',
-          institution: s.institution || ID_CARD_CONFIG.festival.institution,
-          phone: s.phone || '',
-          email: s.email || '',
-          eventsCount: 2,
-          points: 0,
-          status: s.status || 'Active',
-          verificationUrl: vUrl,
-          expectedQrPayload: vUrl
-        };
-      });
-      const sorted = naturalSortStudentsByRegistrationNo(active);
-      setStudents(sorted);
-      runVerification(sorted);
+  const handleSyncStudentDatabase = async () => {
+    setIsLoading(true);
+    setIsCustomCsvActive(false);
+    try {
+      await festivalStore.refreshStudentsFromFirebase().catch(() => {});
+      const latest = festivalStore.getStudents();
+      if (latest && latest.length > 0) {
+        buildIdCardRecordsFromStore(latest);
+      }
+    } finally {
+      setIsLoading(false);
     }
   };
 
-  const applyCsvData = (csvText) => {
+  const applyCsvData = (csvText, markCustom = true) => {
     try {
       const parsed = parseRosterCsv(csvText);
       const sorted = naturalSortStudentsByRegistrationNo(parsed.students);
+      if (markCustom) setIsCustomCsvActive(true);
       setStudents(sorted);
       setInactiveStudents(parsed.inactiveStudents);
       setWarnings(parsed.warnings);
@@ -246,7 +318,41 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
     }
   };
 
-  // Export Team-wise A3 PDF
+  // Export Complete All-Student Vector A3 PDF directly from live Student Database
+  const handleDownloadVectorMasterPdf = async () => {
+    if (students.length === 0) {
+      alert('No students available for PDF generation.');
+      return;
+    }
+    setIsExportingPdf(true);
+    setExportProgress({ current: 0, total: students.length });
+
+    try {
+      await generateVectorIdCardsPdf(
+        students,
+        { fileName: 'DALENZIA_2K26_Official_ID_Cards_A3_PORTRAIT_VECTOR.pdf' },
+        (prog) => setExportProgress(prog)
+      );
+    } catch (vectorErr) {
+      console.warn('Browser vector generator fallback to high-res A3 PDF:', vectorErr);
+      try {
+        const doc = await generateIdCardsPdf(
+          students,
+          { preset: 'A3_PORTRAIT' },
+          (prog) => setExportProgress(prog)
+        );
+        doc.save('DALENZIA_2K26_Official_ID_Cards_A3_PORTRAIT_VECTOR.pdf');
+      } catch (err) {
+        alert(`Failed to generate Master A3 PDF: ${err.message}`);
+        console.error(err);
+      }
+    } finally {
+      setIsExportingPdf(false);
+      setExportProgress(null);
+    }
+  };
+
+  // Export Team-wise A3 PDF (Vector primary with Canvas fallback)
   const handleExportTeamPdf = async (teamName) => {
     const targetTeam = normalizeIdCardTeamName(teamName).toLowerCase();
     const list = students.filter(s => normalizeIdCardTeamName(s.team || s.teamName, s.teamId).toLowerCase() === targetTeam);
@@ -258,16 +364,26 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
     setExportProgress({ current: 0, total: list.length });
 
     try {
-      const doc = await generateTeamWisePdf(
+      await generateTeamWiseVectorPdf(
         students,
         teamName,
-        { preset: 'A3_PORTRAIT' },
+        { fileName: `DALENZIA_2K26_TEAM_${teamName.toUpperCase()}_A3.pdf` },
         (prog) => setExportProgress(prog)
       );
-      doc.save(`DALENZIA_2K26_TEAM_${teamName.toUpperCase()}_A3.pdf`);
-    } catch (err) {
-      alert(`Failed to generate team PDF: ${err.message}`);
-      console.error(err);
+    } catch (vectorErr) {
+      console.warn('Team vector generator fallback to high-res A3 PDF:', vectorErr);
+      try {
+        const doc = await generateTeamWisePdf(
+          students,
+          teamName,
+          { preset: 'A3_PORTRAIT' },
+          (prog) => setExportProgress(prog)
+        );
+        doc.save(`DALENZIA_2K26_TEAM_${teamName.toUpperCase()}_A3.pdf`);
+      } catch (err) {
+        alert(`Failed to generate team PDF: ${err.message}`);
+        console.error(err);
+      }
     } finally {
       setIsExportingPdf(false);
       setExportProgress(null);
@@ -321,12 +437,17 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
     }
   };
 
-  // Download Single Card PDF
+  // Download Single Card PDF (Vector primary with Canvas fallback)
   const handleDownloadSinglePdf = async (student) => {
     try {
-      await generateSingleCardPdf(student);
-    } catch (err) {
-      alert(`Download PDF failed: ${err.message}`);
+      await generateSingleVectorCardPdf(student);
+    } catch (vectorErr) {
+      console.warn('Single vector PDF fallback to canvas PDF:', vectorErr);
+      try {
+        await generateSingleCardPdf(student);
+      } catch (err) {
+        alert(`Download PDF failed: ${err.message}`);
+      }
     }
   };
 
@@ -399,6 +520,16 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
 
         {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={handleSyncStudentDatabase}
+            disabled={isLoading || isExportingPdf}
+            className="flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold transition-all disabled:opacity-50"
+            title="Fetch live student records directly from the Student Database"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+            {isCustomCsvActive ? 'Reset to Student DB' : 'Sync Student DB'}
+          </button>
+
           <button
             onClick={() => fileInputRef.current?.click()}
             className="flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold transition-all"
@@ -539,14 +670,14 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <a
-              href="/downloads/DALENZIA_2K26_Official_ID_Cards_A3_PORTRAIT_VECTOR.pdf"
-              download="DALENZIA_2K26_Official_ID_Cards_A3_PORTRAIT_VECTOR.pdf"
-              className="flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-stone-900 text-xs font-black transition-all shadow-md shadow-amber-500/20 active:scale-95"
+            <button
+              onClick={handleDownloadVectorMasterPdf}
+              disabled={isExportingPdf || isExportingZip}
+              className="flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-stone-900 text-xs font-black transition-all shadow-md shadow-amber-500/20 active:scale-95 disabled:opacity-50"
             >
               <Download className="w-4 h-4" />
               Download Official Vector A3 PDF (Master)
-            </a>
+            </button>
             <button
               onClick={handleExportAllStudentsPdf}
               disabled={isExportingPdf || isExportingZip}

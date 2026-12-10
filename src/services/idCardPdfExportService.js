@@ -11,9 +11,374 @@
 
 import { jsPDF } from 'jspdf';
 import JSZip from 'jszip';
-import { ID_CARD_CONFIG } from '../config/idCardConfig';
-import { renderStudentCardToCanvas } from './idCardCanvasRenderer';
-import { normalizeIdCardTeamName } from './idCardVerificationService';
+import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
+import opentype from 'opentype.js';
+import QRCode from 'qrcode';
+import { ID_CARD_CONFIG } from '../config/idCardConfig.js';
+import { renderStudentCardToCanvas } from './idCardCanvasRenderer.js';
+import { normalizeIdCardTeamName } from './idCardVerificationService.js';
+
+const VECTOR_CARD_W = 252.0;
+const VECTOR_CARD_H = 144.0;
+const VECTOR_A3_WIDTH = 841.8897637795277;
+const VECTOR_A3_HEIGHT = 1190.5511811023623;
+const VECTOR_COL_X = [34.4409448818897062, 294.9448818897637352, 555.4488188976378069];
+const VECTOR_ROW_Y = [
+  980.7874015748031979,
+  828.2834645669291831,
+  675.7795275590550546,
+  523.2755905511811534,
+  370.7716535433071385,
+  218.267716535433181,
+  65.763779527559196
+];
+
+let cachedVectorAssetsPromise = null;
+
+async function loadVectorIdCardAssets() {
+  if (typeof fetch !== 'function') {
+    throw new Error('Vector ID assets require browser fetch support.');
+  }
+  if (!cachedVectorAssetsPromise) {
+    cachedVectorAssetsPromise = (async () => {
+      const fetchBytes = async (url) => {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`Failed to fetch vector asset ${url} (${res.status})`);
+        return new Uint8Array(await res.arrayBuffer());
+      };
+
+      const [masterBytes, extraBoldBuf, semiBoldBuf, boldBuf] = await Promise.all([
+        fetchBytes('/assets/idcard/Dalenzia2K26_IDCard_CleanMaster.pdf'),
+        fetchBytes('/assets/idcard/Montserrat-ExtraBold.ttf'),
+        fetchBytes('/assets/idcard/Montserrat-SemiBold.ttf'),
+        fetchBytes('/assets/idcard/Montserrat-Bold.ttf')
+      ]);
+
+      return {
+        masterBytes,
+        fontExtraBold: opentype.parse(extraBoldBuf.buffer.slice(extraBoldBuf.byteOffset, extraBoldBuf.byteOffset + extraBoldBuf.byteLength)),
+        fontSemiBold: opentype.parse(semiBoldBuf.buffer.slice(semiBoldBuf.byteOffset, semiBoldBuf.byteOffset + semiBoldBuf.byteLength)),
+        fontBold: opentype.parse(boldBuf.buffer.slice(boldBuf.byteOffset, boldBuf.byteOffset + boldBuf.byteLength))
+      };
+    })().catch((err) => {
+      cachedVectorAssetsPromise = null;
+      throw err;
+    });
+  }
+  return cachedVectorAssetsPromise;
+}
+
+function commandsToCubicSvgPath(cmds) {
+  let currX = 0;
+  let currY = 0;
+  const d = [];
+  cmds.forEach((cmd) => {
+    if (cmd.type === 'M') {
+      currX = cmd.x;
+      currY = cmd.y;
+      d.push(`M ${currX.toFixed(3)} ${currY.toFixed(3)}`);
+    } else if (cmd.type === 'L') {
+      currX = cmd.x;
+      currY = cmd.y;
+      d.push(`L ${currX.toFixed(3)} ${currY.toFixed(3)}`);
+    } else if (cmd.type === 'C') {
+      currX = cmd.x;
+      currY = cmd.y;
+      d.push(`C ${cmd.x1.toFixed(3)} ${cmd.y1.toFixed(3)} ${cmd.x2.toFixed(3)} ${cmd.y2.toFixed(3)} ${currX.toFixed(3)} ${currY.toFixed(3)}`);
+    } else if (cmd.type === 'Q') {
+      const qx = cmd.x1;
+      const qy = cmd.y1;
+      const endX = cmd.x;
+      const endY = cmd.y;
+      const cx1 = currX + (2 / 3) * (qx - currX);
+      const cy1 = currY + (2 / 3) * (qy - currY);
+      const cx2 = endX + (2 / 3) * (qx - endX);
+      const cy2 = endY + (2 / 3) * (qy - endY);
+      currX = endX;
+      currY = endY;
+      d.push(`C ${cx1.toFixed(3)} ${cy1.toFixed(3)} ${cx2.toFixed(3)} ${cy2.toFixed(3)} ${currX.toFixed(3)} ${currY.toFixed(3)}`);
+    } else if (cmd.type === 'Z') {
+      d.push('Z');
+    }
+  });
+  return d.join(' ');
+}
+
+function drawVectorIdCard(page, embeddedMasterCard, assets, student, originX, originY) {
+  const { fontExtraBold, fontSemiBold, fontBold } = assets;
+
+  page.drawPage(embeddedMasterCard, {
+    x: originX,
+    y: originY,
+    width: VECTOR_CARD_W,
+    height: VECTOR_CARD_H
+  });
+
+  // 1. Exact Student Name from Student Database
+  const displayName = String(student.fullName || student.name || 'Candidate').trim();
+  let nameSize = 12.35;
+  let nameWidth = fontExtraBold.getAdvanceWidth(displayName, nameSize);
+  const maxNameWidth = 120;
+  if (nameWidth > maxNameWidth && nameWidth > 0) {
+    nameSize = nameSize * (maxNameWidth / nameWidth);
+    nameWidth = maxNameWidth;
+  }
+  const nameCmds = fontExtraBold.getPath(displayName, 0, 0, nameSize).commands;
+  const namePath = commandsToCubicSvgPath(nameCmds);
+  if (namePath) {
+    page.drawSvgPath(namePath, {
+      x: originX + 38.242,
+      y: originY + 80.300,
+      color: rgb(1, 1, 1)
+    });
+  }
+
+  // 2. Team Name (Montserrat SemiBold - Maroon inside Yellow Pill)
+  const rawTeam = normalizeIdCardTeamName(student.team || student.teamName, student.teamId).toUpperCase();
+  const teamText = `TEAM: ${rawTeam}`;
+  let teamSize = 4.45;
+  let teamWidth = fontSemiBold.getAdvanceWidth(teamText, teamSize);
+  const maxTeamWidth = 39;
+  if (teamWidth > maxTeamWidth && teamWidth > 0) {
+    teamSize = teamSize * (maxTeamWidth / teamWidth);
+    teamWidth = maxTeamWidth;
+  }
+  const teamCmds = fontSemiBold.getPath(teamText, 0, 0, teamSize).commands;
+  const teamPath = commandsToCubicSvgPath(teamCmds);
+  const teamX = 60.374 - teamWidth / 2;
+  if (teamPath) {
+    page.drawSvgPath(teamPath, {
+      x: originX + teamX,
+      y: originY + 72.435,
+      color: rgb(0.349, 0.016, 0.039)
+    });
+  }
+
+  // 3. Category (Montserrat SemiBold - White inside Outlined Pill)
+  const rawCat = student.classCategory || student.category || 'Senior';
+  const catText = `Category: ${typeof rawCat === 'object' ? (rawCat.displayName || rawCat.name || 'Senior') : rawCat}`;
+  let catSize = 3.90;
+  let catWidth = fontSemiBold.getAdvanceWidth(catText, catSize);
+  const maxCatWidth = 36;
+  if (catWidth > maxCatWidth && catWidth > 0) {
+    catSize = catSize * (maxCatWidth / catWidth);
+    catWidth = maxCatWidth;
+  }
+  const catCmds = fontSemiBold.getPath(catText, 0, 0, catSize).commands;
+  const catPath = commandsToCubicSvgPath(catCmds);
+  const catX = 103.059 - catWidth / 2;
+  if (catPath) {
+    page.drawSvgPath(catPath, {
+      x: originX + catX,
+      y: originY + 72.435,
+      color: rgb(1, 1, 1)
+    });
+  }
+
+  // 4. Chest Number & Label
+  const chestLabelPath = commandsToCubicSvgPath(fontExtraBold.getPath('CHEST NO.', 0, 0, 4.5657).commands);
+  if (chestLabelPath) {
+    page.drawSvgPath(chestLabelPath, {
+      x: originX + 51.748,
+      y: originY + 59.747,
+      color: rgb(0.349, 0.016, 0.039)
+    });
+  }
+
+  const chestDigits = String(student.chestNo || '').replace(/^C-/i, '').trim() || '101';
+  const chestSize = 9.9441;
+  const chestWidth = fontExtraBold.getAdvanceWidth(chestDigits, chestSize);
+  const chestPath = commandsToCubicSvgPath(fontExtraBold.getPath(chestDigits, 0, 0, chestSize).commands);
+  const chestX = 93.090 - chestWidth / 2;
+  if (chestPath) {
+    page.drawSvgPath(chestPath, {
+      x: originX + chestX,
+      y: originY + 58.200,
+      color: rgb(1, 0.984, 0.843)
+    });
+  }
+
+  // 5. Individual Vector QR Code
+  const regNo = getStudentRegistrationNo(student) || 'STU-1001';
+  const verifyUrl = student.verificationUrl || ID_CARD_CONFIG.qr.formatUrl(student.chestNo, regNo);
+  const qr = QRCode.create(verifyUrl, { errorCorrectionLevel: 'M' });
+  const qrSize = 41.5;
+  const modSize = qrSize / qr.modules.size;
+  const qrLeft = originX + 191.470 - qrSize / 2;
+  const qrBottom = originY + 91.901 - qrSize / 2;
+
+  for (let r = 0; r < qr.modules.size; r++) {
+    for (let c = 0; c < qr.modules.size; c++) {
+      if (qr.modules.get(r, c)) {
+        page.drawRectangle({
+          x: qrLeft + c * modSize,
+          y: qrBottom + (qr.modules.size - 1 - r) * modSize,
+          width: modSize,
+          height: modSize,
+          color: rgb(0, 0, 0)
+        });
+      }
+    }
+  }
+
+  // 6. "SCAN FOR VERIFICATION" Caption
+  const qrCaptionText = 'SCAN FOR VERIFICATION';
+  const qrCaptionSize = 3.80;
+  const qrCaptionWidth = fontBold.getAdvanceWidth(qrCaptionText, qrCaptionSize);
+  const qrCaptionPath = commandsToCubicSvgPath(fontBold.getPath(qrCaptionText, 0, 0, qrCaptionSize).commands);
+  const qrCaptionX = 191.470 - qrCaptionWidth / 2;
+  if (qrCaptionPath) {
+    page.drawSvgPath(qrCaptionPath, {
+      x: originX + qrCaptionX,
+      y: originY + 53.843,
+      color: rgb(1, 1, 1)
+    });
+  }
+}
+
+function drawVectorPdfCropMarks(page, x, y, w, h) {
+  const markColor = rgb(0.71, 0.71, 0.71);
+  const thickness = 0.425;
+  const len = 11.34;
+  const offset = 3.40;
+
+  page.drawLine({ start: { x: x - offset - len, y: y + h }, end: { x: x - offset, y: y + h }, thickness, color: markColor });
+  page.drawLine({ start: { x, y: y + h + offset + len }, end: { x, y: y + h + offset }, thickness, color: markColor });
+  page.drawLine({ start: { x: x + w + offset, y: y + h }, end: { x: x + w + offset + len, y: y + h }, thickness, color: markColor });
+  page.drawLine({ start: { x: x + w, y: y + h + offset + len }, end: { x: x + w, y: y + h + offset }, thickness, color: markColor });
+  page.drawLine({ start: { x: x - offset - len, y }, end: { x: x - offset, y }, thickness, color: markColor });
+  page.drawLine({ start: { x, y: y - offset - len }, end: { x, y: y - offset }, thickness, color: markColor });
+  page.drawLine({ start: { x: x + w + offset, y }, end: { x: x + w + offset + len, y }, thickness, color: markColor });
+  page.drawLine({ start: { x: x + w, y: y - offset - len }, end: { x: x + w, y: y - offset }, thickness, color: markColor });
+}
+
+function triggerPdfBytesDownload(pdfBytes, fileName) {
+  const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * Generate live 100% Vector A3 Portrait PDF from the current Student Database records
+ */
+export async function generateVectorIdCardsPdf(rawStudents, options = {}, onProgress = null) {
+  if (!rawStudents || rawStudents.length === 0) {
+    throw new Error('No eligible students available for Vector PDF generation.');
+  }
+
+  const students = naturalSortStudentsByRegistrationNo(rawStudents).map((s) => {
+    const resolvedTeam = normalizeIdCardTeamName(s.team || s.teamName, s.teamId);
+    const resolvedName = String(s.fullName || s.name || 'Candidate').trim();
+    return { ...s, fullName: resolvedName, name: resolvedName, team: resolvedTeam, teamName: resolvedTeam };
+  });
+
+  const assets = options.assets || await loadVectorIdCardAssets();
+  const a3Doc = await PDFDocument.create();
+  const [embeddedMaster] = await a3Doc.embedPdf(await PDFDocument.load(assets.masterBytes), [0]);
+  const fontHelvetica = await a3Doc.embedFont(StandardFonts.Helvetica);
+  const fontHelveticaBold = await a3Doc.embedFont(StandardFonts.HelveticaBold);
+
+  const CARDS_PER_PAGE = 21;
+  const totalPages = Math.ceil(students.length / CARDS_PER_PAGE) || 1;
+
+  for (let pageIdx = 0; pageIdx < totalPages; pageIdx++) {
+    const pageNumber = pageIdx + 1;
+    const startIdx = pageIdx * CARDS_PER_PAGE;
+    const endIdx = Math.min(startIdx + CARDS_PER_PAGE, students.length);
+    const pageStudents = students.slice(startIdx, endIdx);
+
+    const a3Page = a3Doc.addPage([VECTOR_A3_WIDTH, VECTOR_A3_HEIGHT]);
+    const firstReg = getStudentRegistrationNo(pageStudents[0]);
+    const lastReg = getStudentRegistrationNo(pageStudents[pageStudents.length - 1]);
+
+    a3Page.drawText(
+      `DALENZIA FEST 2K26 - OFFICIAL CANDIDATE ID CARDS - A3 SHEET ${pageNumber} OF ${totalPages} (CARDS ${startIdx + 1}-${endIdx} | ${firstReg} TO ${lastReg})`,
+      { x: VECTOR_COL_X[0], y: 1141.8, size: 8, font: fontHelveticaBold, color: rgb(0.235, 0.235, 0.235) }
+    );
+    a3Page.drawText(
+      'Print at 100% scale (no scaling) on A3 300gsm Art Board - Trim along crop marks',
+      { x: 520, y: 1141.8, size: 7, font: fontHelvetica, color: rgb(0.471, 0.471, 0.471) }
+    );
+    a3Page.drawText(
+      'DALAILUSSUNNA DARS - PERUMPADAPPU - AYIROOR - MALAPPURAM 679580 - 2026 DEC 21, 22, 23',
+      { x: VECTOR_COL_X[0], y: 22.7, size: 6.5, font: fontHelvetica, color: rgb(0.549, 0.549, 0.549) }
+    );
+    a3Page.drawText(
+      `Registration-Order Continuous Imposition - Page ${pageNumber} of ${totalPages}`,
+      { x: 635, y: 22.7, size: 6.5, font: fontHelvetica, color: rgb(0.549, 0.549, 0.549) }
+    );
+
+    pageStudents.forEach((st, idx) => {
+      const col = idx % 3;
+      const row = Math.floor(idx / 3);
+      const originX = VECTOR_COL_X[col];
+      const originY = VECTOR_ROW_Y[row];
+
+      if (onProgress) {
+        onProgress({
+          current: startIdx + idx + 1,
+          total: students.length,
+          page: pageNumber,
+          totalPages,
+          studentName: st.fullName,
+          regNo: getStudentRegistrationNo(st)
+        });
+      }
+
+      drawVectorIdCard(a3Page, embeddedMaster, assets, st, originX, originY);
+      drawVectorPdfCropMarks(a3Page, originX, originY, VECTOR_CARD_W, VECTOR_CARD_H);
+    });
+  }
+
+  const pdfBytes = await a3Doc.save();
+  if (options.download !== false && typeof document !== 'undefined') {
+    const fileName = options.fileName || 'DALENZIA_2K26_Official_ID_Cards_A3_PORTRAIT_VECTOR.pdf';
+    triggerPdfBytesDownload(pdfBytes, fileName);
+  }
+  return pdfBytes;
+}
+
+export async function generateTeamWiseVectorPdf(allStudents, teamName, options = {}, onProgress = null) {
+  const targetTeam = normalizeIdCardTeamName(teamName).toLowerCase();
+  const filtered = (allStudents || []).filter(
+    (s) => normalizeIdCardTeamName(s.team || s.teamName, s.teamId).toLowerCase() === targetTeam
+  );
+  return generateVectorIdCardsPdf(
+    filtered,
+    {
+      ...options,
+      fileName: options.fileName || `DALENZIA_2K26_TEAM_${targetTeam.toUpperCase()}_A3_VECTOR.pdf`
+    },
+    onProgress
+  );
+}
+
+export async function generateSingleVectorCardPdf(student, options = {}) {
+  if (!student) throw new Error('Student record is required.');
+  const assets = options.assets || await loadVectorIdCardAssets();
+  const singleDoc = await PDFDocument.create();
+  const [embeddedMaster] = await singleDoc.embedPdf(await PDFDocument.load(assets.masterBytes), [0]);
+  const page = singleDoc.addPage([VECTOR_CARD_W, VECTOR_CARD_H]);
+  const resolvedTeam = normalizeIdCardTeamName(student.team || student.teamName, student.teamId);
+  const resolvedName = String(student.fullName || student.name || 'Candidate').trim();
+  const normalizedStudent = { ...student, fullName: resolvedName, name: resolvedName, team: resolvedTeam, teamName: resolvedTeam };
+
+  drawVectorIdCard(page, embeddedMaster, assets, normalizedStudent, 0, 0);
+  const pdfBytes = await singleDoc.save();
+  if (options.download !== false && typeof document !== 'undefined') {
+    const cleanName = resolvedName.replace(/[^a-zA-Z0-9_\-\u0D00-\u0D7F]/g, '_');
+    const regNo = getStudentRegistrationNo(normalizedStudent);
+    const fileName = `${regNo || normalizedStudent.chestNo || 'C-000'}_${cleanName}_ID_Card_VECTOR.pdf`;
+    triggerPdfBytesDownload(pdfBytes, fileName);
+  }
+  return pdfBytes;
+}
 
 /**
  * Extract registration number from student record

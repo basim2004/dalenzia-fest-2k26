@@ -52,7 +52,7 @@ async function run() {
             ...c,
             participants: [
               { studentId: 'STU-1001', chestNo: 'C-101', name: 'Sample NAJMOVA Scholar', teamId: 'team-1', teamName: 'NAJMOVA', category: c.category },
-              { studentId: 'STU-1007', chestNo: 'C-107', name: 'Hafiz Hussain', teamId: 'team-2', teamName: 'HIKMORA', category: c.category }
+              { studentId: 'STU-1007', chestNo: 'C-107', name: 'Hussan', teamId: 'team-2', teamName: 'HIKMORA', category: c.category }
             ]
           };
         }
@@ -134,9 +134,9 @@ async function run() {
     role: 'MAIN_ADMIN',
     download: false
   });
-  inspectPdf(adminStuWise, 'Admin Student-Wise Participation Report', ['STUDENT-WISE PARTICIPATION REPORT', 'Hafiz Hussain']);
+  inspectPdf(adminStuWise, 'Admin Student-Wise Participation Report', ['STUDENT-WISE PARTICIPATION REPORT', 'Hussan']);
 
-  // 9. Team Leader Complete (team-1 Dazzlers ONLY - must NOT contain Dynamos/Hafiz Hussain)
+  // 9. Team Leader Complete (team-1 NAJMOVA ONLY - must NOT contain HIKMORA/Hussan)
   const tlDazzlersComplete = await generateCompetitionParticipationPdf({
     competitions: compsForTest,
     role: 'TEAM_LEADER',
@@ -149,10 +149,10 @@ async function run() {
     tlDazzlersComplete,
     'Team Leader Dazzlers Complete Report (Strict Scope)',
     ['NAJMOVA - COMPLETE PARTICIPATION REPORT', 'NAJMOVA'],
-    ['HIKMORA', 'Hafiz Hussain']
+    ['HIKMORA', 'Hussan']
   );
 
-  // 10. Team Leader Competition-Wise (team-2 Dynamos ONLY - must NOT contain Dazzlers participant sample)
+  // 10. Team Leader Competition-Wise (team-2 HIKMORA ONLY - must NOT contain NAJMOVA participant sample)
   const tlDynamosComp = await generateCompetitionParticipationPdf({
     competitions: compsForTest,
     role: 'TEAM_LEADER',
@@ -168,11 +168,11 @@ async function run() {
     ['Sample NAJMOVA Scholar']
   );
 
-  // 11. Team Leader Individual Student (Hafiz Hussain C-107, team-2)
+  // 11. Team Leader Individual Student (Hussan C-107, team-2)
   const hafiz = students.find((s) => s.id === 'STU-1007') || {
     id: 'STU-1007',
     chestNo: 'C-107',
-    name: 'Hafiz Hussain',
+    name: 'Hussan',
     teamId: 'team-2',
     teamName: 'HIKMORA',
     classCategory: 'Senior'
@@ -188,8 +188,8 @@ async function run() {
   });
   inspectPdf(
     tlSingleStu,
-    'Team Leader Individual Student Participation Report (Hafiz Hussain)',
-    ['STUDENT PARTICIPATION REPORT - C-107', 'Hafiz Hussain', 'HIKMORA', 'Senior']
+    'Team Leader Individual Student Participation Report (Hussan)',
+    ['STUDENT PARTICIPATION REPORT - C-107', 'Hussan', 'HIKMORA', 'Senior']
   );
 
   // 12. Student Self Participation Report (STU-1007)
@@ -206,7 +206,7 @@ async function run() {
   inspectPdf(
     stuSelf,
     'Student Self Participation Report (STU-1007)',
-    ['MY PARTICIPATION REPORT', 'STUDENT PORTAL (C-107)', 'Hafiz Hussain', 'HIKMORA', 'Senior']
+    ['MY PARTICIPATION REPORT', 'STUDENT PORTAL (C-107)', 'Hussan', 'HIKMORA', 'Senior']
   );
 
   const logoPath = path.resolve(process.cwd(), 'public', 'assets', 'dalenzia_fest_logo.png');

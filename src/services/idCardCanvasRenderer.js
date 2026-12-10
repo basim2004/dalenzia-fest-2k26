@@ -14,8 +14,8 @@
  */
 
 import QRCode from 'qrcode';
-import { ID_CARD_CONFIG } from '../config/idCardConfig';
-import { normalizeIdCardTeamName } from './idCardVerificationService';
+import { ID_CARD_CONFIG } from '../config/idCardConfig.js';
+import { normalizeIdCardTeamName } from './idCardVerificationService.js';
 
 const imageCache = new Map();
 
