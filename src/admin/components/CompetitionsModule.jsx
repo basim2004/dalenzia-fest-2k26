@@ -857,7 +857,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
       {/* ========================================================================= */}
       {activeTab === 'registration' && (
         <div className="bg-white rounded-3xl border border-stone-200/80 shadow-sm p-4 sm:p-6 space-y-6">
-          {/* MAIN ADMIN STUDENT PROGRAMME REGISTRATION LOCK CONTROL */}
+          {/* MAIN ADMIN STUDENT PROGRAMME ALLOTMENT LOCK CONTROL */}
           <div className={`rounded-2xl border p-4 sm:p-5 space-y-4 ${
             regLock.isLocked
               ? 'bg-rose-50/70 border-rose-200'
@@ -872,15 +872,15 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                       : 'bg-emerald-600 text-white shadow-xs'
                   }`}>
                     {regLock.isLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-                    <span>Registration Status: {regLock.status}</span>
+                    <span>Current Status: {regLock.status}</span>
                   </span>
                   <span className="text-[11px] font-bold text-stone-600">
-                    Student Programme Registration Control (General Programmes Unaffected)
+                    Student Competition Programme Allotment Control (General Programmes Unaffected)
                   </span>
                 </div>
                 {regLock.isLocked && (
                   <p className="text-xs font-bold text-[#A91F35] pt-1">
-                    Student Programme Registration is currently locked by Main Admin. New registrations and modifications are not permitted.
+                    Student Programme Allotment is currently locked by Main Admin. New allotments and modifications are not permitted.
                   </p>
                 )}
               </div>
@@ -894,7 +894,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                     className="px-4 py-2 rounded-xl bg-[#A91F35] hover:bg-[#851627] text-white text-xs font-black tracking-wide flex items-center gap-1.5 shadow-xs transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                   >
                     <Lock className="w-3.5 h-3.5 text-[#E6A916]" />
-                    <span>LOCK REGISTRATION</span>
+                    <span>LOCK STUDENT PROGRAMME ALLOTMENT</span>
                   </button>
                   <button
                     type="button"
@@ -903,7 +903,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                     className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black tracking-wide flex items-center gap-1.5 shadow-xs transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                   >
                     <Unlock className="w-3.5 h-3.5" />
-                    <span>UNLOCK REGISTRATION</span>
+                    <span>UNLOCK STUDENT PROGRAMME ALLOTMENT</span>
                   </button>
                 </div>
               )}
@@ -911,12 +911,8 @@ export default function CompetitionsModule({ activeSection, userSession }) {
 
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-stone-200/70">
               <div className="p-2.5 rounded-xl bg-white border border-stone-200/80">
-                <div className="text-[10px] font-bold uppercase text-stone-500">Total Registered Programmes</div>
-                <div className="text-base font-black text-stone-900 mt-0.5 font-mono">{regLock.totalRegisteredProgrammes}</div>
-              </div>
-              <div className="p-2.5 rounded-xl bg-white border border-stone-200/80">
-                <div className="text-[10px] font-bold uppercase text-stone-500">Total Student Registrations</div>
-                <div className="text-base font-black text-[#A91F35] mt-0.5 font-mono">{regLock.totalStudentRegistrations}</div>
+                <div className="text-[10px] font-bold uppercase text-stone-500">Total Student Programme Allotments</div>
+                <div className="text-base font-black text-[#A91F35] mt-0.5 font-mono">{regLock.totalStudentProgrammeAllotments ?? regLock.totalStudentRegistrations}</div>
               </div>
               <div className="p-2.5 rounded-xl bg-white border border-stone-200/80">
                 <div className="text-[10px] font-bold uppercase text-stone-500">Last Updated Date &amp; Time</div>
@@ -929,7 +925,13 @@ export default function CompetitionsModule({ activeSection, userSession }) {
               <div className="p-2.5 rounded-xl bg-white border border-stone-200/80">
                 <div className="text-[10px] font-bold uppercase text-stone-500">Locked By</div>
                 <div className="text-xs font-bold text-stone-800 mt-1">
-                  {regLock.isLocked ? (regLock.lockedBy || 'Main Admin') : (regLock.unlockedBy ? `Unlocked by ${regLock.unlockedBy}` : '—')}
+                  {regLock.lockedBy || '—'}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-white border border-stone-200/80">
+                <div className="text-[10px] font-bold uppercase text-stone-500">Last Lock / Unlock Action</div>
+                <div className="text-xs font-bold text-stone-800 mt-1">
+                  {regLock.lastLockAction || regLock.lastAction || regLock.status}
                 </div>
               </div>
             </div>
@@ -947,15 +949,15 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                   </div>
                   <div>
                     <h3 className="font-serif font-bold text-base text-stone-900">
-                      {lockConfirmTarget === 'LOCK' ? 'Confirm Lock Registration' : 'Confirm Unlock Registration'}
+                      {lockConfirmTarget === 'LOCK' ? 'Confirm Lock Student Programme Allotment' : 'Confirm Unlock Student Programme Allotment'}
                     </h3>
                     <p className="text-[11px] text-stone-500">Main Admin Authorization Required</p>
                   </div>
                 </div>
                 <p className="text-xs text-stone-700 leading-relaxed">
                   {lockConfirmTarget === 'LOCK'
-                    ? 'Once locked, no user (including Convener and Team Leaders) can add, edit, or delete Student Programme registrations. Existing registrations will remain visible in read-only mode, while Stage Controller, Judge scoring, Results, and General Programmes continue operating normally.'
-                    : 'Unlocking will restore Student Programme registration permissions so authorized users can add or modify Student Programme registrations again.'}
+                    ? 'Once locked, Convener and all other non-Admin users will only be able to view existing Student Programme allotments in read-only mode. Main Admin retains full allotment control, and Stage Controller, Judge scoring, Results, and General Programmes continue operating normally.'
+                    : 'Unlocking will restore Student Programme allotment permissions so authorized users can add, edit, or remove Student Programme allotments again.'}
                 </p>
                 <div className="flex items-center justify-end gap-2 pt-2">
                   <button
@@ -982,8 +984,8 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                         setLockConfirmTarget(null);
                         showToast(
                           shouldLock
-                            ? 'Student Programme Registration is now LOCKED in Firebase.'
-                            : 'Student Programme Registration is now UNLOCKED in Firebase.'
+                            ? 'Student Programme Allotment is now LOCKED in Firebase.'
+                            : 'Student Programme Allotment is now UNLOCKED in Firebase.'
                         );
                       } catch (err) {
                         setFormError(err?.message || 'Failed to update registration lock.');
@@ -997,7 +999,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                     }`}
                   >
                     {isLockActionBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    <span>{lockConfirmTarget === 'LOCK' ? 'Yes, Lock Registration' : 'Yes, Unlock Registration'}</span>
+                    <span>{lockConfirmTarget === 'LOCK' ? 'Yes, Lock Allotment' : 'Yes, Unlock Allotment'}</span>
                   </button>
                 </div>
               </div>
@@ -1210,7 +1212,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                     </div>
 
                     <div className="pt-3 border-t border-stone-200 flex items-center justify-between gap-2">
-                      {festivalStore.isStudentProgrammeLockedForCompetition(comp) ? (
+                      {festivalStore.isStudentProgrammeLockedForCompetition(comp, userSession || { role: 'MAIN_ADMIN' }) ? (
                         <span className="flex-1 py-1.5 px-3 rounded-xl bg-stone-100 border border-stone-200 text-stone-500 text-[11px] font-bold inline-flex items-center justify-center gap-1">
                           <Lock className="w-3 h-3 text-[#A91F35]" /> Read-Only (Locked)
                         </span>
@@ -1497,7 +1499,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                       <Printer className="w-3.5 h-3.5" />
                       Print Roster
                     </button>
-                    {!festivalStore.isStudentProgrammeLockedForCompetition(activeCompDetails) && (
+                    {!festivalStore.isStudentProgrammeLockedForCompetition(activeCompDetails, userSession || { role: 'MAIN_ADMIN' }) && (
                       <button
                         onClick={() => handleOpenEnrollModal(activeCompDetails)}
                         className="px-3 py-1.5 rounded-xl bg-[#A91F35] text-white text-xs font-bold flex items-center gap-1.5"
@@ -1537,7 +1539,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                             <td className="p-3 font-medium text-stone-700">{pt.teamName}</td>
                             <td className="p-3 text-stone-600">{pt.category || activeCompDetails.category}</td>
                             <td className="p-3 text-right">
-                              {festivalStore.isStudentProgrammeLockedForCompetition(activeCompDetails) ? (
+                              {festivalStore.isStudentProgrammeLockedForCompetition(activeCompDetails, userSession || { role: 'MAIN_ADMIN' }) ? (
                                 <span className="inline-flex items-center gap-1 text-[10px] font-bold text-stone-400">
                                   <Lock className="w-3 h-3" /> Locked
                                 </span>

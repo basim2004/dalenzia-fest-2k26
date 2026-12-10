@@ -932,7 +932,7 @@ export async function fetchStudentProgrammeAllocationsFromFirebase(scope = {}) {
 }
 
 export const REGISTRATION_LOCK_MESSAGE =
-  "Student Programme Registration is currently locked by Main Admin. New registrations and modifications are not permitted.";
+  "Student Programme Allotment is currently locked by Main Admin. New allotments and modifications are not permitted.";
 
 function isGeneralProgrammeAllocationRecord(rec = {}) {
   const cat = String(rec?.programmeCategory || rec?.category || '').trim().toLowerCase();
@@ -1021,10 +1021,10 @@ export function subscribeToStudentProgrammeRegistrationLock(onUpdate, onError) {
   }
 }
 
-export async function syncStudentProgrammeAllocationToFirebase(allocRecord) {
+export async function syncStudentProgrammeAllocationToFirebase(allocRecord, options = {}) {
   const mock = getMockFirestoreAdapter();
   if (mock?.saveAllocation) {
-    return mock.saveAllocation(allocRecord);
+    return mock.saveAllocation(allocRecord, options);
   }
   try {
     if (isIsolatedTestEnv()) {
@@ -1036,9 +1036,10 @@ export async function syncStudentProgrammeAllocationToFirebase(allocRecord) {
     const docRef = doc(db, COLLECTIONS.STUDENT_PROGRAMME_ALLOCATIONS, String(allocRecord.id));
     const lockRef = doc(db, COLLECTIONS.CONFIG, "student_programme_registration_lock");
     const isGeneral = isGeneralProgrammeAllocationRecord(allocRecord);
+    const isMainAdminActor = Boolean(options?.isMainAdminActor);
     await runTransaction(db, async (tx) => {
       const lockSnap = await tx.get(lockRef);
-      if (!isGeneral && lockSnap.exists() && lockSnap.data()?.isLocked === true) {
+      if (!isMainAdminActor && !isGeneral && lockSnap.exists() && lockSnap.data()?.isLocked === true) {
         throw new Error(REGISTRATION_LOCK_MESSAGE);
       }
       tx.set(docRef, {
@@ -1066,11 +1067,12 @@ export async function deleteStudentProgrammeAllocationFromFirebase(allocId, opti
     }
     const docRef = doc(db, COLLECTIONS.STUDENT_PROGRAMME_ALLOCATIONS, String(allocId));
     const lockRef = doc(db, COLLECTIONS.CONFIG, "student_programme_registration_lock");
+    const isMainAdminActor = Boolean(options?.isMainAdminActor);
     await runTransaction(db, async (tx) => {
       const [lockSnap, targetSnap] = await Promise.all([tx.get(lockRef), tx.get(docRef)]);
       const targetData = targetSnap.exists() ? targetSnap.data() : options;
       const isGeneral = Boolean(options?.isGeneral) || isGeneralProgrammeAllocationRecord(targetData);
-      if (!isGeneral && lockSnap.exists() && lockSnap.data()?.isLocked === true) {
+      if (!isMainAdminActor && !isGeneral && lockSnap.exists() && lockSnap.data()?.isLocked === true) {
         throw new Error(REGISTRATION_LOCK_MESSAGE);
       }
       tx.delete(docRef);

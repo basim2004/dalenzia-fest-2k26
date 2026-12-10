@@ -334,7 +334,7 @@ export default function ConvenerEvents({ convenerSession = null }) {
   ]);
 
   const isAdminRegLockedForActive = Boolean(
-    activeEnrollmentComp && festivalStore.isStudentProgrammeLockedForCompetition(activeEnrollmentComp)
+    activeEnrollmentComp && festivalStore.isStudentProgrammeLockedForCompetition(activeEnrollmentComp, actorInfo)
   );
 
   const isCompLocked = Boolean(
@@ -525,9 +525,9 @@ export default function ConvenerEvents({ convenerSession = null }) {
         <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-[#A91F35] text-xs font-bold flex items-start gap-2.5">
           <Lock className="w-4 h-4 shrink-0 mt-0.5" />
           <div>
-            <div>Student Programme Registration is currently locked by Main Admin. New registrations and modifications are not permitted.</div>
+            <div>Student Programme Allotment is currently locked by Main Admin. New allotments and modifications are not permitted.</div>
             <div className="text-[11px] font-medium text-stone-600 mt-0.5">
-              Existing registered programmes and participant lists remain visible in read-only mode. General Programme registrations remain open.
+              Existing allotment records and participant lists remain visible in read-only mode. General Programme registrations remain open.
             </div>
           </div>
         </div>
@@ -1141,7 +1141,7 @@ export default function ConvenerEvents({ convenerSession = null }) {
                       <Lock className="w-4 h-4 shrink-0" />
                       <span>
                         {isAdminRegLockedForActive
-                          ? 'Student Programme Registration is currently locked by Main Admin. New registrations and modifications are not permitted.'
+                          ? 'Student Programme Allotment is currently locked by Main Admin. New allotments and modifications are not permitted.'
                           : 'Enrollment is locked because judging or result publication has started.'}
                       </span>
                     </div>

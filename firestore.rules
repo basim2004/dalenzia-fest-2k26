@@ -173,7 +173,7 @@ service cloud.firestore {
         || isStageController()
         || isJudgeAssignedToProgramme(resource.data.get('programmeId', ''));
 
-      allow create: if (!isStudentProgrammeRegistrationLocked() || isGeneralProgrammeAllocation(request.resource.data)) && (
+      allow create: if (isMainAdmin() || !isStudentProgrammeRegistrationLocked() || isGeneralProgrammeAllocation(request.resource.data)) && (
         isConvener() || (
           ('studentId' in request.resource.data) && request.resource.data.studentId is string &&
           ('programmeId' in request.resource.data) && request.resource.data.programmeId is string &&
@@ -184,7 +184,7 @@ service cloud.firestore {
         )
       );
 
-      allow update: if (!isStudentProgrammeRegistrationLocked() || (isGeneralProgrammeAllocation(resource.data) && isGeneralProgrammeAllocation(request.resource.data))) && (
+      allow update: if (isMainAdmin() || !isStudentProgrammeRegistrationLocked() || (isGeneralProgrammeAllocation(resource.data) && isGeneralProgrammeAllocation(request.resource.data))) && (
         isConvener() || (
           ('teamId' in resource.data) && resource.data.teamId is string &&
           ('teamId' in request.resource.data) && request.resource.data.teamId == resource.data.teamId &&
@@ -193,7 +193,7 @@ service cloud.firestore {
         )
       );
 
-      allow delete: if (!isStudentProgrammeRegistrationLocked() || isGeneralProgrammeAllocation(resource.data)) && (
+      allow delete: if (isMainAdmin() || !isStudentProgrammeRegistrationLocked() || isGeneralProgrammeAllocation(resource.data)) && (
         isConvener() || (
           ('teamId' in resource.data) && resource.data.teamId is string &&
           isTeamLeaderForTeam(resource.data.teamId)
@@ -242,9 +242,9 @@ service cloud.firestore {
 
     match /central_programmes/{progId} {
       allow read: if isConvener();
-      allow create: if isConvener() && (!isStudentProgrammeRegistrationLocked() || isGeneralCentralProgramme(request.resource.data));
-      allow update: if isConvener() && (!isStudentProgrammeRegistrationLocked() || (isGeneralCentralProgramme(resource.data) && isGeneralCentralProgramme(request.resource.data)));
-      allow delete: if isConvener() && (!isStudentProgrammeRegistrationLocked() || isGeneralCentralProgramme(resource.data));
+      allow create: if isConvener() && (isMainAdmin() || !isStudentProgrammeRegistrationLocked() || isGeneralCentralProgramme(request.resource.data));
+      allow update: if isConvener() && (isMainAdmin() || !isStudentProgrammeRegistrationLocked() || (isGeneralCentralProgramme(resource.data) && isGeneralCentralProgramme(request.resource.data)));
+      allow delete: if isConvener() && (isMainAdmin() || !isStudentProgrammeRegistrationLocked() || isGeneralCentralProgramme(resource.data));
     }
 
     match /central_programme_reviews/{reviewId} {
