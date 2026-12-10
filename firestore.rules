@@ -150,6 +150,19 @@ service cloud.firestore {
       allow delete: if isConvener() || isTeamLeaderForTeam(resource.data.get('teamId', ''));
     }
 
+    function isStudentProgrammeRegistrationLocked() {
+      return exists(/databases/$(database)/documents/system_config/student_programme_registration_lock) &&
+        get(/databases/$(database)/documents/system_config/student_programme_registration_lock).data.get('isLocked', false) == true;
+    }
+
+    function isGeneralProgrammeAllocation(data) {
+      return data.get('programmeCategory', '') == 'General' || data.get('programmeType', '') == 'GENERAL';
+    }
+
+    function isGeneralCentralProgramme(data) {
+      return data.get('applicableCategory', '') == 'General' || data.get('programmeType', '') == 'GENERAL';
+    }
+
     // =========================================================================
     // SINGLE-SOURCE STUDENT <-> PROGRAMME ALLOCATIONS (NEVER PUBLICLY EXPOSED)
     // =========================================================================
@@ -160,25 +173,31 @@ service cloud.firestore {
         || isStageController()
         || isJudgeAssignedToProgramme(resource.data.get('programmeId', ''));
 
-      allow create: if isConvener() || (
-        ('studentId' in request.resource.data) && request.resource.data.studentId is string &&
-        ('programmeId' in request.resource.data) && request.resource.data.programmeId is string &&
-        ('teamId' in request.resource.data) && request.resource.data.teamId is string &&
-        isTeamLeaderForTeam(request.resource.data.teamId) &&
-        (!exists(/databases/$(database)/documents/students/$(request.resource.data.studentId)) ||
-          get(/databases/$(database)/documents/students/$(request.resource.data.studentId)).data.get('teamId', '') == request.resource.data.teamId)
+      allow create: if (!isStudentProgrammeRegistrationLocked() || isGeneralProgrammeAllocation(request.resource.data)) && (
+        isConvener() || (
+          ('studentId' in request.resource.data) && request.resource.data.studentId is string &&
+          ('programmeId' in request.resource.data) && request.resource.data.programmeId is string &&
+          ('teamId' in request.resource.data) && request.resource.data.teamId is string &&
+          isTeamLeaderForTeam(request.resource.data.teamId) &&
+          (!exists(/databases/$(database)/documents/students/$(request.resource.data.studentId)) ||
+            get(/databases/$(database)/documents/students/$(request.resource.data.studentId)).data.get('teamId', '') == request.resource.data.teamId)
+        )
       );
 
-      allow update: if isConvener() || (
-        ('teamId' in resource.data) && resource.data.teamId is string &&
-        ('teamId' in request.resource.data) && request.resource.data.teamId == resource.data.teamId &&
-        isTeamLeaderForTeam(resource.data.teamId) &&
-        (!('studentId' in request.resource.data) || request.resource.data.studentId == resource.data.studentId)
+      allow update: if (!isStudentProgrammeRegistrationLocked() || (isGeneralProgrammeAllocation(resource.data) && isGeneralProgrammeAllocation(request.resource.data))) && (
+        isConvener() || (
+          ('teamId' in resource.data) && resource.data.teamId is string &&
+          ('teamId' in request.resource.data) && request.resource.data.teamId == resource.data.teamId &&
+          isTeamLeaderForTeam(resource.data.teamId) &&
+          (!('studentId' in request.resource.data) || request.resource.data.studentId == resource.data.studentId)
+        )
       );
 
-      allow delete: if isConvener() || (
-        ('teamId' in resource.data) && resource.data.teamId is string &&
-        isTeamLeaderForTeam(resource.data.teamId)
+      allow delete: if (!isStudentProgrammeRegistrationLocked() || isGeneralProgrammeAllocation(resource.data)) && (
+        isConvener() || (
+          ('teamId' in resource.data) && resource.data.teamId is string &&
+          isTeamLeaderForTeam(resource.data.teamId)
+        )
       );
     }
 
@@ -222,7 +241,10 @@ service cloud.firestore {
     }
 
     match /central_programmes/{progId} {
-      allow read, write: if isConvener();
+      allow read: if isConvener();
+      allow create: if isConvener() && (!isStudentProgrammeRegistrationLocked() || isGeneralCentralProgramme(request.resource.data));
+      allow update: if isConvener() && (!isStudentProgrammeRegistrationLocked() || (isGeneralCentralProgramme(resource.data) && isGeneralCentralProgramme(request.resource.data)));
+      allow delete: if isConvener() && (!isStudentProgrammeRegistrationLocked() || isGeneralCentralProgramme(resource.data));
     }
 
     match /central_programme_reviews/{reviewId} {
@@ -315,8 +337,8 @@ service cloud.firestore {
     }
 
     match /system_config/{cfgId} {
-      allow read: if cfgId in ['connectivity_status', 'scoring_engine', 'allocation_reset_status'] || isConvener();
-      allow create, update: if isConvener();
+      allow read: if cfgId in ['connectivity_status', 'scoring_engine', 'allocation_reset_status', 'student_programme_registration_lock'] || isConvener();
+      allow create, update: if (cfgId == 'student_programme_registration_lock' ? isMainAdmin() : isConvener()) && hasNoPlaintextPassword();
       allow delete: if isMainAdmin();
     }
 

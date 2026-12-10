@@ -62,7 +62,11 @@ import {
   syncStudentProgrammeAllocationToFirebase,
   deleteStudentProgrammeAllocationFromFirebase,
   purgeLegacyStudentProgrammeAllocationsInFirebase,
-  subscribeToStudentProgrammeAllocations
+  subscribeToStudentProgrammeAllocations,
+  REGISTRATION_LOCK_MESSAGE,
+  fetchStudentProgrammeRegistrationLockFromFirebase,
+  syncStudentProgrammeRegistrationLockToFirebase,
+  subscribeToStudentProgrammeRegistrationLock
 } from '../../firebase/firebaseService.js';
 
 // DALENZIA FEST 2K26 - CENTRAL FESTIVAL DATA ENGINE & STORE
@@ -597,7 +601,18 @@ const INITIAL_DATA = {
   centralProgrammeHistory: [],
   centralProgrammeNameOverrides: {},
   centralProgrammeDefOverrides: {},
-  centralProgrammeImportMeta: null
+  centralProgrammeImportMeta: null,
+  studentProgrammeRegistrationLock: {
+    isLocked: false,
+    status: 'OPEN',
+    lockedBy: null,
+    lockedById: null,
+    lockedByRole: null,
+    unlockedBy: null,
+    lastUpdatedAt: null,
+    lastAction: null,
+    history: []
+  }
 };
 
 class FestivalStore {
@@ -822,7 +837,30 @@ class FestivalStore {
           this._notify();
         }
       }, noop);
-      this._cloudUnsubs.push(unsubComps, unsubCfg, unsubSchedules, unsubPubResults);
+      const unsubRegLock = subscribeToStudentProgrammeRegistrationLock((cloudLock) => {
+        if (!cloudLock || typeof cloudLock !== 'object') return;
+        const isLocked = Boolean(cloudLock.isLocked);
+        const prev = this.data.studentProgrammeRegistrationLock || {};
+        if (
+          Boolean(prev.isLocked) !== isLocked ||
+          prev.lastUpdatedAt !== (cloudLock.lastUpdatedAt || null) ||
+          prev.lockedBy !== (cloudLock.lockedBy || null)
+        ) {
+          this.data.studentProgrammeRegistrationLock = {
+            isLocked,
+            status: isLocked ? 'LOCKED' : 'OPEN',
+            lockedBy: cloudLock.lockedBy || null,
+            lockedById: cloudLock.lockedById || null,
+            lockedByRole: cloudLock.lockedByRole || null,
+            unlockedBy: cloudLock.unlockedBy || null,
+            lastUpdatedAt: cloudLock.lastUpdatedAt || null,
+            lastAction: cloudLock.lastAction || (isLocked ? 'LOCKED' : 'UNLOCKED'),
+            history: Array.isArray(cloudLock.history) ? cloudLock.history : (prev.history || [])
+          };
+          this.saveData();
+        }
+      }, noop);
+      this._cloudUnsubs.push(unsubComps, unsubCfg, unsubSchedules, unsubPubResults, unsubRegLock);
 
       // Attach only role-scoped protected listeners for active authenticated portal
       this.setCloudSyncScope(this._detectActiveSessionScope());
@@ -1483,6 +1521,34 @@ class FestivalStore {
       if (!Array.isArray(currentData[key])) {
         currentData[key] = [];
       }
+    }
+
+    if (!currentData.studentProgrammeRegistrationLock || typeof currentData.studentProgrammeRegistrationLock !== 'object') {
+      currentData.studentProgrammeRegistrationLock = {
+        isLocked: false,
+        status: 'OPEN',
+        lockedBy: null,
+        lockedById: null,
+        lockedByRole: null,
+        unlockedBy: null,
+        lastUpdatedAt: null,
+        lastAction: null,
+        history: []
+      };
+    } else {
+      const rl = currentData.studentProgrammeRegistrationLock;
+      const locked = Boolean(rl.isLocked);
+      currentData.studentProgrammeRegistrationLock = {
+        isLocked: locked,
+        status: locked ? 'LOCKED' : 'OPEN',
+        lockedBy: rl.lockedBy || null,
+        lockedById: rl.lockedById || null,
+        lockedByRole: rl.lockedByRole || null,
+        unlockedBy: rl.unlockedBy || null,
+        lastUpdatedAt: rl.lastUpdatedAt || null,
+        lastAction: rl.lastAction || (locked ? 'LOCKED' : 'OPEN'),
+        history: Array.isArray(rl.history) ? rl.history : []
+      };
     }
 
     // Retain official audit log of Charter v2 Migration (46 active scholars: 23 Dazzlers + 23 Dynamos, 77 Official Programmes)
@@ -14621,6 +14687,7 @@ class FestivalStore {
     const applicableCategory = programmeType === 'GENERAL'
       ? 'General'
       : normalizeCategoryName(payload?.applicableCategory || 'Sub Junior', { migrateLegacy: true });
+    this._assertStudentProgrammeRegistrationOpen({ programmeType, applicableCategory });
     const teamScope = payload?.teamScope || 'BOTH';
     const publicationStatus = String(payload?.publicationStatus || 'DRAFT').toUpperCase() === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT';
     const instructions = String(payload?.instructions || '').trim();
@@ -14698,10 +14765,12 @@ class FestivalStore {
     if (idx === -1) throw new Error('Programme not found in central database.');
 
     const previous = JSON.parse(JSON.stringify(list[idx]));
+    this._assertStudentProgrammeRegistrationOpen(previous);
     const nextType = updates.programmeType ? this.normalizeCentralProgrammeType(updates.programmeType) : previous.programmeType;
     const nextCat = nextType === 'GENERAL'
       ? 'General'
       : (updates.applicableCategory ? normalizeCategoryName(updates.applicableCategory, { migrateLegacy: true }) : previous.applicableCategory);
+    this._assertStudentProgrammeRegistrationOpen({ programmeType: nextType, applicableCategory: nextCat });
     const nextName = updates.officialName !== undefined ? String(updates.officialName).trim() : previous.officialName;
     if (!nextName) throw new Error('Official Programme Name cannot be empty.');
 
@@ -14742,6 +14811,7 @@ class FestivalStore {
     const list = this.data.centralProgrammes || [];
     const idx = list.findIndex(p => p.id === programmeId);
     if (idx === -1) throw new Error('Programme not found.');
+    this._assertStudentProgrammeRegistrationOpen(list[idx]);
 
     const removed = JSON.parse(JSON.stringify(list[idx]));
     list.splice(idx, 1);
@@ -14767,6 +14837,7 @@ class FestivalStore {
     const actorName = this._assertCentralProgrammeAuthority(actorInfo);
     const prog = (this.data.centralProgrammes || []).find(p => p.id === programmeId);
     if (!prog) throw new Error('Target programme not found.');
+    this._assertStudentProgrammeRegistrationOpen(prog);
 
     const previous = JSON.parse(JSON.stringify(prog));
     if (!Array.isArray(prog.assignedStudents)) prog.assignedStudents = [];
@@ -14824,6 +14895,7 @@ class FestivalStore {
     const actorName = this._assertCentralProgrammeAuthority(actorInfo);
     const prog = (this.data.centralProgrammes || []).find(p => p.id === programmeId);
     if (!prog) throw new Error('Target programme not found.');
+    this._assertStudentProgrammeRegistrationOpen(prog);
 
     const previous = JSON.parse(JSON.stringify(prog));
     const removedStu = (prog.assignedStudents || []).find(a => a.studentId === studentId);
@@ -15091,6 +15163,143 @@ class FestivalStore {
     return list;
   }
 
+  // =========================================================================
+  // STUDENT PROGRAMME REGISTRATION LOCK / UNLOCK SYSTEM (MAIN ADMIN ONLY)
+  // =========================================================================
+
+  _isGeneralProgrammeItem(item = {}) {
+    if (!item || typeof item !== 'object') return false;
+    const cat = normalizeCategoryName(item.category || item.programmeCategory || item.applicableCategory || '', { migrateLegacy: true });
+    const pType = String(item.programmeType || '').trim().toUpperCase();
+    const compCat = String(item.competitionCategory || '').trim().toUpperCase();
+    return cat === 'General' || pType === 'GENERAL' || compCat === 'GENERAL';
+  }
+
+  _assertMainAdminLockAuthority(actorInfo = {}) {
+    const rawRole = String(actorInfo?.role || actorInfo?.roleKey || actorInfo?.portalRole || '').trim();
+    const upper = rawRole.toUpperCase();
+    const MAIN_ADMIN_ROLES = ['MAIN_ADMIN', 'SUPER_ADMIN', 'ADMIN', 'DEVELOPER'];
+    if (!MAIN_ADMIN_ROLES.includes(upper)) {
+      throw new Error('Access Denied: Only authorized Main Admin users can lock or unlock Student Programme Registration.');
+    }
+    return {
+      actorName: actorInfo?.name || actorInfo?.user || 'Main Admin',
+      actorId: actorInfo?.id || actorInfo?.uid || 'MAIN_ADMIN',
+      actorRole: upper
+    };
+  }
+
+  isStudentProgrammeLockedForCompetition(item = null) {
+    const lock = this.data?.studentProgrammeRegistrationLock;
+    if (!lock || lock.isLocked !== true) return false;
+    if (item && this._isGeneralProgrammeItem(item)) return false;
+    return true;
+  }
+
+  _assertStudentProgrammeRegistrationOpen(item = null) {
+    if (item && this._isGeneralProgrammeItem(item)) return;
+    if (this.data?.studentProgrammeRegistrationLock?.isLocked === true) {
+      throw new Error(REGISTRATION_LOCK_MESSAGE);
+    }
+  }
+
+  getStudentProgrammeRegistrationLock() {
+    const rl = this.data?.studentProgrammeRegistrationLock || {};
+    const isLocked = Boolean(rl.isLocked);
+    const allAllocs = Array.isArray(this.data?.studentProgrammeAllocations) ? this.data.studentProgrammeAllocations : [];
+    const studentProgAllocs = allAllocs.filter(a => !this._isGeneralProgrammeItem(a));
+    const registeredProgrammeIds = new Set(studentProgAllocs.map(a => a.programmeId).filter(Boolean));
+    return {
+      isLocked,
+      status: isLocked ? 'LOCKED' : 'OPEN',
+      lockedBy: rl.lockedBy || null,
+      lockedById: rl.lockedById || null,
+      lockedByRole: rl.lockedByRole || null,
+      unlockedBy: rl.unlockedBy || null,
+      lastUpdatedAt: rl.lastUpdatedAt || null,
+      lastAction: rl.lastAction || (isLocked ? 'LOCKED' : 'OPEN'),
+      history: Array.isArray(rl.history) ? rl.history : [],
+      totalRegisteredProgrammes: registeredProgrammeIds.size,
+      totalStudentRegistrations: studentProgAllocs.length,
+      message: REGISTRATION_LOCK_MESSAGE
+    };
+  }
+
+  async refreshStudentProgrammeRegistrationLockFromFirebase() {
+    const res = await fetchStudentProgrammeRegistrationLockFromFirebase();
+    if (res?.success && res.lock && typeof res.lock === 'object') {
+      const cloudLock = res.lock;
+      const isLocked = Boolean(cloudLock.isLocked);
+      this.data.studentProgrammeRegistrationLock = {
+        isLocked,
+        status: isLocked ? 'LOCKED' : 'OPEN',
+        lockedBy: cloudLock.lockedBy || null,
+        lockedById: cloudLock.lockedById || null,
+        lockedByRole: cloudLock.lockedByRole || null,
+        unlockedBy: cloudLock.unlockedBy || null,
+        lastUpdatedAt: cloudLock.lastUpdatedAt || null,
+        lastAction: cloudLock.lastAction || (isLocked ? 'LOCKED' : 'UNLOCKED'),
+        history: Array.isArray(cloudLock.history) ? cloudLock.history : []
+      };
+      this.saveData();
+    }
+    return this.getStudentProgrammeRegistrationLock();
+  }
+
+  async setStudentProgrammeRegistrationLock(shouldLock, actorInfo = {}) {
+    const { actorName, actorId, actorRole } = this._assertMainAdminLockAuthority(actorInfo);
+    const targetLocked = Boolean(shouldLock);
+
+    const runOp = async () => {
+      const now = new Date().toISOString();
+      const prev = this.data?.studentProgrammeRegistrationLock || {};
+      const prevHistory = Array.isArray(prev.history) ? prev.history : [];
+      const historyEntry = {
+        id: `RLOCK-${Date.now()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
+        action: targetLocked ? 'LOCKED' : 'UNLOCKED',
+        actorName,
+        actorId,
+        actorRole,
+        timestamp: now
+      };
+      const nextPayload = {
+        isLocked: targetLocked,
+        status: targetLocked ? 'LOCKED' : 'OPEN',
+        lockedBy: targetLocked ? actorName : (prev.lockedBy || null),
+        lockedById: targetLocked ? actorId : (prev.lockedById || null),
+        lockedByRole: targetLocked ? actorRole : (prev.lockedByRole || null),
+        unlockedBy: targetLocked ? null : actorName,
+        lastUpdatedAt: now,
+        lastAction: targetLocked ? 'LOCKED' : 'UNLOCKED',
+        history: [historyEntry, ...prevHistory].slice(0, 100)
+      };
+
+      const fbRes = await syncStudentProgrammeRegistrationLockToFirebase(nextPayload);
+      if (fbRes && fbRes.success === false && fbRes.error && !fbRes.error.includes('isolated offline mode') && !fbRes.error.includes('Missing registration lock payload or Firebase database instance')) {
+        throw new Error(fbRes.error);
+      }
+
+      this.data.studentProgrammeRegistrationLock = fbRes?.lock
+        ? {
+            ...nextPayload,
+            history: Array.isArray(fbRes.lock.history) ? fbRes.lock.history : nextPayload.history
+          }
+        : nextPayload;
+
+      this.addAuditLog(
+        targetLocked ? 'STUDENT_PROGRAMME_REGISTRATION_LOCKED' : 'STUDENT_PROGRAMME_REGISTRATION_UNLOCKED',
+        `Main Admin (${actorName}) ${targetLocked ? 'LOCKED' : 'UNLOCKED'} Student Programme Registration.`,
+        actorName
+      );
+      this.saveData();
+      return this.getStudentProgrammeRegistrationLock();
+    };
+
+    const nextChain = (this._lockMutationChain || Promise.resolve()).then(runOp, runOp);
+    this._lockMutationChain = nextChain.catch(() => {});
+    return nextChain;
+  }
+
   /**
    * Fetch authoritative allocations directly from Firebase and rebuild UI participant rosters.
    */
@@ -15129,6 +15338,21 @@ class FestivalStore {
       c.id === programmeId || c.competitionId === programmeId || c.competitionCode === programmeId || c.code === programmeId
     );
     if (!comp) throw new Error(`Programme "${programmeId}" not found in existing Programme Master List.`);
+
+    this._assertStudentProgrammeRegistrationOpen(comp);
+    if (!this._isGeneralProgrammeItem(comp)) {
+      const liveLockRes = await fetchStudentProgrammeRegistrationLockFromFirebase();
+      if (liveLockRes?.success && liveLockRes.lock?.isLocked === true) {
+        this.data.studentProgrammeRegistrationLock = {
+          ...(this.data.studentProgrammeRegistrationLock || {}),
+          ...liveLockRes.lock,
+          isLocked: true,
+          status: 'LOCKED'
+        };
+        this.saveData();
+        throw new Error(REGISTRATION_LOCK_MESSAGE);
+      }
+    }
 
     if (comp.status === 'Submitted' || comp.status === 'Verified' || comp.status === 'Approved' || comp.isOfficialPublished) {
       throw new Error('Registration locked: Competition evaluation has already commenced or concluded.');
@@ -15242,11 +15466,26 @@ class FestivalStore {
     const { actorName } = this._assertAllocationAuthority(student, actorInfo);
 
     const comp = (this.data.programmeAssignments || []).find(c => c.id === target.programmeId);
+    const isGeneralTarget = this._isGeneralProgrammeItem(comp || target);
+    if (!isGeneralTarget) {
+      this._assertStudentProgrammeRegistrationOpen(comp || target);
+      const liveLockRes = await fetchStudentProgrammeRegistrationLockFromFirebase();
+      if (liveLockRes?.success && liveLockRes.lock?.isLocked === true) {
+        this.data.studentProgrammeRegistrationLock = {
+          ...(this.data.studentProgrammeRegistrationLock || {}),
+          ...liveLockRes.lock,
+          isLocked: true,
+          status: 'LOCKED'
+        };
+        this.saveData();
+        throw new Error(REGISTRATION_LOCK_MESSAGE);
+      }
+    }
     if (comp && (comp.status === 'Submitted' || comp.status === 'Verified' || comp.status === 'Approved' || comp.isOfficialPublished)) {
       throw new Error('Cannot remove allocation: Competition evaluation has already commenced or concluded.');
     }
 
-    const delRes = await deleteStudentProgrammeAllocationFromFirebase(target.id);
+    const delRes = await deleteStudentProgrammeAllocationFromFirebase(target.id, { isGeneral: isGeneralTarget });
     if (!delRes || !delRes.success) {
       throw new Error(delRes?.error || 'Could not delete assignment from Firebase. Please check network/permissions and try again.');
     }
@@ -15263,10 +15502,56 @@ class FestivalStore {
     return { success: true, removedAllocation: removed };
   }
 
+  async updateStudentProgrammeAllocation({ allocationId = null, studentId = null, programmeId = null, notes = '', entryIndex = null }, actorInfo = {}) {
+    const list = Array.isArray(this.data.studentProgrammeAllocations) ? this.data.studentProgrammeAllocations : [];
+    const idx = list.findIndex(a =>
+      (allocationId && a.id === allocationId) ||
+      (studentId && programmeId && a.studentId === studentId && (a.programmeId === programmeId || a.programmeCode === programmeId))
+    );
+    if (idx === -1) throw new Error('Selected student-programme allocation record was not found.');
+
+    const target = list[idx];
+    const student = (this.data.registeredStudents || []).find(s => s.id === target.studentId) || { id: target.studentId, teamId: target.teamId };
+    const { actorName } = this._assertAllocationAuthority(student, actorInfo);
+
+    const comp = (this.data.programmeAssignments || []).find(c => c.id === target.programmeId);
+    if (!this._isGeneralProgrammeItem(comp || target)) {
+      this._assertStudentProgrammeRegistrationOpen(comp || target);
+      const liveLockRes = await fetchStudentProgrammeRegistrationLockFromFirebase();
+      if (liveLockRes?.success && liveLockRes.lock?.isLocked === true) {
+        this.data.studentProgrammeRegistrationLock = {
+          ...(this.data.studentProgrammeRegistrationLock || {}),
+          ...liveLockRes.lock,
+          isLocked: true,
+          status: 'LOCKED'
+        };
+        this.saveData();
+        throw new Error(REGISTRATION_LOCK_MESSAGE);
+      }
+    }
+
+    const updated = {
+      ...target,
+      notes: notes !== undefined ? String(notes).trim() : target.notes,
+      entryIndex: entryIndex !== null && entryIndex !== undefined ? Number(entryIndex) : target.entryIndex,
+      updatedBy: actorName,
+      updatedAt: new Date().toISOString()
+    };
+    const fbRes = await syncStudentProgrammeAllocationToFirebase(updated);
+    if (!fbRes || !fbRes.success) {
+      throw new Error(fbRes?.error || 'Could not update assignment in Firebase.');
+    }
+    list[idx] = updated;
+    this._rebuildProgrammeParticipantsFromAllocations(this.data);
+    this.saveData();
+    return { success: true, allocation: updated };
+  }
+
   /**
    * Complete reset of legacy/old student-programme allocations while keeping 46 Students & 77 Programmes intact.
    */
   async resetAllAllocationsCompletely(actorInfo = {}) {
+    this._assertStudentProgrammeRegistrationOpen();
     const { actorName } = this._assertAllocationAuthority(null, actorInfo);
     const fbRes = await purgeLegacyStudentProgrammeAllocationsInFirebase({ clearAllocationsCollection: true });
     if (!fbRes || !fbRes.success) {

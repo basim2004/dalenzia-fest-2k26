@@ -10,6 +10,7 @@ import {
   query,
   where,
   orderBy,
+  runTransaction,
   serverTimestamp
 } from "firebase/firestore";
 import { db, auth, analytics } from "./config.js";
@@ -930,6 +931,96 @@ export async function fetchStudentProgrammeAllocationsFromFirebase(scope = {}) {
   }
 }
 
+export const REGISTRATION_LOCK_MESSAGE =
+  "Student Programme Registration is currently locked by Main Admin. New registrations and modifications are not permitted.";
+
+function isGeneralProgrammeAllocationRecord(rec = {}) {
+  const cat = String(rec?.programmeCategory || rec?.category || '').trim().toLowerCase();
+  const type = String(rec?.programmeType || '').trim().toUpperCase();
+  return cat === 'general' || type === 'GENERAL';
+}
+
+export async function fetchStudentProgrammeRegistrationLockFromFirebase() {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.getRegistrationLock) {
+    return mock.getRegistrationLock();
+  }
+  try {
+    if (isIsolatedTestEnv() || !db) {
+      return { success: false, lock: null, error: "Firebase unavailable in current environment." };
+    }
+    const lockRef = doc(db, COLLECTIONS.CONFIG, "student_programme_registration_lock");
+    const snap = await getDoc(lockRef);
+    return {
+      success: true,
+      lock: snap.exists() ? snap.data() : null
+    };
+  } catch (error) {
+    return { success: false, lock: null, error: error.message || "Failed to fetch registration lock.", code: error.code };
+  }
+}
+
+export async function syncStudentProgrammeRegistrationLockToFirebase(lockPayload) {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.saveRegistrationLock) {
+    return mock.saveRegistrationLock(lockPayload);
+  }
+  try {
+    if (isIsolatedTestEnv()) {
+      return { success: false, error: "Firebase writes disabled in isolated offline mode." };
+    }
+    if (!db || !lockPayload) {
+      return { success: false, error: "Missing registration lock payload or Firebase database instance." };
+    }
+    const lockRef = doc(db, COLLECTIONS.CONFIG, "student_programme_registration_lock");
+    const saved = await runTransaction(db, async (tx) => {
+      const prevSnap = await tx.get(lockRef);
+      const prevData = prevSnap.exists() ? prevSnap.data() : {};
+      const prevHist = Array.isArray(prevData?.history) ? prevData.history : [];
+      const incomingHist = Array.isArray(lockPayload.history) ? lockPayload.history : [];
+      const seenIds = new Set();
+      const mergedHistory = [...incomingHist, ...prevHist].filter((entry) => {
+        const key = entry?.id || `${entry?.action}_${entry?.timestamp}`;
+        if (seenIds.has(key)) return false;
+        seenIds.add(key);
+        return true;
+      }).slice(0, 100);
+
+      const nextDoc = {
+        ...prevData,
+        ...lockPayload,
+        history: mergedHistory,
+        syncedAt: serverTimestamp()
+      };
+      tx.set(lockRef, nextDoc);
+      return nextDoc;
+    });
+    return { success: true, lock: saved };
+  } catch (error) {
+    return { success: false, error: error.message || "Failed to update registration lock in Firebase.", code: error.code };
+  }
+}
+
+export function subscribeToStudentProgrammeRegistrationLock(onUpdate, onError) {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.subscribeRegistrationLock) {
+    return mock.subscribeRegistrationLock(onUpdate, onError);
+  }
+  if (isIsolatedTestEnv() || !db) return () => {};
+  try {
+    const lockRef = doc(db, COLLECTIONS.CONFIG, "student_programme_registration_lock");
+    return onSnapshot(lockRef, (snap) => {
+      if (snap.exists() && onUpdate) {
+        onUpdate(snap.data());
+      }
+    }, (err) => {
+      if (onError) onError(err);
+    });
+  } catch {
+    return () => {};
+  }
+}
+
 export async function syncStudentProgrammeAllocationToFirebase(allocRecord) {
   const mock = getMockFirestoreAdapter();
   if (mock?.saveAllocation) {
@@ -943,9 +1034,17 @@ export async function syncStudentProgrammeAllocationToFirebase(allocRecord) {
       return { success: false, error: "Missing allocation ID or Firebase database instance." };
     }
     const docRef = doc(db, COLLECTIONS.STUDENT_PROGRAMME_ALLOCATIONS, String(allocRecord.id));
-    await setDoc(docRef, {
-      ...allocRecord,
-      syncedAt: serverTimestamp()
+    const lockRef = doc(db, COLLECTIONS.CONFIG, "student_programme_registration_lock");
+    const isGeneral = isGeneralProgrammeAllocationRecord(allocRecord);
+    await runTransaction(db, async (tx) => {
+      const lockSnap = await tx.get(lockRef);
+      if (!isGeneral && lockSnap.exists() && lockSnap.data()?.isLocked === true) {
+        throw new Error(REGISTRATION_LOCK_MESSAGE);
+      }
+      tx.set(docRef, {
+        ...allocRecord,
+        syncedAt: serverTimestamp()
+      });
     });
     return { success: true, id: allocRecord.id };
   } catch (error) {
@@ -953,10 +1052,10 @@ export async function syncStudentProgrammeAllocationToFirebase(allocRecord) {
   }
 }
 
-export async function deleteStudentProgrammeAllocationFromFirebase(allocId) {
+export async function deleteStudentProgrammeAllocationFromFirebase(allocId, options = {}) {
   const mock = getMockFirestoreAdapter();
   if (mock?.deleteAllocation) {
-    return mock.deleteAllocation(allocId);
+    return mock.deleteAllocation(allocId, options);
   }
   try {
     if (isIsolatedTestEnv()) {
@@ -966,7 +1065,16 @@ export async function deleteStudentProgrammeAllocationFromFirebase(allocId) {
       return { success: false, error: "Missing allocation ID or Firebase database instance." };
     }
     const docRef = doc(db, COLLECTIONS.STUDENT_PROGRAMME_ALLOCATIONS, String(allocId));
-    await deleteDoc(docRef);
+    const lockRef = doc(db, COLLECTIONS.CONFIG, "student_programme_registration_lock");
+    await runTransaction(db, async (tx) => {
+      const [lockSnap, targetSnap] = await Promise.all([tx.get(lockRef), tx.get(docRef)]);
+      const targetData = targetSnap.exists() ? targetSnap.data() : options;
+      const isGeneral = Boolean(options?.isGeneral) || isGeneralProgrammeAllocationRecord(targetData);
+      if (!isGeneral && lockSnap.exists() && lockSnap.data()?.isLocked === true) {
+        throw new Error(REGISTRATION_LOCK_MESSAGE);
+      }
+      tx.delete(docRef);
+    });
     return { success: true, id: allocId };
   } catch (error) {
     return { success: false, error: error.message || "Failed to delete allocation from Firebase.", code: error.code };

@@ -17,7 +17,9 @@ import {
   FileText,
   Layers,
   UserCheck,
-  Download
+  Download,
+  Lock,
+  Unlock
 } from 'lucide-react';
 import { festivalStore } from '../admin/data/festivalStore';
 import {
@@ -52,6 +54,7 @@ export default function ManualProgrammeAllocationWorkspace({
   const [students, setStudents] = useState(() => festivalStore.getStudents());
   const [programmes, setProgrammes] = useState(() => festivalStore.getCompetitions());
   const [teams] = useState(() => festivalStore.getTeams());
+  const [regLock, setRegLock] = useState(() => festivalStore.getStudentProgrammeRegistrationLock());
 
   // Selections
   const [selectedStudentId, setSelectedStudentId] = useState(null);
@@ -86,9 +89,11 @@ export default function ManualProgrammeAllocationWorkspace({
     const syncLocal = () => {
       setStudents([...festivalStore.getStudents()]);
       setProgrammes([...festivalStore.getCompetitions()]);
+      setRegLock(festivalStore.getStudentProgrammeRegistrationLock());
       setStoreTick(t => t + 1);
     };
     syncLocal();
+    festivalStore.refreshStudentProgrammeRegistrationLockFromFirebase().catch(() => {});
     const unsub = festivalStore.subscribe(syncLocal);
     return () => unsub();
   }, []);
@@ -201,6 +206,11 @@ export default function ManualProgrammeAllocationWorkspace({
     return activeProgrammeParticipants.some(p => p.studentId === activeStudent.id);
   }, [activeStudent, activeProgramme, activeProgrammeParticipants]);
 
+  const isActiveProgrammeLocked = useMemo(() => {
+    if (!activeProgramme) return false;
+    return festivalStore.isStudentProgrammeLockedForCompetition(activeProgramme);
+  }, [activeProgramme, regLock]);
+
   const handleAssignStudent = async () => {
     if (!activeStudent || !activeProgramme) {
       showBanner('error', 'Select both a student from the Student List and a programme from the Programme List.');
@@ -276,6 +286,14 @@ export default function ManualProgrammeAllocationWorkspace({
             <div className="flex flex-wrap items-center gap-2 mb-1">
               <span className="px-2.5 py-0.5 rounded-full bg-[#A91F35] text-white text-[10px] font-black uppercase tracking-wider">
                 Clean Manual Allocation
+              </span>
+              <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase inline-flex items-center gap-1 ${
+                regLock.isLocked
+                  ? 'bg-rose-100 text-[#A91F35] border border-rose-200'
+                  : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+              }`}>
+                {regLock.isLocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                <span>Registration: {regLock.status}</span>
               </span>
               <span
                 className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${
@@ -500,10 +518,15 @@ export default function ManualProgrammeAllocationWorkspace({
         <button
           type="button"
           onClick={handleAssignStudent}
-          disabled={!activeStudent || !activeProgramme || isSubmitting || alreadyAssignedSelected}
+          disabled={!activeStudent || !activeProgramme || isSubmitting || alreadyAssignedSelected || isActiveProgrammeLocked}
           className="px-5 py-3 rounded-2xl bg-[#A91F35] hover:bg-[#8B1A2C] text-white text-xs font-black tracking-wide shadow-md flex items-center justify-center gap-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed shrink-0 cursor-pointer"
         >
-          {isSubmitting ? (
+          {isActiveProgrammeLocked ? (
+            <>
+              <Lock className="w-4 h-4 text-[#E6A916]" />
+              <span>Locked by Main Admin</span>
+            </>
+          ) : isSubmitting ? (
             <>
               <Loader2 className="w-4 h-4 animate-spin" />
               <span>Saving to Firebase...</span>
@@ -521,6 +544,19 @@ export default function ManualProgrammeAllocationWorkspace({
           )}
         </button>
       </div>
+
+      {/* Student Programme Registration Lock Banner */}
+      {regLock.isLocked && (
+        <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-[#A91F35] text-xs font-bold flex items-start gap-2.5">
+          <Lock className="w-4 h-4 shrink-0 mt-0.5" />
+          <div>
+            <div>Student Programme Registration is currently locked by Main Admin. New registrations and modifications are not permitted.</div>
+            <div className="text-[11px] font-medium text-stone-600 mt-0.5">
+              Existing registered programmes and participant lists remain available below in read-only mode. General Programme registrations remain open.
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Two Clean Master Lists Side by Side */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
@@ -813,7 +849,11 @@ export default function ManualProgrammeAllocationWorkspace({
                         <td className="py-3 px-4 text-stone-600">{pt.category}</td>
                         <td className="py-3 px-4 font-mono text-[11px] text-stone-500">{pt.registeredAt || '-'}</td>
                         <td className="py-3 px-4 text-right">
-                          {canRemove ? (
+                          {isActiveProgrammeLocked ? (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-stone-400">
+                              <Lock className="w-3 h-3" /> Read-Only (Locked)
+                            </span>
+                          ) : canRemove ? (
                             <button
                               type="button"
                               disabled={isDeleting}

@@ -3,7 +3,7 @@ import {
   Trophy, Search, Clock, MapPin, Users, Plus, Edit2,
   CheckCircle2, X, UserCheck, Trash2, Shield, AlertTriangle,
   Sparkles, Download, Printer, Settings, UserPlus,
-  BookOpen, Mic, FileText, Loader2
+  BookOpen, Mic, FileText, Loader2, Lock, Unlock
 } from 'lucide-react';
 import { festivalStore } from '../data/festivalStore';
 import { normalizeCategoryName, resolveCompetitionTaxonomy, resolveEligibleTeamIds, isGroupOrGeneralProgramme } from '../data/scoringEngine';
@@ -36,6 +36,14 @@ export default function CompetitionsModule({ activeSection, userSession }) {
   const [students, setStudents] = useState(() => festivalStore.getStudents());
   const [judges, setJudges] = useState(() => festivalStore.getJudges());
   const [teams, setTeams] = useState(() => festivalStore.getTeams());
+  const [regLock, setRegLock] = useState(() => festivalStore.getStudentProgrammeRegistrationLock());
+  const [lockConfirmTarget, setLockConfirmTarget] = useState(null); // 'LOCK' | 'UNLOCK' | null
+  const [isLockActionBusy, setIsLockActionBusy] = useState(false);
+
+  const isMainAdminUser = useMemo(() => {
+    const raw = String(userSession?.role || userSession?.roleKey || userSession?.portalRole || 'MAIN_ADMIN').trim().toUpperCase();
+    return ['MAIN_ADMIN', 'SUPER_ADMIN', 'ADMIN', 'DEVELOPER'].includes(raw);
+  }, [userSession]);
 
   // Charter Master State (77 Official Definitions)
   const [charterProgrammes, setCharterProgrammes] = useState(() => festivalStore.getCharterProgrammes());
@@ -183,6 +191,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
     setTeams(festivalStore.getTeams());
     setCharterProgrammes(festivalStore.getCharterProgrammes());
     setCharterStats(festivalStore.getCharterStats());
+    setRegLock(festivalStore.getStudentProgrammeRegistrationLock());
   };
 
   const filteredCharterProgrammes = useMemo(() => {
@@ -196,6 +205,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
   useEffect(() => {
     refreshData();
     festivalStore.refreshCompetitionsFromFirebase().catch(() => {});
+    festivalStore.refreshStudentProgrammeRegistrationLockFromFirebase().catch(() => {});
     festivalStore.refreshStudentProgrammeAllocationsFromFirebase({
       role: userSession?.role || 'MAIN_ADMIN'
     }).catch(() => {});
@@ -847,6 +857,153 @@ export default function CompetitionsModule({ activeSection, userSession }) {
       {/* ========================================================================= */}
       {activeTab === 'registration' && (
         <div className="bg-white rounded-3xl border border-stone-200/80 shadow-sm p-4 sm:p-6 space-y-6">
+          {/* MAIN ADMIN STUDENT PROGRAMME REGISTRATION LOCK CONTROL */}
+          <div className={`rounded-2xl border p-4 sm:p-5 space-y-4 ${
+            regLock.isLocked
+              ? 'bg-rose-50/70 border-rose-200'
+              : 'bg-[#F7F3E9]/70 border-stone-200'
+          }`}>
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black tracking-wide uppercase ${
+                    regLock.isLocked
+                      ? 'bg-[#A91F35] text-white shadow-xs'
+                      : 'bg-emerald-600 text-white shadow-xs'
+                  }`}>
+                    {regLock.isLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                    <span>Registration Status: {regLock.status}</span>
+                  </span>
+                  <span className="text-[11px] font-bold text-stone-600">
+                    Student Programme Registration Control (General Programmes Unaffected)
+                  </span>
+                </div>
+                {regLock.isLocked && (
+                  <p className="text-xs font-bold text-[#A91F35] pt-1">
+                    Student Programme Registration is currently locked by Main Admin. New registrations and modifications are not permitted.
+                  </p>
+                )}
+              </div>
+
+              {isMainAdminUser && (
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={regLock.isLocked || isLockActionBusy}
+                    onClick={() => setLockConfirmTarget('LOCK')}
+                    className="px-4 py-2 rounded-xl bg-[#A91F35] hover:bg-[#851627] text-white text-xs font-black tracking-wide flex items-center gap-1.5 shadow-xs transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <Lock className="w-3.5 h-3.5 text-[#E6A916]" />
+                    <span>LOCK REGISTRATION</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!regLock.isLocked || isLockActionBusy}
+                    onClick={() => setLockConfirmTarget('UNLOCK')}
+                    className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black tracking-wide flex items-center gap-1.5 shadow-xs transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <Unlock className="w-3.5 h-3.5" />
+                    <span>UNLOCK REGISTRATION</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-stone-200/70">
+              <div className="p-2.5 rounded-xl bg-white border border-stone-200/80">
+                <div className="text-[10px] font-bold uppercase text-stone-500">Total Registered Programmes</div>
+                <div className="text-base font-black text-stone-900 mt-0.5 font-mono">{regLock.totalRegisteredProgrammes}</div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-white border border-stone-200/80">
+                <div className="text-[10px] font-bold uppercase text-stone-500">Total Student Registrations</div>
+                <div className="text-base font-black text-[#A91F35] mt-0.5 font-mono">{regLock.totalStudentRegistrations}</div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-white border border-stone-200/80">
+                <div className="text-[10px] font-bold uppercase text-stone-500">Last Updated Date &amp; Time</div>
+                <div className="text-xs font-bold text-stone-800 mt-1">
+                  {regLock.lastUpdatedAt
+                    ? new Date(regLock.lastUpdatedAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+                    : 'Not Yet Modified'}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-white border border-stone-200/80">
+                <div className="text-[10px] font-bold uppercase text-stone-500">Locked By</div>
+                <div className="text-xs font-bold text-stone-800 mt-1">
+                  {regLock.isLocked ? (regLock.lockedBy || 'Main Admin') : (regLock.unlockedBy ? `Unlocked by ${regLock.unlockedBy}` : '—')}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Lock / Unlock Explicit Confirmation Dialog */}
+          {lockConfirmTarget && (
+            <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4" role="dialog" aria-modal="true">
+              <div className="bg-white rounded-3xl max-w-md w-full p-6 border border-stone-200 shadow-2xl space-y-4">
+                <div className="flex items-center gap-3">
+                  <div className={`w-10 h-10 rounded-2xl flex items-center justify-center ${
+                    lockConfirmTarget === 'LOCK' ? 'bg-rose-100 text-[#A91F35]' : 'bg-emerald-100 text-emerald-700'
+                  }`}>
+                    {lockConfirmTarget === 'LOCK' ? <Lock className="w-5 h-5" /> : <Unlock className="w-5 h-5" />}
+                  </div>
+                  <div>
+                    <h3 className="font-serif font-bold text-base text-stone-900">
+                      {lockConfirmTarget === 'LOCK' ? 'Confirm Lock Registration' : 'Confirm Unlock Registration'}
+                    </h3>
+                    <p className="text-[11px] text-stone-500">Main Admin Authorization Required</p>
+                  </div>
+                </div>
+                <p className="text-xs text-stone-700 leading-relaxed">
+                  {lockConfirmTarget === 'LOCK'
+                    ? 'Once locked, no user (including Convener and Team Leaders) can add, edit, or delete Student Programme registrations. Existing registrations will remain visible in read-only mode, while Stage Controller, Judge scoring, Results, and General Programmes continue operating normally.'
+                    : 'Unlocking will restore Student Programme registration permissions so authorized users can add or modify Student Programme registrations again.'}
+                </p>
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    disabled={isLockActionBusy}
+                    onClick={() => setLockConfirmTarget(null)}
+                    className="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isLockActionBusy}
+                    onClick={async () => {
+                      setIsLockActionBusy(true);
+                      try {
+                        const shouldLock = lockConfirmTarget === 'LOCK';
+                        await festivalStore.setStudentProgrammeRegistrationLock(shouldLock, {
+                          role: userSession?.role || 'MAIN_ADMIN',
+                          name: userSession?.name || userSession?.user || 'Main Admin',
+                          id: userSession?.id || userSession?.uid || 'MAIN_ADMIN'
+                        });
+                        refreshData();
+                        setLockConfirmTarget(null);
+                        showToast(
+                          shouldLock
+                            ? 'Student Programme Registration is now LOCKED in Firebase.'
+                            : 'Student Programme Registration is now UNLOCKED in Firebase.'
+                        );
+                      } catch (err) {
+                        setFormError(err?.message || 'Failed to update registration lock.');
+                        setLockConfirmTarget(null);
+                      } finally {
+                        setIsLockActionBusy(false);
+                      }
+                    }}
+                    className={`px-4 py-2 rounded-xl text-white text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                      lockConfirmTarget === 'LOCK' ? 'bg-[#A91F35] hover:bg-[#851627]' : 'bg-emerald-700 hover:bg-emerald-800'
+                    }`}
+                  >
+                    {isLockActionBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{lockConfirmTarget === 'LOCK' ? 'Yes, Lock Registration' : 'Yes, Unlock Registration'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-stone-100">
             <div>
               <h2 className="text-lg font-bold text-stone-900">Competition Registration Monitoring</h2>
@@ -1053,12 +1210,18 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                     </div>
 
                     <div className="pt-3 border-t border-stone-200 flex items-center justify-between gap-2">
-                      <button
-                        onClick={() => handleOpenEnrollModal(comp)}
-                        className="flex-1 py-1.5 px-3 rounded-xl bg-white border border-stone-300 hover:border-[#A91F35] text-stone-800 text-xs font-bold transition-all"
-                      >
-                        + Enroll Scholar
-                      </button>
+                      {festivalStore.isStudentProgrammeLockedForCompetition(comp) ? (
+                        <span className="flex-1 py-1.5 px-3 rounded-xl bg-stone-100 border border-stone-200 text-stone-500 text-[11px] font-bold inline-flex items-center justify-center gap-1">
+                          <Lock className="w-3 h-3 text-[#A91F35]" /> Read-Only (Locked)
+                        </span>
+                      ) : (
+                        <button
+                          onClick={() => handleOpenEnrollModal(comp)}
+                          className="flex-1 py-1.5 px-3 rounded-xl bg-white border border-stone-300 hover:border-[#A91F35] text-stone-800 text-xs font-bold transition-all"
+                        >
+                          + Enroll Scholar
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={isPdfGenerating}
@@ -1334,13 +1497,15 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                       <Printer className="w-3.5 h-3.5" />
                       Print Roster
                     </button>
-                    <button
-                      onClick={() => handleOpenEnrollModal(activeCompDetails)}
-                      className="px-3 py-1.5 rounded-xl bg-[#A91F35] text-white text-xs font-bold flex items-center gap-1.5"
-                    >
-                      <UserPlus className="w-3.5 h-3.5" />
-                      Enroll Participant
-                    </button>
+                    {!festivalStore.isStudentProgrammeLockedForCompetition(activeCompDetails) && (
+                      <button
+                        onClick={() => handleOpenEnrollModal(activeCompDetails)}
+                        className="px-3 py-1.5 rounded-xl bg-[#A91F35] text-white text-xs font-bold flex items-center gap-1.5"
+                      >
+                        <UserPlus className="w-3.5 h-3.5" />
+                        Enroll Participant
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -1372,15 +1537,21 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                             <td className="p-3 font-medium text-stone-700">{pt.teamName}</td>
                             <td className="p-3 text-stone-600">{pt.category || activeCompDetails.category}</td>
                             <td className="p-3 text-right">
-                              <button
-                                type="button"
-                                disabled={isParticipantSaving}
-                                onClick={() => handleRemoveParticipant(activeCompDetails, pt.studentId)}
-                                className="p-1 rounded text-red-600 hover:bg-red-50 disabled:opacity-40"
-                                title="Remove Candidate"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
+                              {festivalStore.isStudentProgrammeLockedForCompetition(activeCompDetails) ? (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-stone-400">
+                                  <Lock className="w-3 h-3" /> Locked
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={isParticipantSaving}
+                                  onClick={() => handleRemoveParticipant(activeCompDetails, pt.studentId)}
+                                  className="p-1 rounded text-red-600 hover:bg-red-50 disabled:opacity-40"
+                                  title="Remove Candidate"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
                             </td>
                           </tr>
                         ))}

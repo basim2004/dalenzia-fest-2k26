@@ -120,11 +120,14 @@ export default function ConvenerEvents({ convenerSession = null }) {
     }
   };
 
+  const [regLock, setRegLock] = useState(() => festivalStore.getStudentProgrammeRegistrationLock());
+
   useEffect(() => {
     let active = true;
     Promise.allSettled([
       festivalStore.refreshCompetitionsFromFirebase(),
       festivalStore.refreshStudentsFromFirebase(),
+      festivalStore.refreshStudentProgrammeRegistrationLockFromFirebase(),
       festivalStore.refreshStudentProgrammeAllocationsFromFirebase({ role: 'CONVENER' })
     ]).finally(() => {
       if (!active) return;
@@ -132,6 +135,7 @@ export default function ConvenerEvents({ convenerSession = null }) {
       setStudents([...(festivalStore.getStudents() || [])]);
       setAllocations([...(festivalStore.getStudentProgrammeAllocations() || [])]);
       setStages([...festivalStore.getProgrammeStages()]);
+      setRegLock(festivalStore.getStudentProgrammeRegistrationLock());
     });
 
     const unsub = festivalStore.subscribe(() => {
@@ -139,6 +143,7 @@ export default function ConvenerEvents({ convenerSession = null }) {
       setStudents([...(festivalStore.getStudents() || [])]);
       setAllocations([...(festivalStore.getStudentProgrammeAllocations() || [])]);
       setStages([...festivalStore.getProgrammeStages()]);
+      setRegLock(festivalStore.getStudentProgrammeRegistrationLock());
     });
     return () => {
       active = false;
@@ -328,9 +333,14 @@ export default function ConvenerEvents({ convenerSession = null }) {
     enrolledStudentIdSet
   ]);
 
+  const isAdminRegLockedForActive = Boolean(
+    activeEnrollmentComp && festivalStore.isStudentProgrammeLockedForCompetition(activeEnrollmentComp)
+  );
+
   const isCompLocked = Boolean(
     activeEnrollmentComp &&
-      (activeEnrollmentComp.status === 'Submitted' ||
+      (isAdminRegLockedForActive ||
+        activeEnrollmentComp.status === 'Submitted' ||
         activeEnrollmentComp.status === 'Verified' ||
         activeEnrollmentComp.status === 'Approved' ||
         activeEnrollmentComp.isOfficialPublished ||
@@ -511,6 +521,18 @@ export default function ConvenerEvents({ convenerSession = null }) {
 
   return (
     <div className="space-y-6">
+      {regLock.isLocked && (
+        <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-[#A91F35] text-xs font-bold flex items-start gap-2.5">
+          <Lock className="w-4 h-4 shrink-0 mt-0.5" />
+          <div>
+            <div>Student Programme Registration is currently locked by Main Admin. New registrations and modifications are not permitted.</div>
+            <div className="text-[11px] font-medium text-stone-600 mt-0.5">
+              Existing registered programmes and participant lists remain visible in read-only mode. General Programme registrations remain open.
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Top Header Card */}
       <div className="bg-white rounded-3xl p-4 sm:p-6 border border-stone-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="min-w-0">
@@ -1118,7 +1140,9 @@ export default function ConvenerEvents({ convenerSession = null }) {
                     <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-center gap-2">
                       <Lock className="w-4 h-4 shrink-0" />
                       <span>
-                        Enrollment is locked because judging or result publication has started.
+                        {isAdminRegLockedForActive
+                          ? 'Student Programme Registration is currently locked by Main Admin. New registrations and modifications are not permitted.'
+                          : 'Enrollment is locked because judging or result publication has started.'}
                       </span>
                     </div>
                   )}
