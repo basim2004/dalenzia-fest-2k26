@@ -62,6 +62,7 @@ export default function ConvenerLayout({
     { id: 'schedule', name: 'Master Schedule', icon: CalendarDays },
     { id: 'guests', name: 'Guests Management', icon: UserPlus },
     { id: 'judges', name: 'Judge Management', icon: Shield },
+    { id: 'stage_management', name: 'Stage Management', icon: Compass },
     { id: 'venues', name: 'Venues & Stages', icon: Compass },
     { id: 'activities', name: 'Operational Activities', icon: ClipboardList },
     { id: 'reports', name: 'Operational Reports', icon: FileText },

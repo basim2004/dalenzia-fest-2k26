@@ -11,6 +11,7 @@ import ConvenerSchedule from './components/ConvenerSchedule';
 import ConvenerGuests from './components/ConvenerGuests';
 import ConvenerJudges from './components/ConvenerJudges';
 import ConvenerVenues from './components/ConvenerVenues';
+import StageManagementModule from '../components/StageManagementModule';
 import ConvenerActivities from './components/ConvenerActivities';
 import ConvenerReports from './components/ConvenerReports';
 import ConvenerAuditLogs from './components/ConvenerAuditLogs';
@@ -144,6 +145,8 @@ export default function ConvenerPortal({ onNavigatePublic }) {
         <ConvenerGuests />
       ) : activeModule === 'judges' ? (
         <ConvenerJudges convenerSession={convenerSession} />
+      ) : activeModule === 'stage_management' ? (
+        <StageManagementModule actorSession={convenerSession} portalRole="CONVENER" />
       ) : activeModule === 'venues' ? (
         <ConvenerVenues />
       ) : activeModule === 'activities' ? (

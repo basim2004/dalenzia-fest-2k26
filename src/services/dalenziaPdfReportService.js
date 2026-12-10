@@ -2283,3 +2283,390 @@ export async function generateSystemAccountRegisterPdf({
   if (download) doc.save(resolvedFilename);
   return result;
 }
+
+/**
+ * 14. DEDICATED TEAM-WISE PERFORMANCE REPORT PDF (VICTORIA / PHOENIX)
+ * Strictly scoped to a single team's verified students, competition entries,
+ * Students-category vs General Programme split, and official awards.
+ */
+export async function generateDetailedTeamReportPdf({
+  teamReport,
+  teamStudents = [],
+  download = false,
+  print = false,
+  filename = ''
+} = {}) {
+  if (!teamReport) throw new Error('Team report data is required.');
+  const logoDataUrl = await loadOfficialLogoDataUrl();
+  const generatedAt = formatGenerationTimestamp();
+
+  const teamName = String(teamReport.teamName || 'TEAM').toUpperCase();
+  const resolvedFilename = filename || `DALENZIA_${teamName.replace(/[^A-Z0-9]+/g, '_')}_Team_Report.pdf`;
+  const title = `${teamName} - OFFICIAL TEAM PERFORMANCE REPORT`;
+  const department = `OFFICIAL FESTIVAL REPORT  |  TEAM ${teamName}`;
+  const subtitle = `Team Leader: ${teamReport.leader || '-'}  |  Students: ${teamReport.totalStudents || 0}  |  Rank #${teamReport.currentRank || 1}`;
+
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const ctx = createLayoutContext(doc, {
+    title,
+    department,
+    subtitle,
+    dateRange: 'DECEMBER 21-23, 2026',
+    generatedAt,
+    logoDataUrl
+  });
+
+  const catDist = teamReport.categoryDistribution || {};
+  drawKpiStrip(ctx, [
+    {
+      label: 'Overall Points',
+      value: `${teamReport.totalPoints || 0} pts`,
+      sub: `Ind: ${teamReport.individualPoints || 0} | Grp: ${teamReport.groupGeneralPoints || 0}`,
+      accent: 'crimson'
+    },
+    {
+      label: 'Registered Students',
+      value: `${teamReport.totalStudents || 0}`,
+      sub: `SubJ: ${catDist['Sub Junior'] || 0} | Jr: ${catDist.Junior || 0} | Sr: ${catDist.Senior || 0}`,
+      accent: 'gold'
+    },
+    {
+      label: 'Competition Entries',
+      value: `${teamReport.totalCompetitionRegistrations || 0}`,
+      sub: `Ind: ${teamReport.individualEntriesCount || 0} | Grp: ${teamReport.groupEntriesCount || 0}`,
+      accent: 'crimson'
+    },
+    {
+      label: 'Published Medals',
+      value: `${teamReport.totalAwards || 0}`,
+      sub: `1st: ${teamReport.firstPositions || 0} | 2nd: ${teamReport.secondPositions || 0} | 3rd: ${teamReport.thirdPositions || 0}`,
+      accent: 'gold'
+    }
+  ]);
+
+  // Section 1: Participation Breakdown
+  drawSectionHeader(ctx, '1. Team Summary & Participation Breakdown', `${teamName} (${teamReport.teamCode || ''})`, 18);
+  drawVectorTable(ctx, {
+    columns: [
+      { label: 'Metric', key: 'metric', width: 85, bold: true },
+      { label: 'Verified Value', key: 'val', width: 99 }
+    ],
+    rows: [
+      { metric: 'Team Name & Leader', val: `${teamName}  |  Leader: ${teamReport.leader || '-'}` },
+      { metric: 'Student Category Distribution', val: `Sub Junior: ${catDist['Sub Junior'] || 0}  |  Junior: ${catDist.Junior || 0}  |  Senior: ${catDist.Senior || 0}` },
+      { metric: 'Stage vs Off-Stage Participation', val: `On Stage: ${teamReport.onStageEntriesCount || 0}  |  Off Stage: ${teamReport.offStageEntriesCount || 0}` },
+      { metric: 'Individual vs Group Entries', val: `Individual: ${teamReport.individualEntriesCount || 0}  |  Group: ${teamReport.groupEntriesCount || 0}` },
+      { metric: 'Published Results & Points', val: `${teamReport.publishedResultsCount || 0} Published  |  Individual Pts: ${teamReport.individualPoints || 0}  |  Group Pts: ${teamReport.groupGeneralPoints || 0}  |  Total: ${teamReport.totalPoints || 0}` }
+    ],
+    repeatSectionTitle: '1. Team Summary'
+  });
+
+  // Section 2: Registered Students of this Team
+  const scopedStudents = (teamStudents || []).filter((s) => s.teamId === teamReport.teamId || String(s.teamName || '').toUpperCase() === teamName);
+  drawSectionHeader(ctx, `2. ${teamName} Registered Student Roster`, `${scopedStudents.length} Scholar(s)`, 20);
+  drawVectorTable(ctx, {
+    columns: [
+      { label: 'Chest No', key: 'chestNo', width: 20, align: 'center', bold: true, accentColor: BRAND_COLORS.crimson },
+      { label: 'Student Name', key: 'name', width: 64, bold: true },
+      { label: 'Category', key: 'cat', width: 32, align: 'center' },
+      { label: 'Student ID', key: 'id', width: 28, align: 'center' },
+      { label: 'Status', key: 'status', width: 40, align: 'center' }
+    ],
+    rows: scopedStudents.map((s) => ({
+      chestNo: s.chestNo || '-',
+      name: s.name || '-',
+      cat: s.classCategory || s.category || '-',
+      id: s.studentId || s.id || '-',
+      status: s.status || 'Active'
+    })),
+    repeatSectionTitle: `${teamName} Registered Students`,
+    emptyMessage: `No registered students recorded for ${teamName}.`
+  });
+
+  // Section 3: Competition-wise Performance (Students-category vs General separated)
+  const compPerf = Array.isArray(teamReport.competitionPerformance) ? teamReport.competitionPerformance : [];
+  const studentsCompPerf = compPerf.filter((c) => String(c.category || '').toLowerCase() !== 'general');
+  const generalCompPerf = compPerf.filter((c) => String(c.category || '').toLowerCase() === 'general');
+
+  drawSectionHeader(ctx, '3. Students-Category Competition Performance', `${studentsCompPerf.length} Event(s)`, 20);
+  drawVectorTable(ctx, {
+    columns: [
+      { label: 'Code', key: 'code', width: 24, bold: true },
+      { label: 'Competition', key: 'title', width: 62, bold: true },
+      { label: 'Category', key: 'cat', width: 26, align: 'center' },
+      { label: 'Stage', key: 'cls', width: 24, align: 'center' },
+      { label: 'Entries', key: 'entries', width: 16, align: 'center' },
+      { label: 'Points', key: 'pts', width: 32, align: 'right', bold: true }
+    ],
+    rows: studentsCompPerf.map((c) => ({
+      code: c.code || '-',
+      title: c.title || '-',
+      cat: c.category || '-',
+      cls: c.classification || 'On Stage',
+      entries: String(c.entriesCount || 0),
+      pts: c.isPublished ? `${c.earnedPoints || 0} pts` : 'Pending'
+    })),
+    repeatSectionTitle: '3. Students-Category Competition Performance',
+    emptyMessage: `No Students-category competition entries recorded for ${teamName} yet.`
+  });
+
+  if (generalCompPerf.length > 0) {
+    drawSectionHeader(ctx, '4. General Programme Performance (Separate)', `${generalCompPerf.length} Event(s)`, 20);
+    drawVectorTable(ctx, {
+      columns: [
+        { label: 'Code', key: 'code', width: 24, bold: true },
+        { label: 'General Programme', key: 'title', width: 72, bold: true },
+        { label: 'Classification', key: 'cls', width: 28, align: 'center' },
+        { label: 'Group Entries', key: 'entries', width: 24, align: 'center' },
+        { label: 'Points', key: 'pts', width: 36, align: 'right', bold: true }
+      ],
+      rows: generalCompPerf.map((c) => ({
+        code: c.code || '-',
+        title: c.title || '-',
+        cls: c.classification || 'On Stage',
+        entries: String(c.entriesCount || 0),
+        pts: c.isPublished ? `${c.earnedPoints || 0} pts` : 'Pending'
+      })),
+      repeatSectionTitle: '4. General Programme Performance'
+    });
+  }
+
+  // Section 5: Officially Published Results & Awards
+  const awards = Array.isArray(teamReport.results) ? teamReport.results : [];
+  drawSectionHeader(ctx, '5. Officially Published Awards & Honours', `${awards.length} Award(s)`, 20);
+  drawVectorTable(ctx, {
+    columns: [
+      { label: 'Competition', key: 'comp', width: 58, bold: true },
+      { label: 'Category', key: 'cat', width: 24, align: 'center' },
+      { label: 'Position', key: 'pos', width: 22, align: 'center', bold: true, accentColor: BRAND_COLORS.crimson },
+      { label: 'Laureate / Entry', key: 'stu', width: 46 },
+      { label: 'Points', key: 'pts', width: 34, align: 'right', bold: true }
+    ],
+    rows: awards.map((a) => ({
+      comp: `${a.competitionCode ? `[${a.competitionCode}] ` : ''}${a.competitionTitle || '-'}`,
+      cat: a.category || '-',
+      pos: a.position || `#${a.rank || '-'}`,
+      stu: `${a.studentName || '-'}${a.chestNo ? ` (${a.chestNo})` : ''}`,
+      pts: `${a.points ?? 0} pts`
+    })),
+    repeatSectionTitle: '5. Officially Published Awards',
+    emptyMessage: `No officially published awards recorded for ${teamName} yet.`
+  });
+
+  const result = finalizePdfDocument(doc, resolvedFilename, { title, department, generatedAt });
+  if (print) printVectorPdf(result);
+  if (download) doc.save(resolvedFilename);
+  return result;
+}
+
+/**
+ * 15. FILTERED PROGRAMME OPERATIONS REPORT PDF
+ */
+export async function generateFilteredProgrammeReportPdf({
+  programmes = [],
+  filters = {},
+  download = false,
+  filename = ''
+} = {}) {
+  const logoDataUrl = await loadOfficialLogoDataUrl();
+  const generatedAt = formatGenerationTimestamp();
+  const title = 'MASTER FESTIVAL PROGRAMME OPERATIONS REPORT';
+  const department = 'OFFICIAL FESTIVAL REPORT  |  PROGRAMME OPERATIONS';
+  const filterParts = [];
+  if (filters.classification && filters.classification !== 'all') filterParts.push(`Classification: ${filters.classification}`);
+  if (filters.status && filters.status !== 'all') filterParts.push(`Status: ${filters.status}`);
+  if (filters.date && filters.date !== 'all') filterParts.push(`Day: ${filters.date}`);
+  if (filters.search) filterParts.push(`Search: "${filters.search}"`);
+  const subtitle = filterParts.length > 0 ? filterParts.join('  |  ') : `Complete Master Festival Programme Directory (${programmes.length} items)`;
+  const resolvedFilename = filename || 'DALENZIA_Programme_Report.pdf';
+
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const ctx = createLayoutContext(doc, {
+    title,
+    department,
+    subtitle,
+    dateRange: 'DECEMBER 21-23, 2026',
+    generatedAt,
+    logoDataUrl
+  });
+
+  drawSectionHeader(ctx, 'Master Festival Programme Operations', `${programmes.length} Programme(s)`, 22);
+  drawVectorTable(ctx, {
+    columns: [
+      { label: 'Code', key: 'code', width: 22, bold: true },
+      { label: 'Session / Programme Title', key: 'title', width: 46, bold: true },
+      { label: 'Taxonomy', key: 'tax', width: 26 },
+      { label: 'Date & Timing', key: 'dt', width: 30 },
+      { label: 'Venue', key: 'venue', width: 24 },
+      { label: 'Guest / Dignitary', key: 'guest', width: 20 },
+      { label: 'Status', key: 'status', width: 16, align: 'center', bold: true }
+    ],
+    rows: programmes.map((p) => ({
+      code: p.code || '-',
+      title: p.title || '-',
+      tax: `${p.category || '-'}\n${p.classification || 'On Stage'}`,
+      dt: p.date || p.time ? `${p.date || 'TBA'}\n${p.time || 'TBA'}` : 'Not Scheduled',
+      venue: p.venue || 'TBA',
+      guest: p.guestName || 'Festival Secretariat',
+      status: p.status || 'Scheduled'
+    })),
+    repeatSectionTitle: 'Master Festival Programme Operations',
+    emptyMessage: 'No programmes match the selected filters.'
+  });
+
+  const result = finalizePdfDocument(doc, resolvedFilename, { title, department, generatedAt });
+  if (download) doc.save(resolvedFilename);
+  return result;
+}
+
+/**
+ * 16. COMPLETE ALL-IN-ONE FESTIVAL REPORTS MASTER PDF
+ */
+export async function generateAllReportsMasterPdf({
+  overviewData = {},
+  teamReports = [],
+  studentReports = [],
+  competitionReports = [],
+  judgeReports = [],
+  programmeReports = [],
+  resultsData = {},
+  activityData = {},
+  download = false,
+  filename = 'DALENZIA_2K26_Complete_Festival_Reports.pdf'
+} = {}) {
+  const logoDataUrl = await loadOfficialLogoDataUrl();
+  const generatedAt = formatGenerationTimestamp();
+  const title = 'COMPLETE FESTIVAL REPORTS & ANALYTICS LEDGER';
+  const department = 'CONFIDENTIAL - ADMINISTRATIVE USE ONLY';
+  const subtitle = 'Unified Verified Report: Overview, Teams (VICTORIA & PHOENIX), Students, Competitions, Judges, Programmes, Results & Activity';
+
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const ctx = createLayoutContext(doc, {
+    title,
+    department,
+    subtitle,
+    dateRange: 'DECEMBER 21-23, 2026',
+    generatedAt,
+    logoDataUrl
+  });
+
+  drawKpiStrip(ctx, [
+    { label: 'Registered Scholars', value: `${overviewData.totalStudents ?? studentReports.length}`, sub: 'VICTORIA & PHOENIX', accent: 'crimson' },
+    { label: 'Official Competitions', value: `${overviewData.totalCompetitions ?? competitionReports.length}`, sub: 'Active Festival Registry', accent: 'gold' },
+    { label: 'Published Results', value: `${resultsData.publishedResultsCount ?? 0}`, sub: `${(resultsData.winnersList || []).length} Laureate Entries`, accent: 'crimson' },
+    { label: 'Active Judges', value: `${judgeReports.length}`, sub: 'Adjudication Panel', accent: 'gold' }
+  ]);
+
+  // 1. Team Performance
+  drawSectionHeader(ctx, '1. Team Championship & Performance (VICTORIA vs PHOENIX)', `${teamReports.length} Teams`, 20);
+  drawVectorTable(ctx, {
+    columns: [
+      { label: 'Rank', key: 'rank', width: 14, align: 'center', bold: true },
+      { label: 'Team & Leader', key: 'team', width: 46, bold: true },
+      { label: 'Students', key: 'stu', width: 20, align: 'center' },
+      { label: 'Entries', key: 'ent', width: 20, align: 'center' },
+      { label: '1st/2nd/3rd', key: 'medals', width: 28, align: 'center' },
+      { label: 'Ind / Grp Pts', key: 'split', width: 30, align: 'center' },
+      { label: 'Total Pts', key: 'total', width: 26, align: 'right', bold: true, accentColor: BRAND_COLORS.crimson }
+    ],
+    rows: teamReports.map((t) => ({
+      rank: `#${t.currentRank || 1}`,
+      team: `${t.teamName} (${t.leader || '-'})`,
+      stu: String(t.totalStudents || 0),
+      ent: String(t.totalCompetitionRegistrations || 0),
+      medals: `${t.firstPositions || 0} / ${t.secondPositions || 0} / ${t.thirdPositions || 0}`,
+      split: `${t.individualPoints || 0} / ${t.groupGeneralPoints || 0}`,
+      total: `${t.totalPoints || 0} pts`
+    })),
+    repeatSectionTitle: '1. Team Performance'
+  });
+
+  // 2. Category Champions (Students On Stage & Off Stage only; No Kalaprathibha)
+  const champions = Array.isArray(resultsData.categoryChampions) ? resultsData.categoryChampions : [];
+  drawSectionHeader(ctx, '2. Category Champions (Students Category Only)', 'Sub Junior / Junior / Senior', 18);
+  drawVectorTable(ctx, {
+    columns: [
+      { label: 'Title', key: 'title', width: 44, bold: true },
+      { label: 'Champion', key: 'name', width: 52, bold: true },
+      { label: 'Chest No', key: 'chest', width: 22, align: 'center' },
+      { label: 'Team', key: 'team', width: 32, align: 'center' },
+      { label: 'Points', key: 'pts', width: 34, align: 'right', bold: true }
+    ],
+    rows: champions.map((c) => ({
+      title: c.title,
+      name: c.champion ? c.champion.name : 'Awaiting Published Results',
+      chest: c.champion ? c.champion.chestNo : '-',
+      team: c.champion ? c.champion.teamName : '-',
+      pts: c.champion ? `${c.champion.points} pts` : '0 pts'
+    })),
+    repeatSectionTitle: '2. Category Champions'
+  });
+
+  // 3. Competition Summary
+  drawSectionHeader(ctx, '3. Competitions & Evaluation Status', `${competitionReports.length} Competition(s)`, 20);
+  drawVectorTable(ctx, {
+    columns: [
+      { label: 'Code', key: 'code', width: 24, bold: true },
+      { label: 'Competition Title', key: 'title', width: 64, bold: true },
+      { label: 'Category', key: 'cat', width: 26, align: 'center' },
+      { label: 'Entries', key: 'cnt', width: 18, align: 'center' },
+      { label: 'Judges', key: 'jdg', width: 18, align: 'center' },
+      { label: 'Status', key: 'status', width: 34, align: 'center' }
+    ],
+    rows: competitionReports.map((c) => ({
+      code: c.code || '-',
+      title: c.title || '-',
+      cat: c.category || '-',
+      cnt: String(c.registeredParticipantsCount || 0),
+      jdg: String(c.assignedJudgesCount || 0),
+      status: c.evaluationStatus || 'Pending'
+    })),
+    repeatSectionTitle: '3. Competitions Summary'
+  });
+
+  // 4. Judge Activity
+  drawSectionHeader(ctx, '4. Judge Activity & Submission Status', `${judgeReports.length} Judge(s)`, 20);
+  drawVectorTable(ctx, {
+    columns: [
+      { label: 'Judge Name', key: 'name', width: 52, bold: true },
+      { label: 'Assigned', key: 'assigned', width: 24, align: 'center' },
+      { label: 'Submitted', key: 'submitted', width: 24, align: 'center' },
+      { label: 'Pending', key: 'pending', width: 24, align: 'center' },
+      { label: 'Completion', key: 'pct', width: 26, align: 'center' },
+      { label: 'Status', key: 'status', width: 34, align: 'center' }
+    ],
+    rows: judgeReports.map((j) => ({
+      name: j.name || '-',
+      assigned: String(j.assignedCount || 0),
+      submitted: String(j.submittedCount || 0),
+      pending: String(j.pendingCount || 0),
+      pct: `${j.completionPercentage || 0}%`,
+      status: j.completionStatus || j.status || 'Active'
+    })),
+    repeatSectionTitle: '4. Judge Activity'
+  });
+
+  // 5. Recent Festival Activity Audit Log
+  const auditRows = (activityData.recentAuditTrail || []).slice(0, 25);
+  drawSectionHeader(ctx, '5. Recent Festival Activity Log', `${auditRows.length} Record(s)`, 20);
+  drawVectorTable(ctx, {
+    columns: [
+      { label: 'Action', key: 'action', width: 44, bold: true },
+      { label: 'Details', key: 'details', width: 84 },
+      { label: 'Authorized User', key: 'user', width: 26 },
+      { label: 'Timestamp', key: 'time', width: 30 }
+    ],
+    rows: auditRows.map((a) => ({
+      action: a.action || '-',
+      details: a.details || '-',
+      user: a.performedBy || a.user || 'System',
+      time: a.timestamp ? new Date(a.timestamp).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' }) : '-'
+    })),
+    repeatSectionTitle: '5. Festival Activity Log',
+    emptyMessage: 'No festival activity logs recorded yet.'
+  });
+
+  const result = finalizePdfDocument(doc, filename, { title, department, generatedAt });
+  if (download) doc.save(filename);
+  return result;
+}

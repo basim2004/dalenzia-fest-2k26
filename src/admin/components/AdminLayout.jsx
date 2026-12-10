@@ -70,6 +70,7 @@ export default function AdminLayout({
     },
     { id: 'results', name: 'Results & Scoring', icon: Award },
     { id: 'programme_guests', name: 'Programme Guests', icon: Users },
+    { id: 'stage_management', name: 'Stage Management', icon: Shield },
     { id: 'schedule', name: 'Programme Schedule', icon: Calendar },
     { id: 'posters', name: 'Posters & Templates', icon: Image },
     { id: 'gallery', name: 'Gallery', icon: Image },

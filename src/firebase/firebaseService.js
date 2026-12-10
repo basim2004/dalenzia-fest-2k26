@@ -37,6 +37,7 @@ export const COLLECTIONS = {
   CENTRAL_PROGRAMME_REVIEWS: "central_programme_reviews",
   CENTRAL_PROGRAMME_HISTORY: "central_programme_history",
   SCHEDULES: "programme_schedules",
+  STAGES: "stages",
   EVALUATIONS: "evaluations",
   PUBLISHED_RESULTS: "published_results",
   TEAMS: "teams",
@@ -1155,6 +1156,47 @@ export async function purgeLegacyStudentProgrammeAllocationsInFirebase({ clearAl
     };
   } catch (error) {
     return { success: false, error: error.message || "Failed to purge legacy allocations in Firebase.", code: error.code };
+  }
+}
+
+export async function syncStageToFirebase(stageRecord) {
+  try {
+    if (isIsolatedTestEnv() || !db || !stageRecord?.id) return { success: false };
+    const { password: _p, initialPassword: _ip, ...safeStage } = stageRecord;
+    const docRef = doc(db, COLLECTIONS.STAGES, String(stageRecord.id));
+    await setDoc(docRef, {
+      ...safeStage,
+      syncedAt: serverTimestamp()
+    }, { merge: true });
+    return { success: true, id: stageRecord.id };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+}
+
+export async function deleteStageFromFirebase(stageId) {
+  try {
+    if (isIsolatedTestEnv() || !db || !stageId) return { success: false };
+    await deleteDoc(doc(db, COLLECTIONS.STAGES, String(stageId)));
+    return { success: true, id: stageId };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+}
+
+export function subscribeToStages(onUpdate, onError) {
+  if (isIsolatedTestEnv() || !db) return () => {};
+  try {
+    const colRef = collection(db, COLLECTIONS.STAGES);
+    return onSnapshot(colRef, (snapshot) => {
+      const list = [];
+      snapshot.forEach((d) => list.push({ id: d.id, ...d.data() }));
+      if (onUpdate) onUpdate(list);
+    }, (err) => {
+      if (onError) onError(err);
+    });
+  } catch {
+    return () => {};
   }
 }
 

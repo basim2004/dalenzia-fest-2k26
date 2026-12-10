@@ -11,6 +11,7 @@ import TeamManagementView from './components/TeamManagementView';
 import JudgeManagementModule from './components/JudgeManagementModule';
 import StudentsModule from './components/StudentsModule';
 import CompetitionsModule from './components/CompetitionsModule';
+import StageManagementModule from '../components/StageManagementModule';
 import ScoringCalculatorModule from './components/ScoringCalculatorModule';
 import ProgrammesModule from './components/ProgrammesModule';
 import GuestsModule from './components/GuestsModule';
@@ -308,6 +309,8 @@ export default function AdminPortal({ onNavigatePublic }) {
         <ScoringCalculatorModule activeSection={activeModule} />
       ) : activeModule === 'programme_guests' || activeModule.startsWith('programme_guests') ? (
         <GuestsModule activeSection={activeModule} />
+      ) : activeModule === 'stage_management' || activeModule.startsWith('stage_management') ? (
+        <StageManagementModule actorSession={userSession} portalRole="MAIN_ADMIN" />
       ) : activeModule === 'schedule' || activeModule.startsWith('schedule') ? (
         <ScheduleModule activeSection={activeModule} />
       ) : activeModule === 'gallery' || activeModule.startsWith('gallery') ? (

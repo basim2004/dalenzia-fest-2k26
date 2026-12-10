@@ -66,7 +66,10 @@ import {
   REGISTRATION_LOCK_MESSAGE,
   fetchStudentProgrammeRegistrationLockFromFirebase,
   syncStudentProgrammeRegistrationLockToFirebase,
-  subscribeToStudentProgrammeRegistrationLock
+  subscribeToStudentProgrammeRegistrationLock,
+  syncStageToFirebase,
+  deleteStageFromFirebase,
+  subscribeToStages
 } from '../../firebase/firebaseService.js';
 
 // DALENZIA FEST 2K26 - CENTRAL FESTIVAL DATA ENGINE & STORE
@@ -860,7 +863,24 @@ class FestivalStore {
           this.saveData();
         }
       }, noop);
-      this._cloudUnsubs.push(unsubComps, unsubCfg, unsubSchedules, unsubPubResults, unsubRegLock);
+      const unsubStages = subscribeToStages((cloudStages) => {
+        if (!Array.isArray(cloudStages) || cloudStages.length === 0) return;
+        const map = new Map((this.data.programmeStages || []).map(s => [s.id, s]));
+        let changed = false;
+        cloudStages.forEach(cs => {
+          if (!cs?.id) return;
+          const prev = map.get(cs.id);
+          if (!prev || JSON.stringify(prev) !== JSON.stringify({ ...prev, ...cs })) {
+            map.set(cs.id, { ...(prev || {}), ...cs });
+            changed = true;
+          }
+        });
+        if (changed) {
+          this.data.programmeStages = Array.from(map.values());
+          this.saveData();
+        }
+      }, noop);
+      this._cloudUnsubs.push(unsubComps, unsubCfg, unsubSchedules, unsubPubResults, unsubRegLock, unsubStages);
 
       // Attach only role-scoped protected listeners for active authenticated portal
       this.setCloudSyncScope(this._detectActiveSessionScope());
@@ -950,8 +970,10 @@ class FestivalStore {
     if (!currentData.guestCategories || !Array.isArray(currentData.guestCategories) || currentData.guestCategories.length === 0) {
       currentData.guestCategories = INITIAL_DATA.guestCategories;
     }
-    // Stages are not yet finalized in current project status
-    currentData.programmeStages = [];
+    // Preserve genuine configured stages (never inject demo/sample stages)
+    if (!Array.isArray(currentData.programmeStages)) {
+      currentData.programmeStages = [];
+    }
     if (!currentData.galleryCategories || !Array.isArray(currentData.galleryCategories) || currentData.galleryCategories.length === 0) {
       currentData.galleryCategories = INITIAL_DATA.galleryCategories;
     }
@@ -9885,13 +9907,50 @@ class FestivalStore {
       const calcTeam = standingMap.get(t.id) || {};
 
       let compRegs = 0;
+      let individualEntriesCount = 0;
+      let groupEntriesCount = 0;
+      let onStageEntriesCount = 0;
+      let offStageEntriesCount = 0;
+      const competitionPerformance = [];
+
       competitions.forEach(c => {
-        (c.participants || []).forEach(p => {
-          if (p.teamId === t.id || teamStudents.some(s => s.id === p.studentId)) {
-            compRegs++;
-          }
-        });
+        const teamPts = (c.participants || []).filter(p =>
+          p.teamId === t.id || teamStudents.some(s => s.id === p.studentId)
+        );
+        if (teamPts.length > 0) {
+          compRegs += teamPts.length;
+          const isGrp = isGroupOrGeneralProgramme(c);
+          const clsNorm = String(c.classification || c.format || '').toLowerCase().replace(/[\s_-]/g, '');
+          if (isGrp) groupEntriesCount += teamPts.length;
+          else individualEntriesCount += teamPts.length;
+          if (clsNorm === 'offstage') offStageEntriesCount += teamPts.length;
+          else onStageEntriesCount += teamPts.length;
+
+          const matchedCompStanding = standings.computedCompetitions.find(sc => sc.competitionId === c.id || sc.competitionCode === c.code);
+          const teamResultEntries = matchedCompStanding
+            ? (matchedCompStanding.entries || []).filter(e => e.teamId === t.id)
+            : [];
+          const earnedPoints = teamResultEntries.reduce((sum, e) => sum + Number(e.totalPoints || 0), 0);
+          competitionPerformance.push({
+            competitionId: c.id,
+            code: c.code || c.competitionCode,
+            title: c.title || c.competitionTitle,
+            category: c.category,
+            classification: c.classification || c.format || 'On Stage',
+            type: c.type || (isGrp ? 'Group' : 'Individual'),
+            entriesCount: teamPts.length,
+            isPublished: Boolean(c.isPublished || matchedCompStanding),
+            earnedPoints,
+            bestRank: teamResultEntries.length > 0 ? Math.min(...teamResultEntries.map(e => e.rank || 99)) : null
+          });
+        }
       });
+
+      const categoryDistribution = {
+        'Sub Junior': teamStudents.filter(s => normalizeCategoryName(s.classCategory, { migrateLegacy: true }) === 'Sub Junior').length,
+        'Junior': teamStudents.filter(s => normalizeCategoryName(s.classCategory, { migrateLegacy: true }) === 'Junior').length,
+        'Senior': teamStudents.filter(s => normalizeCategoryName(s.classCategory, { migrateLegacy: true }) === 'Senior').length
+      };
 
       const resultsList = [];
       standings.computedCompetitions.forEach(comp => {
@@ -9928,10 +9987,16 @@ class FestivalStore {
         subname: t.subname,
         leader: t.leader,
         leaderContact: t.leaderContact,
-        totalStudents: t.members || teamStudents.length,
+        totalStudents: teamStudents.length || t.members || 0,
         actualStudentRecordsCount: teamStudents.length,
+        categoryDistribution,
         totalCompetitionRegistrations: compRegs,
         totalParticipations: compRegs,
+        individualEntriesCount,
+        groupEntriesCount,
+        onStageEntriesCount,
+        offStageEntriesCount,
+        publishedResultsCount: competitionPerformance.filter(cp => cp.isPublished).length,
         firstPositions: firsts,
         secondPositions: seconds,
         thirdPositions: thirds,
@@ -9943,6 +10008,7 @@ class FestivalStore {
         badge: t.badge,
         status: t.status || 'Active',
         results: resultsList,
+        competitionPerformance,
         categoryPerformance: calcTeam.categoryPoints || {}
       };
     });
@@ -10237,17 +10303,21 @@ class FestivalStore {
     const programmes = this.getProgrammes();
 
     let reports = programmes.map(p => {
+      const normCat = normalizeCategoryName(p.category || '', { migrateLegacy: true });
+      const clsRaw = p.classification || p.format || (normCat === 'General' ? 'General' : 'On Stage');
       return {
         programmeId: p.id,
         code: p.code,
         title: p.title,
         malayalamTitle: p.malayalamTitle,
-        category: p.category,
-        date: p.date,
-        time: p.time,
-        startTime: p.startTime,
-        endTime: p.endTime,
-        venue: p.venue,
+        category: normCat || p.category || 'General',
+        classification: clsRaw === 'Stage' ? 'On Stage' : clsRaw,
+        type: p.type || (normCat === 'General' ? 'Group' : 'Individual'),
+        date: p.date || '',
+        time: p.time || '',
+        startTime: p.startTime || '',
+        endTime: p.endTime || '',
+        venue: p.venue || '',
         status: p.status || 'Scheduled',
         coordinatorName: p.coordinatorName,
         coordinatorPhone: p.coordinatorPhone,
@@ -10258,24 +10328,44 @@ class FestivalStore {
     });
 
     // Apply Filters
+    if (filters.classification && filters.classification !== 'all') {
+      const clsTarget = String(filters.classification).toLowerCase().replace(/[\s_-]/g, '');
+      reports = reports.filter(r => {
+        const rCls = String(r.classification || '').toLowerCase().replace(/[\s_-]/g, '');
+        const rCat = String(r.category || '').toLowerCase().replace(/[\s_-]/g, '');
+        if (clsTarget === 'general') return rCat === 'general' || rCls === 'general';
+        if (clsTarget === 'onstage' || clsTarget === 'stage') return rCls === 'onstage' || rCls === 'stage';
+        if (clsTarget === 'offstage') return rCls === 'offstage';
+        return rCls === clsTarget || rCat === clsTarget;
+      });
+    }
     if (filters.category && filters.category !== 'all') {
-      reports = reports.filter(r => r.category === filters.category);
+      const catTarget = String(filters.category).toLowerCase().replace(/[\s_-]/g, '');
+      reports = reports.filter(r => {
+        const rCat = String(r.category || '').toLowerCase().replace(/[\s_-]/g, '');
+        const rCls = String(r.classification || '').toLowerCase().replace(/[\s_-]/g, '');
+        if (catTarget === 'onstage' || catTarget === 'stage') return rCls === 'onstage' || rCls === 'stage';
+        if (catTarget === 'offstage') return rCls === 'offstage';
+        return rCat === catTarget;
+      });
     }
     if (filters.date && filters.date !== 'all') {
       reports = reports.filter(r => r.date === filters.date);
     }
     if (filters.venue && filters.venue !== 'all') {
-      reports = reports.filter(r => r.venue.toLowerCase().includes(filters.venue.toLowerCase()));
+      reports = reports.filter(r => (r.venue || '').toLowerCase().includes(filters.venue.toLowerCase()));
     }
     if (filters.status && filters.status !== 'all') {
-      reports = reports.filter(r => r.status.toLowerCase() === filters.status.toLowerCase());
+      reports = reports.filter(r => (r.status || '').toLowerCase() === filters.status.toLowerCase());
     }
     if (filters.search) {
       const q = filters.search.toLowerCase().trim();
       reports = reports.filter(r =>
-        r.title.toLowerCase().includes(q) ||
-        r.code.toLowerCase().includes(q) ||
+        (r.title && r.title.toLowerCase().includes(q)) ||
+        (r.code && r.code.toLowerCase().includes(q)) ||
+        (r.category && r.category.toLowerCase().includes(q)) ||
         (r.venue && r.venue.toLowerCase().includes(q)) ||
+        (r.guestName && r.guestName.toLowerCase().includes(q)) ||
         (r.coordinatorName && r.coordinatorName.toLowerCase().includes(q))
       );
     }
@@ -10331,6 +10421,46 @@ class FestivalStore {
       !isOfficiallyApprovedStatus(c.status) && !c.isPublished && (c.status === 'Pending Approval' || c.status === 'Under Verification' || c.status === 'Submitted')
     );
 
+    // Category Champions (Sub Junior, Junior, Senior) strictly from Students On Stage & Off Stage published results (General Programmes excluded; No Kalaprathibha)
+    const championPointsMap = new Map();
+    standings.computedCompetitions.forEach(comp => {
+      const compCat = normalizeCategoryName(comp.category, { migrateLegacy: true });
+      if (compCat === 'General' || comp.isGroup) return;
+      if (!['Sub Junior', 'Junior', 'Senior'].includes(compCat)) return;
+      (comp.entries || []).forEach(entry => {
+        if (!entry.studentId || Number(entry.totalPoints || 0) <= 0) return;
+        const key = `${compCat}::${entry.studentId}`;
+        const prev = championPointsMap.get(key) || {
+          category: compCat,
+          studentId: entry.studentId,
+          name: entry.name || entry.entryLabel,
+          chestNo: entry.chestNo || '-',
+          teamId: entry.teamId,
+          teamName: entry.teamName || '-',
+          points: 0,
+          firstPlaces: 0,
+          secondPlaces: 0,
+          thirdPlaces: 0
+        };
+        prev.points += Number(entry.totalPoints || 0);
+        if (entry.rank === 1) prev.firstPlaces++;
+        else if (entry.rank === 2) prev.secondPlaces++;
+        else if (entry.rank === 3) prev.thirdPlaces++;
+        championPointsMap.set(key, prev);
+      });
+    });
+
+    const categoryChampions = ['Sub Junior', 'Junior', 'Senior'].map(cat => {
+      const candidates = Array.from(championPointsMap.values())
+        .filter(c => c.category === cat)
+        .sort((a, b) => b.points - a.points || b.firstPlaces - a.firstPlaces || b.secondPlaces - a.secondPlaces);
+      return {
+        category: cat,
+        title: `${cat} Champion`,
+        champion: candidates[0] || null
+      };
+    });
+
     return {
       publishedResultsCount: standings.approvedCompetitionCount,
       pendingApprovalsCount: pendingApprovals.length,
@@ -10339,6 +10469,7 @@ class FestivalStore {
       generalProgrammeReports,
       pendingCompetitions: pendingApprovals,
       winnersList,
+      categoryChampions,
       teamLeaderboard: standings.teamStandings,
       studentLeaderboard: standings.studentLeaderboard,
       categoryLeaderboard: standings.categoryLeaderboard
@@ -11159,81 +11290,258 @@ class FestivalStore {
   // VENUE & STAGE MANAGEMENT METHODS
   // =========================================================================
 
+  getActiveStages() {
+    return (this.data.programmeStages || []).filter(s => (s.status || 'Active') === 'Active');
+  }
+
+  getStageControllers() {
+    return this.data.stageControllers || [];
+  }
+
+  _assertStageManagementAuthority(actorInfo = {}) {
+    const rawRole = String(
+      typeof actorInfo === 'string'
+        ? actorInfo
+        : (actorInfo?.role || actorInfo?.roleKey || actorInfo?.portalRole || '')
+    ).trim().toUpperCase();
+    const ALLOWED = ['MAIN_ADMIN', 'SUPER_ADMIN', 'ADMIN', 'DEVELOPER', 'CONVENER'];
+    if (rawRole && !ALLOWED.includes(rawRole)) {
+      throw new Error('Access Denied: Only authorized Main Admin or Convener users can manage stages and stage controllers.');
+    }
+    return typeof actorInfo === 'string' ? actorInfo : (actorInfo?.name || actorInfo?.user || 'Administrator');
+  }
+
   addProgrammeStage(stageData, user = 'Convener') {
-    if (!stageData.name || !stageData.name.trim()) {
+    const actorName = this._assertStageManagementAuthority(user);
+    if (!stageData?.name || !stageData.name.trim()) {
       throw new Error('Stage / Venue name is required.');
     }
     if (!this.data.programmeStages) this.data.programmeStages = [];
 
     const nextIdx = this.data.programmeStages.length + 1;
-    const autoId = `STG-${String(nextIdx).padStart(2, '0')}`;
+    const rawNum = String(stageData.stageNumber || nextIdx).trim();
+    const customCode = String(stageData.code || '').trim().toUpperCase();
+    const autoId = customCode || `STG-${String(nextIdx).padStart(2, '0')}`;
 
+    if (this.data.programmeStages.some(s => s.id === autoId || (s.code && s.code.toUpperCase() === autoId))) {
+      throw new Error(`Stage code "${autoId}" already exists. Choose a unique Stage Code.`);
+    }
+
+    const now = new Date().toISOString();
     const newStage = {
       id: autoId,
       code: autoId,
+      stageNumber: rawNum,
       name: stageData.name.trim(),
-      shortName: stageData.shortName || stageData.name.trim(),
-      malayalamName: stageData.malayalamName || '',
-      venue: stageData.venue || stageData.name.trim(),
-      type: stageData.type || 'Auditorium / Hall',
-      capacity: parseInt(stageData.capacity, 10) || 500,
+      shortName: stageData.shortName?.trim() || stageData.name.trim(),
+      malayalamName: stageData.malayalamName?.trim() || '',
+      venue: stageData.venue?.trim() || stageData.name.trim(),
+      type: stageData.type || 'Main Stage',
+      capacity: parseInt(stageData.capacity, 10) || 300,
       color: stageData.color || '#A91F35',
       badgeBg: 'bg-rose-50 text-rose-700 border-rose-200',
-      status: 'Active',
-      locationDesc: stageData.locationDesc || 'Campus Central Arena'
+      status: stageData.status === 'Inactive' ? 'Inactive' : 'Active',
+      locationDesc: stageData.locationDesc?.trim() || '',
+      assignedControllerId: stageData.assignedControllerId || '',
+      rules: String(stageData.rules || '').trim(),
+      controllerInstructions: String(stageData.controllerInstructions || '').trim(),
+      operationalGuidelines: String(stageData.operationalGuidelines || '').trim(),
+      importantNotices: String(stageData.importantNotices || '').trim(),
+      createdBy: actorName,
+      createdAt: now,
+      updatedAt: now
     };
 
     this.data.programmeStages.push(newStage);
-    this.addAuditLog('STAGE_CREATED', `Created new festival stage ${newStage.name} (Capacity: ${newStage.capacity})`, user);
+    if (newStage.assignedControllerId) {
+      const ctrl = (this.data.stageControllers || []).find(c => c.id === newStage.assignedControllerId);
+      if (ctrl) {
+        ctrl.stageId = newStage.id;
+        ctrl.stageName = newStage.name;
+      }
+    }
+    syncStageToFirebase(newStage).catch(() => {});
+    this.addAuditLog('STAGE_CREATED', `Created festival stage ${newStage.name} (${newStage.code})`, actorName);
     this.saveData();
     this._notify();
     return { success: true, stage: newStage };
   }
 
   updateProgrammeStage(id, stageData, user = 'Convener') {
+    const actorName = this._assertStageManagementAuthority(user);
     if (!this.data.programmeStages) this.data.programmeStages = [];
     const idx = this.data.programmeStages.findIndex(s => s.id === id);
     if (idx === -1) throw new Error('Stage / Venue not found.');
 
-    this.data.programmeStages[idx] = {
+    const updated = {
       ...this.data.programmeStages[idx],
-      ...stageData
+      ...stageData,
+      id: this.data.programmeStages[idx].id,
+      updatedAt: new Date().toISOString(),
+      updatedBy: actorName
     };
+    this.data.programmeStages[idx] = updated;
 
-    this.addAuditLog('STAGE_UPDATED', `Updated stage details for ${this.data.programmeStages[idx].name}`, user);
+    if (updated.assignedControllerId) {
+      const ctrl = (this.data.stageControllers || []).find(c => c.id === updated.assignedControllerId);
+      if (ctrl) {
+        ctrl.stageId = updated.id;
+        ctrl.stageName = updated.name;
+      }
+    }
+    syncStageToFirebase(updated).catch(() => {});
+    this.addAuditLog('STAGE_UPDATED', `Updated stage details & instructions for ${updated.name} (${updated.code})`, actorName);
     this.saveData();
     this._notify();
-    return { success: true, stage: this.data.programmeStages[idx] };
+    return { success: true, stage: updated };
   }
 
   deleteProgrammeStage(id, user = 'Convener') {
+    const actorName = this._assertStageManagementAuthority(user);
     if (!this.data.programmeStages) this.data.programmeStages = [];
     const stage = this.data.programmeStages.find(s => s.id === id);
     if (!stage) throw new Error('Stage / Venue not found.');
 
-    // Check if programmes or schedules are tied to this stage
     const hasSchedules = (this.data.programmeSchedules || []).some(s => s.stageId === id || s.venue === stage.venue);
     if (hasSchedules) {
       throw new Error(`Cannot delete stage ${stage.name} because sessions are actively scheduled on this stage. Reassign those sessions first.`);
     }
 
     this.data.programmeStages = this.data.programmeStages.filter(s => s.id !== id);
-    this.addAuditLog('STAGE_DELETED', `Deleted festival stage ${stage.name}`, user);
+    deleteStageFromFirebase(id).catch(() => {});
+    this.addAuditLog('STAGE_DELETED', `Deleted festival stage ${stage.name}`, actorName);
     this.saveData();
     this._notify();
     return { success: true };
   }
 
   toggleProgrammeStageStatus(id, user = 'Convener') {
+    const actorName = this._assertStageManagementAuthority(user);
     if (!this.data.programmeStages) this.data.programmeStages = [];
     const stage = this.data.programmeStages.find(s => s.id === id);
     if (!stage) throw new Error('Stage not found.');
 
-    stage.status = stage.status === 'Active' ? 'Maintenance' : 'Active';
-    this.addAuditLog('STAGE_STATUS_TOGGLED', `Toggled status of stage ${stage.name} to ${stage.status}`, user);
+    stage.status = stage.status === 'Active' ? 'Inactive' : 'Active';
+    stage.updatedAt = new Date().toISOString();
+    syncStageToFirebase(stage).catch(() => {});
+    this.addAuditLog('STAGE_STATUS_TOGGLED', `Toggled status of stage ${stage.name} to ${stage.status}`, actorName);
     this.saveData();
     this._notify();
     return { success: true, stage };
+  }
+
+  upsertStageControllerAccount(payload = {}, actorInfo = {}) {
+    const actorName = this._assertStageManagementAuthority(actorInfo);
+    if (!Array.isArray(this.data.stageControllers)) this.data.stageControllers = [];
+
+    const cleanName = String(payload.name || '').trim();
+    if (!cleanName) throw new Error('Stage Controller name is required.');
+
+    const rawUser = String(payload.username || '').trim().toLowerCase().replace(/@stagecontroller$/i, '');
+    if (!rawUser || !/^[a-z0-9._-]+$/i.test(rawUser)) {
+      throw new Error('Valid username is required (letters, numbers, dot, underscore, hyphen).');
+    }
+    const loginUsername = `${rawUser}@stagecontroller`;
+    const assignedStage = (this.data.programmeStages || []).find(s => s.id === payload.stageId) || null;
+    const stageId = payload.stageId || assignedStage?.id || '';
+    const stageName = assignedStage?.name || payload.stageName || stageId || 'Unassigned Stage';
+
+    const existingIdx = payload.id
+      ? this.data.stageControllers.findIndex(c => c.id === payload.id)
+      : -1;
+
+    const dupUser = this.data.stageControllers.find((c, idx) =>
+      idx !== existingIdx &&
+      ((c.username || '').toLowerCase() === rawUser || (c.loginUsername || '').toLowerCase() === loginUsername)
+    );
+    if (dupUser) {
+      throw new Error(`Username "${loginUsername}" is already assigned to another Stage Controller.`);
+    }
+
+    const now = new Date().toISOString();
+    let saved;
+    if (existingIdx !== -1) {
+      const prev = this.data.stageControllers[existingIdx];
+      const nextPass = payload.password && String(payload.password).trim().length >= 6
+        ? String(payload.password).trim()
+        : prev.password;
+      saved = {
+        ...prev,
+        name: cleanName,
+        username: rawUser,
+        loginUsername,
+        phone: payload.phone !== undefined ? String(payload.phone).trim() : (prev.phone || ''),
+        stageId,
+        stageName,
+        status: payload.status === 'Inactive' ? 'Inactive' : 'Active',
+        password: nextPass,
+        passwordChanged: payload.password && String(payload.password).trim().length >= 6 ? true : Boolean(prev.passwordChanged),
+        updatedAt: now
+      };
+      this.data.stageControllers[existingIdx] = saved;
+      this.addAuditLog('STAGE_CONTROLLER_UPDATED', `Updated Stage Controller ${saved.name} (${saved.loginUsername}) -> ${stageName}`, actorName);
+    } else {
+      const nextNum = this.data.stageControllers.length + 1;
+      const newId = `SC-${String(nextNum).padStart(2, '0')}`;
+      const cleanPhone = String(payload.phone || '').trim();
+      const initialPass = (payload.password && String(payload.password).trim().length >= 6)
+        ? String(payload.password).trim()
+        : (cleanPhone || `stage${String(nextNum).padStart(2, '0')}@2k26`);
+      saved = {
+        id: newId,
+        name: cleanName,
+        username: rawUser,
+        loginUsername,
+        email: `${rawUser}.stagecontroller@dalenzia.internal`,
+        phone: cleanPhone,
+        password: initialPass,
+        initialPassword: initialPass,
+        passwordChanged: Boolean(payload.password && String(payload.password).trim().length >= 6),
+        stageId,
+        stageName,
+        role: 'stage_controller',
+        status: payload.status === 'Inactive' ? 'Inactive' : 'Active',
+        createdAt: now,
+        updatedAt: now
+      };
+      this.data.stageControllers.push(saved);
+      this.addAuditLog('STAGE_CONTROLLER_CREATED', `Created Stage Controller ${saved.name} (${saved.loginUsername}) for ${stageName}`, actorName);
+    }
+
+    if (assignedStage) {
+      assignedStage.assignedControllerId = saved.id;
+      syncStageToFirebase(assignedStage).catch(() => {});
+    }
+
+    this.saveData();
+    this._notify();
+    const { password: _p, initialPassword: _ip, ...safeController } = saved;
+    return { success: true, controller: safeController };
+  }
+
+  toggleStageControllerStatus(controllerId, actorInfo = {}) {
+    const actorName = this._assertStageManagementAuthority(actorInfo);
+    const ctrl = (this.data.stageControllers || []).find(c => c.id === controllerId);
+    if (!ctrl) throw new Error('Stage Controller account not found.');
+    ctrl.status = ctrl.status === 'Active' ? 'Inactive' : 'Active';
+    ctrl.updatedAt = new Date().toISOString();
+    this.addAuditLog('STAGE_CONTROLLER_STATUS', `Marked Stage Controller ${ctrl.loginUsername} as ${ctrl.status}`, actorName);
+    this.saveData();
+    this._notify();
+    return { success: true, status: ctrl.status };
+  }
+
+  resetStageControllerPassword(controllerId, actorInfo = {}) {
+    const actorName = this._assertStageManagementAuthority(actorInfo);
+    const ctrl = (this.data.stageControllers || []).find(c => c.id === controllerId);
+    if (!ctrl) throw new Error('Stage Controller account not found.');
+    ctrl.password = ctrl.initialPassword || ctrl.phone || 'stage2k26';
+    ctrl.passwordChanged = false;
+    ctrl.updatedAt = new Date().toISOString();
+    this.addAuditLog('STAGE_CONTROLLER_PASSWORD_RESET', `Reset password for Stage Controller ${ctrl.loginUsername}`, actorName);
+    this.saveData();
+    this._notify();
+    return { success: true };
   }
 
   // =========================================================================
@@ -13844,10 +14152,15 @@ class FestivalStore {
 
     return {
       stageId: stage.id,
-      stageNumber: stage.code ? stage.code.replace('STG-', '') : '01',
+      stageNumber: stage.stageNumber || (stage.code ? stage.code.replace('STG-', '') : '01'),
       stageName: stage.name,
+      stageStatus: stage.status || 'Active',
       venue: stage.venue,
       controllerName: controller?.name || 'Stage Controller',
+      stageRules: stage.rules || '',
+      controllerInstructions: stage.controllerInstructions || '',
+      operationalGuidelines: stage.operationalGuidelines || '',
+      importantNotices: stage.importantNotices || '',
       activeCompetition: activeComp,
       nextCompetition: nextComp,
       stats: {

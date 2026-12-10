@@ -37,7 +37,13 @@ import {
   Info
 } from 'lucide-react';
 import { festivalStore } from '../data/festivalStore';
-import { generateDalenziaPortalReportPdf, generateProgrammeSchedulePdf } from '../../services/dalenziaPdfReportService';
+import {
+  generateDalenziaPortalReportPdf,
+  generateDetailedTeamReportPdf,
+  generateFilteredProgrammeReportPdf,
+  generateAllReportsMasterPdf,
+  generateStudentWiseParticipationPdf
+} from '../../services/dalenziaPdfReportService';
 import PdfPreviewModal from '../../components/PdfPreviewModal';
 
 export default function ReportsModule({ activeSection }) {
@@ -59,16 +65,26 @@ export default function ReportsModule({ activeSection }) {
   const [pdfGenerating, setPdfGenerating] = useState(false);
   const [exportNotice, setExportNotice] = useState(null);
 
-  // Load Data
-  const refreshLiveStats = () => {
+  // Load Data & Subscribe to Live Firebase Updates
+  const refreshLiveStats = async () => {
     setLoading(true);
     try {
-      festivalStore.loadData();
+      await Promise.allSettled([
+        festivalStore.refreshCompetitionsFromFirebase(),
+        festivalStore.refreshStudentsFromFirebase(),
+        festivalStore.refreshStudentProgrammeAllocationsFromFirebase({ role: 'MAIN_ADMIN' })
+      ]);
       setLastUpdated(new Date());
     } finally {
-      setTimeout(() => setLoading(false), 200);
+      setTimeout(() => setLoading(false), 150);
     }
   };
+
+  useEffect(() => {
+    refreshLiveStats();
+    const unsub = festivalStore.subscribe(() => setLastUpdated(new Date()));
+    return () => unsub();
+  }, []);
 
   // 1. Data queries
   const overviewData = useMemo(() => {
@@ -109,7 +125,7 @@ export default function ReportsModule({ activeSection }) {
 
   const programmeReports = useMemo(() => {
     return festivalStore.getProgrammeReports({
-      category: selectedCategory !== 'all' ? selectedCategory : undefined,
+      classification: selectedCategory !== 'all' ? selectedCategory : undefined,
       date: selectedDate !== 'all' ? selectedDate : undefined,
       status: selectedStatus !== 'all' ? selectedStatus : undefined,
       search: searchQuery
@@ -241,30 +257,149 @@ export default function ReportsModule({ activeSection }) {
     setTimeout(() => setExportNotice(null), 3000);
   };
 
+  const handleExportSpecificTeamPdf = async (teamId, { download = true } = {}) => {
+    setPdfGenerating(true);
+    try {
+      const freshTeams = festivalStore.getTeamPerformanceReports({ teamId });
+      const targetTeam = freshTeams[0];
+      if (!targetTeam) {
+        setExportNotice('Selected team record not found.');
+        return;
+      }
+      const teamStudents = festivalStore.getStudents().filter((s) => s.teamId === targetTeam.teamId);
+      const res = await generateDetailedTeamReportPdf({
+        teamReport: targetTeam,
+        teamStudents,
+        download
+      });
+      if (!download) {
+        setPdfResult(res);
+        setPdfModalOpen(true);
+      } else {
+        setExportNotice(`Downloaded ${res.filename} (${res.pageCount} pages).`);
+        setTimeout(() => setExportNotice(null), 3500);
+      }
+    } finally {
+      setPdfGenerating(false);
+    }
+  };
+
+  const handleExportIndividualStudentPdf = async (studentRow, { download = true } = {}) => {
+    setPdfGenerating(true);
+    try {
+      const fullStudent = festivalStore.getStudents().find((s) => s.id === studentRow.studentId) || studentRow;
+      const res = await generateStudentWiseParticipationPdf({
+        students: [fullStudent],
+        competitions: festivalStore.getCompetitions({ sortBy: 'order', sortOrder: 'asc' }),
+        results: resultsData.winnersList || [],
+        teamId: fullStudent.teamId,
+        teamName: fullStudent.teamName,
+        role: 'MAIN_ADMIN',
+        download
+      });
+      if (!download) {
+        setPdfResult(res);
+        setPdfModalOpen(true);
+      } else {
+        setExportNotice(`Downloaded ${res.filename} (${res.pageCount} pages).`);
+        setTimeout(() => setExportNotice(null), 3500);
+      }
+    } finally {
+      setPdfGenerating(false);
+    }
+  };
+
+  const handleGenerateAllReportsPdf = async ({ download = true } = {}) => {
+    setPdfGenerating(true);
+    try {
+      const res = await generateAllReportsMasterPdf({
+        overviewData,
+        teamReports: festivalStore.getTeamPerformanceReports(),
+        studentReports: festivalStore.getStudentPerformanceReports(),
+        competitionReports: festivalStore.getCompetitionReports(),
+        judgeReports: festivalStore.getJudgeActivityReports(),
+        programmeReports: festivalStore.getProgrammeReports(),
+        resultsData: festivalStore.getResultScoringReports(),
+        activityData,
+        download
+      });
+      if (!download) {
+        setPdfResult(res);
+        setPdfModalOpen(true);
+      } else {
+        setExportNotice(`Downloaded ${res.filename} (${res.pageCount} pages).`);
+        setTimeout(() => setExportNotice(null), 3500);
+      }
+    } finally {
+      setPdfGenerating(false);
+    }
+  };
+
   const handleGeneratePdf = async (reportType, { download = false } = {}) => {
     setPdfGenerating(true);
     try {
-      const targetType = reportType === 'overview' ? 'teams' : (reportType === 'activity' ? 'attendance' : reportType);
-      const selectedTeamObj = allTeams.find(t => t.id === selectedTeam);
-      const res = await generateDalenziaPortalReportPdf({
-        reportType: targetType,
-        role: 'MAIN_ADMIN',
-        filters: {
-          teamName: selectedTeam !== 'all' ? (selectedTeamObj?.name || selectedTeam) : undefined,
-          category: selectedCategory,
-          search: searchQuery
-        },
-        data: {
-          teams: teamReports,
-          students: studentReports,
-          competitions: competitionReports,
-          judges: judgeReports,
-          winnersList: resultsData.winnersList || [],
-          callingRecords: festivalStore.getStageReports(null).callingRecords || [],
-          scheduleItems: festivalStore.getPublicProgrammeSchedule()
-        },
-        download
-      });
+      let res;
+      if (reportType === 'all' || reportType === 'overview') {
+        res = await generateAllReportsMasterPdf({
+          overviewData,
+          teamReports,
+          studentReports,
+          competitionReports,
+          judgeReports,
+          programmeReports,
+          resultsData,
+          activityData,
+          download
+        });
+      } else if (reportType === 'teams' && selectedTeam !== 'all') {
+        const targetTeam = teamReports.find((t) => t.teamId === selectedTeam) || teamReports[0];
+        const teamStudents = festivalStore.getStudents().filter((s) => s.teamId === targetTeam?.teamId);
+        res = await generateDetailedTeamReportPdf({
+          teamReport: targetTeam,
+          teamStudents,
+          download
+        });
+      } else if (reportType === 'programmes') {
+        res = await generateFilteredProgrammeReportPdf({
+          programmes: programmeReports,
+          filters: {
+            classification: selectedCategory,
+            status: selectedStatus,
+            date: selectedDate,
+            search: searchQuery
+          },
+          download
+        });
+      } else {
+        const targetType = reportType === 'activity' ? 'attendance' : reportType;
+        const selectedTeamObj = allTeams.find(t => t.id === selectedTeam);
+        const fileMap = {
+          competitions: 'DALENZIA_Competition_Report.pdf',
+          students: 'DALENZIA_Student_Performance_Report.pdf',
+          judges: 'DALENZIA_Judge_Activity_Report.pdf',
+          results: 'DALENZIA_Results_Laureates_Report.pdf'
+        };
+        res = await generateDalenziaPortalReportPdf({
+          reportType: targetType,
+          role: 'MAIN_ADMIN',
+          filename: fileMap[reportType] || '',
+          filters: {
+            teamName: selectedTeam !== 'all' ? (selectedTeamObj?.name || selectedTeam) : undefined,
+            category: selectedCategory,
+            search: searchQuery
+          },
+          data: {
+            teams: teamReports,
+            students: studentReports,
+            competitions: competitionReports,
+            judges: judgeReports,
+            winnersList: resultsData.winnersList || [],
+            callingRecords: festivalStore.getStageReports(null).callingRecords || [],
+            scheduleItems: programmeReports
+          },
+          download
+        });
+      }
       if (!download) {
         setPdfResult(res);
         setPdfModalOpen(true);
@@ -467,7 +602,7 @@ export default function ReportsModule({ activeSection }) {
                 onChange={(e) => setSelectedTeam(e.target.value)}
                 className="px-3 py-2 bg-[#F7F3E9]/50 border border-stone-300 rounded-xl text-xs font-bold text-stone-700 focus:outline-none focus:border-[#A91F35]"
               >
-                <option value="all">All Teams (12)</option>
+                <option value="all">All Teams ({allTeams.length})</option>
                 {allTeams.map(t => (
                   <option key={t.id} value={t.id}>{t.name} ({t.code})</option>
                 ))}
@@ -787,18 +922,47 @@ export default function ReportsModule({ activeSection }) {
         <div className="space-y-6">
           {/* Points Comparison Visual Bar Chart */}
           <div className="bg-white rounded-3xl p-5 sm:p-6 border border-stone-200 shadow-xs space-y-4">
-            <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 pb-3">
               <div>
                 <h2 className="text-base font-bold text-stone-900 font-serif">Official Championship Points Comparison</h2>
-                <p className="text-xs text-stone-500">Visual score breakdown across all 12 registered teams</p>
+                <p className="text-xs text-stone-500">Verified score breakdown for 🏆 VICTORIA (Noufal) &amp; 🔥 PHOENIX (Irfan)</p>
               </div>
-              <button
-                onClick={() => exportToCsv('teams')}
-                className="px-3 py-1.5 rounded-xl bg-[#F7F3E9] text-[#A91F35] text-xs font-bold hover:bg-[#A91F35] hover:text-white transition-colors flex items-center gap-1.5"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Export CSV</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={pdfGenerating}
+                  onClick={() => handleExportSpecificTeamPdf('team-1', { download: true })}
+                  className="px-3 py-1.5 rounded-xl bg-[#A91F35] text-white text-xs font-bold hover:bg-[#851627] transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5 text-[#E6A916]" />
+                  <span>Download VICTORIA Report PDF</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={pdfGenerating}
+                  onClick={() => handleExportSpecificTeamPdf('team-2', { download: true })}
+                  className="px-3 py-1.5 rounded-xl bg-stone-900 text-white text-xs font-bold hover:bg-stone-800 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5 text-[#E6A916]" />
+                  <span>Download PHOENIX Report PDF</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={pdfGenerating}
+                  onClick={() => handleGenerateAllReportsPdf({ download: true })}
+                  className="px-3 py-1.5 rounded-xl bg-[#E6A916] text-[#A91F35] text-xs font-black hover:bg-[#f0b52b] transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download All Reports PDF</span>
+                </button>
+                <button
+                  onClick={() => exportToCsv('teams')}
+                  className="px-3 py-1.5 rounded-xl bg-[#F7F3E9] text-[#A91F35] text-xs font-bold hover:bg-[#A91F35] hover:text-white transition-colors flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export CSV</span>
+                </button>
+              </div>
             </div>
 
             {/* Horizontal Bar Chart of Team Points */}
@@ -956,8 +1120,22 @@ export default function ReportsModule({ activeSection }) {
                           <div className="text-[10px] text-stone-400 mt-0.5">{s.studentId}</div>
                         </td>
                         <td className="py-3.5 px-4">
-                          <div className="font-bold text-stone-900">{s.name}</div>
-                          <div className="text-[10px] text-stone-500">{s.institution}</div>
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <div className="font-bold text-stone-900">{s.name}</div>
+                              <div className="text-[10px] text-stone-500">{s.institution}</div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={pdfGenerating}
+                              onClick={() => handleExportIndividualStudentPdf(s, { download: true })}
+                              className="px-2 py-1 rounded-lg bg-[#F7F3E9] hover:bg-[#A91F35] text-[#A91F35] hover:text-white text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                              title="Download Individual Student PDF"
+                            >
+                              <Download className="w-3 h-3" />
+                              <span>PDF</span>
+                            </button>
+                          </div>
                         </td>
                         <td className="py-3.5 px-4">
                           <span className="font-semibold text-stone-800">{s.teamName}</span>
@@ -1222,13 +1400,14 @@ export default function ReportsModule({ activeSection }) {
                       </td>
                       <td className="py-3.5 px-4">
                         <span className="font-semibold text-stone-800">{p.category}</span>
+                        <div className="text-[10px] text-stone-500">{p.classification || 'On Stage'} • {p.type || 'Individual'}</div>
                       </td>
                       <td className="py-3.5 px-4">
-                        <div className="font-bold text-stone-800">{p.date}</div>
-                        <div className="text-[10px] text-stone-400 font-mono">{p.time}</div>
+                        <div className="font-bold text-stone-800">{p.date || 'Not Scheduled'}</div>
+                        <div className="text-[10px] text-stone-400 font-mono">{p.time || 'TBA'}</div>
                       </td>
                       <td className="py-3.5 px-4 text-stone-800">
-                        {p.venue}
+                        {p.venue || <span className="text-stone-400 italic">TBA</span>}
                       </td>
                       <td className="py-3.5 px-4">
                         {p.guestName ? (
@@ -1261,6 +1440,35 @@ export default function ReportsModule({ activeSection }) {
       {/* ------------------------------------------------------------------------- */}
       {activeTab === 'results' && (
         <div className="space-y-6">
+          {/* Official Category Champions (Sub Junior, Junior, Senior — Students Category Only) */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {(resultsData.categoryChampions || []).map((champ) => (
+              <div key={champ.category} className="bg-white rounded-3xl p-5 border border-stone-200 shadow-xs space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#A91F35]/10 text-[#A91F35] text-[10px] font-black uppercase">
+                    {champ.title}
+                  </span>
+                  <Crown className="w-4 h-4 text-[#E6A916]" />
+                </div>
+                {champ.champion ? (
+                  <div>
+                    <div className="text-base font-serif font-black text-stone-900">{champ.champion.name}</div>
+                    <div className="text-xs text-stone-600 mt-0.5">
+                      Chest: <strong className="font-mono text-[#A91F35]">{champ.champion.chestNo}</strong> • {champ.champion.teamName}
+                    </div>
+                    <div className="text-xs font-black text-emerald-700 mt-1.5 font-mono">
+                      {champ.champion.points} pts (1st: {champ.champion.firstPlaces}, 2nd: {champ.champion.secondPlaces}, 3rd: {champ.champion.thirdPlaces})
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-xs text-stone-400 italic py-2">
+                    Awaiting published Students-category results
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+
           <div className="bg-white rounded-3xl border border-stone-200 shadow-xs overflow-hidden">
             <div className="p-4 sm:p-5 border-b border-stone-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>

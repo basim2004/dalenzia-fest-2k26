@@ -7,14 +7,6 @@ import {
   resolveEligibleTeamIds
 } from '../admin/data/scoringEngine';
 
-const DEFAULT_STAGES = [
-  'Cordova Grand Stage (Stage 01)',
-  'Al-Farabi Heritage Hall (Stage 02)',
-  'Ibn Khaldun Academic Hall (Stage 03)',
-  'Media Studio Preview Room',
-  'Open Amphitheatre'
-];
-
 export default function UnifiedCompetitionFormModal({
   isOpen,
   onClose,
@@ -101,9 +93,17 @@ export default function UnifiedCompetitionFormModal({
 
   const isGeneralCategory = formData.category === 'GENERAL';
   const isGroupOrTeam = formData.type === 'Group' || formData.type === 'Team';
-  const stageOptions = Array.isArray(stages) && stages.length > 0
-    ? stages.map(s => (typeof s === 'string' ? s : s.name)).filter(Boolean)
-    : DEFAULT_STAGES;
+  const liveActiveStages = (festivalStore.getActiveStages ? festivalStore.getActiveStages() : [])
+    .map(s => (typeof s === 'string' ? s : s.name))
+    .filter(Boolean);
+  const propActiveStages = Array.isArray(stages)
+    ? stages.filter(s => typeof s === 'string' || (s.status || 'Active') === 'Active').map(s => (typeof s === 'string' ? s : s.name)).filter(Boolean)
+    : [];
+  const stageOptionsSet = new Set([...liveActiveStages, ...propActiveStages]);
+  if (editingCompetition?.venue && String(editingCompetition.venue).trim()) {
+    stageOptionsSet.add(String(editingCompetition.venue).trim());
+  }
+  const stageOptions = Array.from(stageOptionsSet);
 
   const handleCategoryChange = (nextCat) => {
     const gen = nextCat === 'GENERAL';

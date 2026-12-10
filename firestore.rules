@@ -240,6 +240,11 @@ service cloud.firestore {
       allow create, update, delete: if isConvener();
     }
 
+    match /stages/{stageId} {
+      allow read: if isAuthenticated();
+      allow create, update, delete: if isConvener() && hasNoPlaintextPassword();
+    }
+
     match /central_programmes/{progId} {
       allow read: if isConvener();
       allow create: if isConvener() && (isMainAdmin() || !isStudentProgrammeRegistrationLocked() || isGeneralCentralProgramme(request.resource.data));

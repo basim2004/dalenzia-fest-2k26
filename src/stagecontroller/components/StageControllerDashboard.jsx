@@ -96,6 +96,42 @@ export default function StageControllerDashboard({
         </div>
       </div>
 
+      {/* STAGE-SPECIFIC RULES, INSTRUCTIONS & NOTICES (FROM STAGE MANAGEMENT) */}
+      {(dashboard?.stageRules || dashboard?.controllerInstructions || dashboard?.operationalGuidelines || dashboard?.importantNotices) && (
+        <div className="bg-white rounded-3xl p-5 sm:p-6 border border-[#A91F35]/20 shadow-xs space-y-3">
+          <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-[#A91F35]">
+            <ShieldCheck className="w-4 h-4 text-[#E6A916]" />
+            <span>Official Stage Rules &amp; Controller Instructions — {dashboard?.stageName}</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            {dashboard?.stageRules && (
+              <div className="p-3.5 rounded-2xl bg-[#F7F3E9]/70 border border-stone-200">
+                <div className="font-bold text-stone-900 mb-1">Stage Rules</div>
+                <p className="text-stone-700 whitespace-pre-line">{dashboard.stageRules}</p>
+              </div>
+            )}
+            {dashboard?.controllerInstructions && (
+              <div className="p-3.5 rounded-2xl bg-[#F7F3E9]/70 border border-stone-200">
+                <div className="font-bold text-stone-900 mb-1">Controller Instructions</div>
+                <p className="text-stone-700 whitespace-pre-line">{dashboard.controllerInstructions}</p>
+              </div>
+            )}
+            {dashboard?.operationalGuidelines && (
+              <div className="p-3.5 rounded-2xl bg-[#F7F3E9]/70 border border-stone-200">
+                <div className="font-bold text-stone-900 mb-1">Operational Guidelines</div>
+                <p className="text-stone-700 whitespace-pre-line">{dashboard.operationalGuidelines}</p>
+              </div>
+            )}
+            {dashboard?.importantNotices && (
+              <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200">
+                <div className="font-bold text-amber-900 mb-1">Important Notices</div>
+                <p className="text-amber-950 whitespace-pre-line">{dashboard.importantNotices}</p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* 2. 7 LIVE OPERATIONAL KPIS */}
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
         {[
