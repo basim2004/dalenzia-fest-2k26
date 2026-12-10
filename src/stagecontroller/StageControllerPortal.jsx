@@ -10,6 +10,7 @@ import ParticipantCalling from './components/ParticipantCalling';
 import JudgeCoordination from './components/JudgeCoordination';
 import StageReports from './components/StageReports';
 import StageSettings from './components/StageSettings';
+import OffStageAttendanceManager from './components/OffStageAttendanceManager';
 import ConvenerHelpdesk from '../components/ConvenerHelpdesk';
 import { festivalStore } from '../admin/data/festivalStore';
 
@@ -31,12 +32,18 @@ export default function StageControllerPortal({ onNavigatePublic }) {
   const [selectedCompetitionId, setSelectedCompetitionId] = useState(null);
   const [refreshProfileKey, setRefreshProfileKey] = useState(0);
 
-  // Sync session to localStorage
+  // Sync session to localStorage & scope Firebase listeners to assigned stage
   useEffect(() => {
     if (session) {
       localStorage.setItem(STAGE_SESSION_KEY, JSON.stringify(session));
+      festivalStore.setCloudSyncScope({
+        role: 'STAGE_CONTROLLER',
+        stageId: session.stageId || '',
+        controllerId: session.id || ''
+      });
     } else {
       localStorage.removeItem(STAGE_SESSION_KEY);
+      festivalStore.setCloudSyncScope({ role: 'PUBLIC' });
     }
   }, [session]);
 
@@ -123,6 +130,15 @@ export default function StageControllerPortal({ onNavigatePublic }) {
           onSelectCompForDraw={handleLaunchDraw}
           onSelectCompForCalling={handleLaunchCalling}
           onManageCodes={handleManageCodes}
+        />
+      )}
+
+      {activeTab === 'attendance' && (
+        <OffStageAttendanceManager
+          stageId={session.stageId}
+          stageInfo={stageProfile}
+          stageSession={stageProfile}
+          controllerSession={session}
         />
       )}
 

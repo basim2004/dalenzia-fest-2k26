@@ -69,7 +69,12 @@ import {
   subscribeToStudentProgrammeRegistrationLock,
   syncStageToFirebase,
   deleteStageFromFirebase,
-  subscribeToStages
+  subscribeToStages,
+  syncOffStageScheduleToFirebase,
+  deleteOffStageScheduleFromFirebase,
+  subscribeToOffStageSchedules,
+  syncOffStageAttendanceToFirebase,
+  subscribeToOffStageAttendance
 } from '../../firebase/firebaseService.js';
 
 // DALENZIA FEST 2K26 - CENTRAL FESTIVAL DATA ENGINE & STORE
@@ -590,6 +595,8 @@ const INITIAL_DATA = {
   stageDrawSessions: [],
   stageDrawResults: [],
   stageCallingRecords: [],
+  offStageSchedules: [],
+  offStageAttendance: [],
   teamLeaders: INITIAL_TEAM_LEADERS,
   stageControllers: INITIAL_STAGE_CONTROLLERS,
   convenerUser: INITIAL_CONVENER_USER,
@@ -663,6 +670,8 @@ class FestivalStore {
     if (tl?.teamId) return { role: 'TEAM_LEADER', teamId: tl.teamId };
     const jdg = readKey('dalenzia_judge_session');
     if (jdg?.id || jdg?.judgeId) return { role: 'JUDGE', judgeId: jdg.id || jdg.judgeId };
+    const sc = readKey('dalanzia_stage_controller_session');
+    if (sc?.stageId || sc?.id) return { role: 'STAGE_CONTROLLER', stageId: sc.stageId || '', controllerId: sc.id || '' };
     const stu = readKey('dalenzia_student_session');
     if (stu?.studentId || stu?.id) return { role: 'STUDENT', studentId: stu.studentId || stu.id };
     return { role: 'PUBLIC' };
@@ -680,7 +689,7 @@ class FestivalStore {
   setCloudSyncScope(scope = null) {
     if (typeof window === 'undefined') return;
     const resolvedScope = scope || this._detectActiveSessionScope();
-    const scopeKey = `${resolvedScope.role || 'PUBLIC'}::${resolvedScope.teamId || resolvedScope.judgeId || resolvedScope.studentId || ''}`;
+    const scopeKey = `${resolvedScope.role || 'PUBLIC'}::${resolvedScope.teamId || resolvedScope.judgeId || resolvedScope.studentId || resolvedScope.stageId || ''}`;
     if (this._activeCloudScopeKey === scopeKey) return;
     this._activeCloudScopeKey = scopeKey;
     this._clearProtectedCloudListeners();
@@ -722,7 +731,7 @@ class FestivalStore {
         this._protectedCloudUnsubs.push(unsubEvals);
       }
 
-      if (role === 'MAIN_ADMIN' || role === 'SUPER_ADMIN' || role === 'ADMIN' || role === 'DEVELOPER' || role === 'CONVENER' || (role === 'TEAM_LEADER' && resolvedScope.teamId) || (role === 'STUDENT' && resolvedScope.studentId)) {
+      if (role === 'MAIN_ADMIN' || role === 'SUPER_ADMIN' || role === 'ADMIN' || role === 'DEVELOPER' || role === 'CONVENER' || role === 'STAGE_CONTROLLER' || (role === 'TEAM_LEADER' && resolvedScope.teamId) || (role === 'STUDENT' && resolvedScope.studentId)) {
         const unsubStudentAllocs = subscribeToStudentProgrammeAllocations((cloudAllocs) => {
           if (!Array.isArray(cloudAllocs)) return;
           const seenIds = new Set();
@@ -755,6 +764,54 @@ class FestivalStore {
         }, noop, resolvedScope);
 
         this._protectedCloudUnsubs.push(unsubStudentAllocs, unsubStudents);
+      }
+
+      if (role === 'MAIN_ADMIN' || role === 'SUPER_ADMIN' || role === 'ADMIN' || role === 'DEVELOPER' || role === 'CONVENER' || (role === 'STAGE_CONTROLLER' && resolvedScope.stageId)) {
+        const unsubOffSchedules = subscribeToOffStageSchedules((cloudSchedules) => {
+          if (!Array.isArray(cloudSchedules)) return;
+          const map = new Map((this.data.offStageSchedules || []).map(s => [s.id, s]));
+          let changed = false;
+          cloudSchedules.forEach(cs => {
+            if (!cs?.id) return;
+            if (role === 'STAGE_CONTROLLER' && resolvedScope.stageId && cs.stageId !== resolvedScope.stageId) return;
+            const prev = map.get(cs.id);
+            const remoteTs = new Date(cs.updatedAt || cs.createdAt || 0).getTime();
+            const localTs = prev ? new Date(prev.updatedAt || prev.createdAt || 0).getTime() : -1;
+            if (!prev || remoteTs >= localTs || JSON.stringify(prev) !== JSON.stringify({ ...prev, ...cs })) {
+              map.set(cs.id, { ...(prev || {}), ...cs });
+              changed = true;
+            }
+          });
+          if (changed) {
+            this.data.offStageSchedules = Array.from(map.values());
+            this.saveData();
+            this._notify();
+          }
+        }, noop, resolvedScope);
+
+        const unsubOffAttendance = subscribeToOffStageAttendance((cloudAtt) => {
+          if (!Array.isArray(cloudAtt)) return;
+          const map = new Map((this.data.offStageAttendance || []).map(a => [a.id, a]));
+          let changed = false;
+          cloudAtt.forEach(ca => {
+            if (!ca?.id) return;
+            if (role === 'STAGE_CONTROLLER' && resolvedScope.stageId && ca.stageId !== resolvedScope.stageId) return;
+            const prev = map.get(ca.id);
+            const remoteTs = new Date(ca.updatedAt || ca.submittedAt || ca.verifiedAt || ca.reopenedAt || 0).getTime();
+            const localTs = prev ? new Date(prev.updatedAt || prev.submittedAt || prev.verifiedAt || prev.reopenedAt || 0).getTime() : -1;
+            if (!prev || remoteTs > localTs || prev.status !== ca.status) {
+              map.set(ca.id, { ...(prev || {}), ...ca });
+              changed = true;
+            }
+          });
+          if (changed) {
+            this.data.offStageAttendance = Array.from(map.values());
+            this.saveData();
+            this._notify();
+          }
+        }, noop, resolvedScope);
+
+        this._protectedCloudUnsubs.push(unsubOffSchedules, unsubOffAttendance);
       }
     } catch {
       // Offline / non-browser fallback
@@ -995,6 +1052,12 @@ class FestivalStore {
     }
     if (!currentData.helpdeskTickets || !Array.isArray(currentData.helpdeskTickets)) {
       currentData.helpdeskTickets = [];
+    }
+    if (!Array.isArray(currentData.offStageSchedules)) {
+      currentData.offStageSchedules = [];
+    }
+    if (!Array.isArray(currentData.offStageAttendance)) {
+      currentData.offStageAttendance = [];
     }
     if (!currentData.stageControllers || !Array.isArray(currentData.stageControllers) || currentData.stageControllers.length === 0) {
       currentData.stageControllers = INITIAL_STAGE_CONTROLLERS;
@@ -11401,7 +11464,9 @@ class FestivalStore {
     const stage = this.data.programmeStages.find(s => s.id === id);
     if (!stage) throw new Error('Stage / Venue not found.');
 
-    const hasSchedules = (this.data.programmeSchedules || []).some(s => s.stageId === id || s.venue === stage.venue);
+    const hasSchedules =
+      (this.data.programmeSchedules || []).some(s => s.stageId === id || s.venue === stage.venue) ||
+      (this.data.offStageSchedules || []).some(s => s.stageId === id);
     if (hasSchedules) {
       throw new Error(`Cannot delete stage ${stage.name} because sessions are actively scheduled on this stage. Reassign those sessions first.`);
     }
@@ -13217,7 +13282,32 @@ class FestivalStore {
       isCompetition: true
     }));
 
-    return [...events, ...comps];
+    // Scheduled Off Stage competitions assigned to this stage
+    const seenCodes = new Set([...events, ...comps].map(x => norm(x.code)).filter(Boolean));
+    const offStageItems = (this.data.offStageSchedules || []).filter(s => {
+      const sStageId = norm(s.stageId);
+      const sStageName = norm(s.stageName);
+      const sVenue = norm(s.venue);
+      return sStageId === query || sStageName === query || sVenue === query;
+    }).filter(s => !seenCodes.has(norm(s.programmeCode))).map(s => ({
+      id: s.id,
+      programmeId: s.programmeId,
+      title: s.programmeName,
+      code: s.programmeCode,
+      category: s.ageCategory || s.competitionCategory || 'STUDENTS',
+      classification: 'OFF STAGE',
+      day: String(s.date).includes('21') ? 'Day 01' : String(s.date).includes('22') ? 'Day 02' : 'Day 03',
+      date: s.date,
+      time: s.startingTime ? (s.reportingTime ? `${s.startingTime} (Report: ${s.reportingTime})` : s.startingTime) : 'Scheduled',
+      startingTime: s.startingTime,
+      reportingTime: s.reportingTime,
+      venue: s.stageName || s.venue || 'Assigned Stage',
+      status: s.status || 'Scheduled',
+      isCompetition: true,
+      isOffStageAttendance: true
+    }));
+
+    return [...events, ...comps, ...offStageItems];
   }
 
   getStudentPublishedResults(studentId) {
@@ -14149,6 +14239,42 @@ class FestivalStore {
       assignedJudges = (this.data.judges || []).filter(j => activeComp.assignedJudgeIds.includes(j.id));
     }
 
+    let offStageAttendanceSummary = {
+      totalScheduled: 0,
+      todayProgrammes: [],
+      upcomingProgrammes: [],
+      totalParticipants: 0,
+      totalMarked: 0,
+      overallCompletionPct: 0,
+      completedReportsCount: 0,
+      pendingReportsCount: 0
+    };
+    try {
+      const overview = this.getOffStageAttendanceOverview({ stageId }, { role: 'STAGE_CONTROLLER', stageId });
+      const sheets = overview.sheets || [];
+      const todayStr = new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }).replace(',', ',');
+      const activeDay = sheets.some(sh => sh.schedule.date === todayStr) ? todayStr : (sheets[0]?.schedule?.date || 'Dec 21, 2026');
+      const todayProgrammes = sheets.filter(sh => sh.schedule.date === activeDay);
+      const upcomingProgrammes = sheets.filter(sh => sh.schedule.date !== activeDay);
+      const completedReportsCount = sheets.filter(sh => sh.status === 'Submitted' || sh.status === 'Verified').length;
+      const pendingReportsCount = Math.max(0, sheets.length - completedReportsCount);
+      offStageAttendanceSummary = {
+        totalScheduled: sheets.length,
+        activeDateLabel: activeDay,
+        todayProgrammes,
+        upcomingProgrammes,
+        totalParticipants: overview.totals?.totalRegistered || 0,
+        totalPresent: overview.totals?.totalPresent || 0,
+        totalAbsent: overview.totals?.totalAbsent || 0,
+        totalMarked: (overview.totals?.totalPresent || 0) + (overview.totals?.totalAbsent || 0),
+        overallCompletionPct: overview.totals?.completionPercentage || 0,
+        completedReportsCount,
+        pendingReportsCount
+      };
+    } catch {
+      // Safe fallback
+    }
+
     return {
       stageId: stage.id,
       stageNumber: stage.stageNumber || (stage.code ? stage.code.replace('STG-', '') : '01'),
@@ -14162,6 +14288,7 @@ class FestivalStore {
       importantNotices: stage.importantNotices || '',
       activeCompetition: activeComp,
       nextCompetition: nextComp,
+      offStageAttendanceSummary,
       stats: {
         totalScheduled,
         totalParticipants,
@@ -16066,6 +16193,1017 @@ class FestivalStore {
       isExplicitNilOnStage: false,
       hasAnyPublished: onStage.length + offStage.length + general.length > 0,
       lastUpdatedAt: allTimestamps[0] || null
+    };
+  }
+
+  // =========================================================================
+  // OFF STAGE PROGRAMME SCHEDULING, STAGE CONTROLLER ATTENDANCE & AUDIT ENGINE
+  // Strictly isolated from Judge Marks, Evaluations, Result Posters & Points.
+  // =========================================================================
+
+  _normalizeOfficialTeamLabel(teamId, rawTeamName = '') {
+    const s = String(rawTeamName || '').trim().toLowerCase();
+    if (teamId === 'team-1' || s.includes('victoria') || s.includes('dazzler')) return 'VICTORIA';
+    if (teamId === 'team-2' || s.includes('phoenix') || s.includes('dynamo')) return 'PHOENIX';
+    return rawTeamName ? String(rawTeamName).trim().toUpperCase() : 'UNASSIGNED';
+  }
+
+  _normalizeOfficialTeamId(teamId, rawTeamName = '') {
+    if (teamId === 'team-1' || teamId === 'team-2') return teamId;
+    const s = String(teamId || rawTeamName || '').trim().toLowerCase();
+    if (s.includes('victoria') || s.includes('dazzler') || s === 'team-1') return 'team-1';
+    if (s.includes('phoenix') || s.includes('dynamo') || s === 'team-2') return 'team-2';
+    return '';
+  }
+
+  _resolveOffStageActor(actorSession = null) {
+    if (!actorSession) {
+      return { role: 'MAIN_ADMIN', isAdminOrConvener: true, isStageController: false, name: 'Administrator', id: 'ADMIN', stageId: '' };
+    }
+    if (typeof actorSession === 'string') {
+      const upper = actorSession.trim().toUpperCase();
+      const isAdminOrConvener = ['MAIN_ADMIN', 'SUPER_ADMIN', 'ADMIN', 'DEVELOPER', 'CONVENER'].includes(upper);
+      return {
+        role: isAdminOrConvener ? upper : 'MAIN_ADMIN',
+        isAdminOrConvener: true,
+        isStageController: false,
+        name: actorSession,
+        id: actorSession,
+        stageId: ''
+      };
+    }
+    const rawRole = String(actorSession.role || actorSession.roleKey || actorSession.portalRole || '').trim().toUpperCase();
+    const isAdminOrConvener = ['MAIN_ADMIN', 'SUPER_ADMIN', 'ADMIN', 'DEVELOPER', 'CONVENER'].includes(rawRole);
+    const isStageController = rawRole === 'STAGE_CONTROLLER' || (!rawRole && Boolean(actorSession.stageId) && String(actorSession.loginUsername || '').includes('@stagecontroller'));
+    return {
+      role: rawRole || (isStageController ? 'STAGE_CONTROLLER' : ''),
+      isAdminOrConvener,
+      isStageController,
+      name: actorSession.name || actorSession.controllerName || actorSession.user || (isStageController ? 'Stage Controller' : 'Administrator'),
+      id: actorSession.id || actorSession.uid || actorSession.controllerId || rawRole || 'USER',
+      stageId: String(actorSession.stageId || '').trim()
+    };
+  }
+
+  _assertOffStageAccess(targetStageId, actorSession = null, { requireAdminOrConvener = false } = {}) {
+    const actor = this._resolveOffStageActor(actorSession);
+    if (actor.isAdminOrConvener) return actor;
+    if (requireAdminOrConvener) {
+      throw new Error('Access Denied: Only authorized Main Admin or Convener users can perform this operation.');
+    }
+    if (actor.isStageController) {
+      if (!actor.stageId || String(actor.stageId) !== String(targetStageId || '')) {
+        throw new Error('Access Denied: Stage Controllers can access and manage attendance only for their assigned stage.');
+      }
+      const ctrlRecord = (this.data.stageControllers || []).find(
+        c => (actor.id && c.id === actor.id) || c.stageId === actor.stageId
+      );
+      if (ctrlRecord && ctrlRecord.status === 'Inactive') {
+        throw new Error('Access Denied: Stage Controller account is currently inactive.');
+      }
+      return actor;
+    }
+    throw new Error('Access Denied: Unauthorized role for Off Stage attendance operations.');
+  }
+
+  getEligibleOffStageCompetitions({ categoryFilter = 'STUDENTS' } = {}) {
+    const allComps = this.getCompetitions();
+    return allComps
+      .filter(c => {
+        const isOffStage =
+          String(c.classification || '').toLowerCase() === 'off stage' ||
+          String(c.format || '').toLowerCase() === 'off stage';
+        if (!isOffStage) return false;
+        if (categoryFilter === 'ALL') return true;
+        if (categoryFilter === 'GENERAL') return String(c.competitionCategory || '').toUpperCase() === 'GENERAL';
+        return String(c.competitionCategory || '').toUpperCase() === 'STUDENTS' ||
+          ['Sub Junior', 'Junior', 'Senior'].includes(c.category);
+      })
+      .map(c => ({
+        id: c.id,
+        competitionId: c.competitionId || c.id,
+        code: c.competitionCode || c.code,
+        name: c.competitionTitle || c.title,
+        competitionCategory: String(c.competitionCategory || 'STUDENTS').toUpperCase(),
+        ageCategory: c.studentAgeCategory || c.category || 'Students',
+        competitionType: 'OFF STAGE',
+        participationType: c.type || 'Individual',
+        registeredCount: this._resolveOffStageEnrolledParticipants(c).length
+      }));
+  }
+
+  _resolveOffStageEnrolledParticipants(compOrId) {
+    const rawComp = typeof compOrId === 'string'
+      ? (this.data.programmeAssignments || []).find(
+          c => c.id === compOrId || c.competitionId === compOrId || c.competitionCode === compOrId || c.code === compOrId
+        )
+      : (this.data.programmeAssignments || []).find(
+          c => c.id === compOrId?.id || c.competitionId === (compOrId?.competitionId || compOrId?.id) || c.competitionCode === (compOrId?.competitionCode || compOrId?.code)
+        ) || compOrId;
+
+    if (!rawComp) return [];
+
+    const tax = resolveCompetitionTaxonomy(rawComp);
+    const isGroupItem = (rawComp.type === 'Group' || rawComp.type === 'Team');
+    const isGeneralGroup = tax.competitionCategory === 'GENERAL' && isGroupItem;
+    const studentsById = new Map((this.data.registeredStudents || []).map(s => [s.id, s]));
+    const studentsByChest = new Map((this.data.registeredStudents || []).filter(s => s.chestNo).map(s => [String(s.chestNo), s]));
+
+    const matchKeys = new Set(
+      [rawComp.id, rawComp.competitionId, rawComp.competitionCode, rawComp.code]
+        .filter(Boolean)
+        .map(v => String(v).trim())
+    );
+
+    const allocs = (this.data.studentProgrammeAllocations || []).filter(a => {
+      if (!a || a.status === 'DRAFT' || a.isCancelled) return false;
+      return (a.programmeId && matchKeys.has(String(a.programmeId).trim())) ||
+        (a.programmeCode && matchKeys.has(String(a.programmeCode).trim()));
+    });
+
+    const rawParticipants = Array.isArray(rawComp.participants) ? rawComp.participants : [];
+    const entries = [];
+    const seenKeys = new Set();
+
+    // 1. If General Group item: strictly one entry per group registration (represented by Group Leader)
+    if (isGeneralGroup) {
+      const seenTeams = new Set();
+      const sourceList = rawParticipants.length > 0 ? rawParticipants : allocs;
+      sourceList.forEach((p, idx) => {
+        const leaderId = p.leaderStudentId || p.studentId || '';
+        const stu = studentsById.get(leaderId) || studentsByChest.get(String(p.leaderChestNo || p.chestNo || '')) || null;
+        const teamId = this._normalizeOfficialTeamId(p.teamId || stu?.teamId, p.teamName || stu?.teamName);
+        const dedupKey = teamId ? `GROUP::${teamId}` : `GROUP::${leaderId || p.id || idx}`;
+        if (seenTeams.has(dedupKey)) return;
+        seenTeams.add(dedupKey);
+
+        const studentName = stu?.name || p.leaderName || p.studentName || p.name || '';
+        if (!studentName) return;
+        const chestNo = stu?.chestNo || p.leaderChestNo || p.chestNo || '';
+        const ageCat = normalizeCategoryName(stu?.classCategory || stu?.category || p.category || 'General', { migrateLegacy: true });
+
+        entries.push({
+          participantKey: dedupKey,
+          studentId: stu?.id || leaderId || p.id || dedupKey,
+          studentName,
+          chestNo: String(chestNo || ''),
+          teamId,
+          teamName: this._normalizeOfficialTeamLabel(teamId, p.teamName || stu?.teamName),
+          ageCategory: ageCat,
+          isGroupEntry: true
+        });
+      });
+    } else {
+      // 2. Students competitions (and Individual items): strictly real registered student records, never multiplied
+      allocs.forEach((a) => {
+        const stu = studentsById.get(a.studentId) || studentsByChest.get(String(a.chestNo || '')) || null;
+        if (!stu && !a.studentId) return;
+        const sid = stu?.id || a.studentId;
+        if (seenKeys.has(sid)) return;
+        seenKeys.add(sid);
+        const teamId = this._normalizeOfficialTeamId(stu?.teamId || a.teamId, stu?.teamName || a.teamName);
+        const ageCat = normalizeCategoryName(stu?.classCategory || stu?.category || tax.studentAgeCategory || rawComp.category || 'Students', { migrateLegacy: true });
+        entries.push({
+          participantKey: sid,
+          studentId: sid,
+          studentName: stu?.name || a.studentName || a.officialName || '',
+          chestNo: String(stu?.chestNo || a.chestNo || ''),
+          teamId,
+          teamName: this._normalizeOfficialTeamLabel(teamId, stu?.teamName || a.teamName),
+          ageCategory: ageCat,
+          isGroupEntry: false
+        });
+      });
+
+      rawParticipants.forEach((p, idx) => {
+        // If a group object exists in participants without separate student records, only expand actual student IDs if they exist, or keep 1 row per registered representative
+        if (p.isGroupEntry && !p.studentId && Array.isArray(p.memberIds) && p.memberIds.length > 0) {
+          p.memberIds.forEach((mid) => {
+            const stu = studentsById.get(mid);
+            if (!stu || seenKeys.has(stu.id)) return;
+            seenKeys.add(stu.id);
+            const teamId = this._normalizeOfficialTeamId(stu.teamId || p.teamId, stu.teamName || p.teamName);
+            entries.push({
+              participantKey: stu.id,
+              studentId: stu.id,
+              studentName: stu.name,
+              chestNo: String(stu.chestNo || ''),
+              teamId,
+              teamName: this._normalizeOfficialTeamLabel(teamId, stu.teamName),
+              ageCategory: normalizeCategoryName(stu.classCategory || stu.category || tax.studentAgeCategory || 'Students', { migrateLegacy: true }),
+              isGroupEntry: false
+            });
+          });
+          return;
+        }
+
+        const candidateId = p.studentId || p.leaderStudentId || '';
+        const stu = studentsById.get(candidateId) || studentsByChest.get(String(p.chestNo || p.leaderChestNo || '')) || null;
+        const sid = stu?.id || candidateId || p.entryId || p.id;
+        if (!sid || seenKeys.has(sid)) return;
+        const resolvedName = stu?.name || p.studentName || p.leaderName || p.name || '';
+        if (!resolvedName) return;
+        seenKeys.add(sid);
+        const teamId = this._normalizeOfficialTeamId(stu?.teamId || p.teamId, stu?.teamName || p.teamName);
+        entries.push({
+          participantKey: sid,
+          studentId: sid,
+          studentName: resolvedName,
+          chestNo: String(stu?.chestNo || p.chestNo || p.leaderChestNo || ''),
+          teamId,
+          teamName: this._normalizeOfficialTeamLabel(teamId, stu?.teamName || p.teamName),
+          ageCategory: normalizeCategoryName(stu?.classCategory || stu?.category || p.category || tax.studentAgeCategory || 'Students', { migrateLegacy: true }),
+          isGroupEntry: Boolean(p.isGroupEntry && !stu)
+        });
+      });
+    }
+
+    return entries.sort((a, b) => {
+      const ca = parseInt(String(a.chestNo).replace(/\D/g, ''), 10);
+      const cb = parseInt(String(b.chestNo).replace(/\D/g, ''), 10);
+      if (!Number.isNaN(ca) && !Number.isNaN(cb) && ca !== cb) return ca - cb;
+      return String(a.studentName).localeCompare(String(b.studentName));
+    }).map((item, idx) => ({
+      ...item,
+      serialNo: idx + 1
+    }));
+  }
+
+  upsertOffStageSchedule(payload = {}, actorSession = null) {
+    const actor = this._assertOffStageAccess(null, actorSession, { requireAdminOrConvener: true });
+    if (!Array.isArray(this.data.offStageSchedules)) this.data.offStageSchedules = [];
+
+    const progKey = String(payload.programmeId || payload.competitionId || payload.programmeCode || '').trim();
+    if (!progKey) {
+      throw new Error('Please select an existing Off Stage competition to schedule.');
+    }
+
+    const rawComp = (this.data.programmeAssignments || []).find(
+      c => c.id === progKey || c.competitionId === progKey || c.competitionCode === progKey || c.code === progKey
+    );
+    if (!rawComp) {
+      throw new Error('Selected Off Stage competition does not exist in official competition records.');
+    }
+
+    const tax = resolveCompetitionTaxonomy(rawComp);
+    if (tax.classification !== 'Off Stage' && String(rawComp.format || '').toLowerCase() !== 'off stage') {
+      throw new Error(`Competition "${rawComp.competitionTitle || rawComp.title}" is not an OFF STAGE competition.`);
+    }
+
+    const stageId = String(payload.stageId || '').trim();
+    if (!stageId) {
+      throw new Error('Please select a genuine configured Stage / Venue from Stage Management.');
+    }
+    const stage = (this.data.programmeStages || []).find(s => s.id === stageId);
+    if (!stage) {
+      throw new Error('Selected Stage / Venue was not found in Stage Management.');
+    }
+
+    const existingIdx = payload.id
+      ? this.data.offStageSchedules.findIndex(s => s.id === payload.id)
+      : this.data.offStageSchedules.findIndex(
+          s => s.programmeId === (rawComp.competitionId || rawComp.id) || s.programmeCode === (rawComp.competitionCode || rawComp.code)
+        );
+
+    if (stage.status === 'Inactive' && (existingIdx === -1 || this.data.offStageSchedules[existingIdx]?.stageId !== stage.id)) {
+      throw new Error(`Stage "${stage.name}" is currently inactive and cannot be assigned new schedules.`);
+    }
+
+    // Resolve Stage Controller
+    const requestedCtrlId = String(payload.controllerId || stage.assignedControllerId || '').trim();
+    let controller = null;
+    if (requestedCtrlId) {
+      controller = (this.data.stageControllers || []).find(c => c.id === requestedCtrlId) || null;
+      if (!controller) {
+        throw new Error('Selected Stage Controller account does not exist.');
+      }
+      if (controller.status === 'Inactive') {
+        throw new Error(`Stage Controller "${controller.name}" is inactive. Select an active Stage Controller.`);
+      }
+    } else {
+      controller = (this.data.stageControllers || []).find(c => c.stageId === stage.id && (c.status || 'Active') === 'Active') || null;
+    }
+
+    if (!controller) {
+      throw new Error(`No active Stage Controller is assigned to "${stage.name}". Assign an active Stage Controller first.`);
+    }
+
+    // Ensure controller <-> stage link stays consistent when explicitly assigned to this stage
+    if (!controller.stageId || payload.reassignStageControllerToStage) {
+      controller.stageId = stage.id;
+      controller.stageName = stage.name;
+      if (!stage.assignedControllerId) {
+        stage.assignedControllerId = controller.id;
+        syncStageToFirebase(stage).catch(() => {});
+      }
+    } else if (controller.stageId !== stage.id) {
+      throw new Error(
+        `Stage Controller "${controller.name}" is currently assigned to stage "${controller.stageName || controller.stageId}". Select the controller assigned to "${stage.name}" or update their stage assignment in Stage Management.`
+      );
+    }
+
+    const cleanDate = String(payload.date || '').trim();
+    const cleanStart = String(payload.startingTime || payload.startTime || '').trim();
+    const cleanReporting = String(payload.reportingTime || '').trim() || cleanStart;
+    if (!cleanDate) throw new Error('Schedule Date is required.');
+    if (!cleanStart) throw new Error('Starting Time is required.');
+
+    // Check duplicate competition schedule if creating new
+    const canonicalProgId = rawComp.competitionId || rawComp.id;
+    const canonicalCode = rawComp.competitionCode || rawComp.code;
+    const duplicate = this.data.offStageSchedules.find((s, idx) =>
+      idx !== existingIdx && (s.programmeId === canonicalProgId || s.programmeCode === canonicalCode)
+    );
+    if (duplicate) {
+      throw new Error(`Off Stage programme "${canonicalCode}" is already scheduled. Edit its existing schedule entry instead.`);
+    }
+
+    const now = new Date().toISOString();
+    const nextSerial = payload.serialNumber !== undefined && String(payload.serialNumber).trim() !== ''
+      ? Number(payload.serialNumber) || String(payload.serialNumber).trim()
+      : (existingIdx !== -1 ? this.data.offStageSchedules[existingIdx].serialNumber : this.data.offStageSchedules.length + 1);
+
+    const scheduleId = existingIdx !== -1
+      ? this.data.offStageSchedules[existingIdx].id
+      : `OSSCH-${String(canonicalCode || canonicalProgId).replace(/[^A-Za-z0-9_-]/g, '_')}`;
+
+    const prevSchedule = existingIdx !== -1 ? this.data.offStageSchedules[existingIdx] : null;
+    const savedSchedule = {
+      id: scheduleId,
+      programmeId: canonicalProgId,
+      assignmentId: rawComp.id,
+      programmeName: rawComp.competitionTitle || rawComp.title || rawComp.name,
+      programmeCode: canonicalCode,
+      competitionCategory: tax.competitionCategory || 'STUDENTS',
+      ageCategory: tax.studentAgeCategory || rawComp.category || 'Students',
+      competitionType: 'OFF STAGE',
+      participationType: rawComp.type || 'Individual',
+      date: cleanDate,
+      startingTime: cleanStart,
+      reportingTime: cleanReporting,
+      stageId: stage.id,
+      stageCode: stage.code || stage.id,
+      stageNumber: stage.stageNumber || '01',
+      stageName: stage.name,
+      venue: stage.venue || stage.name,
+      controllerId: controller.id,
+      controllerName: controller.name,
+      controllerUsername: controller.loginUsername || `${controller.username}@stagecontroller`,
+      serialNumber: nextSerial,
+      specialInstructions: String(payload.specialInstructions || '').trim(),
+      status: payload.status || prevSchedule?.status || 'Scheduled',
+      createdBy: prevSchedule?.createdBy || actor.name,
+      createdAt: prevSchedule?.createdAt || now,
+      updatedBy: actor.name,
+      updatedAt: now
+    };
+
+    if (existingIdx !== -1) {
+      this.data.offStageSchedules[existingIdx] = savedSchedule;
+    } else {
+      this.data.offStageSchedules.push(savedSchedule);
+    }
+
+    // Keep stageId synced on any existing attendance record if stage was reassigned by Admin/Convener
+    const existingAtt = (this.data.offStageAttendance || []).find(
+      a => a.scheduleId === savedSchedule.id || a.programmeId === savedSchedule.programmeId
+    );
+    if (existingAtt && existingAtt.stageId !== savedSchedule.stageId) {
+      existingAtt.stageId = savedSchedule.stageId;
+      existingAtt.stageName = savedSchedule.stageName;
+      existingAtt.venue = savedSchedule.venue;
+      existingAtt.controllerId = savedSchedule.controllerId;
+      existingAtt.controllerName = savedSchedule.controllerName;
+      existingAtt.updatedAt = now;
+      syncOffStageAttendanceToFirebase(existingAtt).catch(() => {});
+    }
+
+    // Update competition's operational schedule display metadata without altering registrations or results
+    rawComp.stageId = stage.id;
+    rawComp.venue = stage.name;
+    rawComp.date = cleanDate;
+    rawComp.time = cleanStart;
+    rawComp.reportingTime = cleanReporting;
+    rawComp.scheduleManuallyConfigured = true;
+    syncCompetitionToFirebase(rawComp).catch(() => {});
+
+    syncOffStageScheduleToFirebase(savedSchedule).catch(() => {});
+    this.addAuditLog(
+      prevSchedule ? 'OFF_STAGE_SCHEDULE_UPDATED' : 'OFF_STAGE_SCHEDULE_CREATED',
+      `${prevSchedule ? 'Updated' : 'Scheduled'} Off Stage programme ${savedSchedule.programmeName} (${savedSchedule.programmeCode}) on ${savedSchedule.stageName} [${savedSchedule.date} • ${savedSchedule.startingTime}, Reporting ${savedSchedule.reportingTime}] — Controller: ${savedSchedule.controllerName}`,
+      actor.name
+    );
+    this.saveData();
+    this._notify();
+    return { success: true, schedule: savedSchedule };
+  }
+
+  deleteOffStageSchedule(scheduleId, actorSession = null) {
+    const actor = this._assertOffStageAccess(null, actorSession, { requireAdminOrConvener: true });
+    if (!Array.isArray(this.data.offStageSchedules)) this.data.offStageSchedules = [];
+    const target = this.data.offStageSchedules.find(s => s.id === scheduleId || s.programmeId === scheduleId);
+    if (!target) throw new Error('Off Stage schedule record not found.');
+
+    const existingAtt = (this.data.offStageAttendance || []).find(
+      a => a.scheduleId === target.id || a.programmeId === target.programmeId
+    );
+    if (existingAtt && (existingAtt.status === 'Submitted' || existingAtt.status === 'Verified')) {
+      throw new Error('Cannot delete an Off Stage schedule whose attendance has already been submitted or verified.');
+    }
+
+    this.data.offStageSchedules = this.data.offStageSchedules.filter(s => s.id !== target.id);
+    deleteOffStageScheduleFromFirebase(target.id).catch(() => {});
+    this.addAuditLog(
+      'OFF_STAGE_SCHEDULE_DELETED',
+      `Removed Off Stage schedule for ${target.programmeName} (${target.programmeCode}) from ${target.stageName}`,
+      actor.name
+    );
+    this.saveData();
+    this._notify();
+    return { success: true };
+  }
+
+  getOffStageSchedules(filters = {}, actorSession = null) {
+    const actor = actorSession ? this._resolveOffStageActor(actorSession) : { isAdminOrConvener: true, isStageController: false, stageId: '' };
+    if (!actor.isAdminOrConvener && !actor.isStageController) {
+      throw new Error('Access Denied: Unauthorized role for viewing Off Stage schedules.');
+    }
+
+    if (actor.isStageController && filters.stageId && filters.stageId !== 'all' && String(filters.stageId) !== String(actor.stageId)) {
+      throw new Error('Access Denied: Stage Controllers cannot inspect schedules of other stages.');
+    }
+
+    let list = [...(this.data.offStageSchedules || [])];
+    if (actor.isStageController) {
+      list = list.filter(s => String(s.stageId) === String(actor.stageId));
+    } else if (filters.stageId && filters.stageId !== 'all') {
+      list = list.filter(s => String(s.stageId) === String(filters.stageId));
+    }
+
+    if (filters.date && filters.date !== 'all') {
+      list = list.filter(s => String(s.date) === String(filters.date));
+    }
+    if (filters.programmeId && filters.programmeId !== 'all') {
+      list = list.filter(s => s.programmeId === filters.programmeId || s.id === filters.programmeId || s.programmeCode === filters.programmeId);
+    }
+    if (filters.controllerId && filters.controllerId !== 'all') {
+      list = list.filter(s => s.controllerId === filters.controllerId);
+    }
+    if (filters.search && String(filters.search).trim() !== '') {
+      const q = String(filters.search).trim().toLowerCase();
+      list = list.filter(s =>
+        String(s.programmeName || '').toLowerCase().includes(q) ||
+        String(s.programmeCode || '').toLowerCase().includes(q) ||
+        String(s.stageName || '').toLowerCase().includes(q) ||
+        String(s.controllerName || '').toLowerCase().includes(q)
+      );
+    }
+
+    return list.sort((a, b) => {
+      const da = String(a.date || '');
+      const dbStr = String(b.date || '');
+      if (da !== dbStr) return da.localeCompare(dbStr);
+      const sa = Number(a.serialNumber) || 999;
+      const sb = Number(b.serialNumber) || 999;
+      if (sa !== sb) return sa - sb;
+      return String(a.startingTime || '').localeCompare(String(b.startingTime || ''));
+    });
+  }
+
+  getOffStageProgrammeAttendanceSheet(scheduleOrProgrammeId, actorSession = null) {
+    const key = String(scheduleOrProgrammeId || '').trim();
+    const schedule = (this.data.offStageSchedules || []).find(
+      s => s.id === key || s.programmeId === key || s.assignmentId === key || s.programmeCode === key
+    );
+    if (!schedule) {
+      throw new Error('Scheduled Off Stage programme not found.');
+    }
+
+    this._assertOffStageAccess(schedule.stageId, actorSession);
+
+    const enrolled = this._resolveOffStageEnrolledParticipants(schedule.programmeId);
+    const savedDoc = (this.data.offStageAttendance || []).find(
+      a => a.scheduleId === schedule.id || a.programmeId === schedule.programmeId
+    ) || null;
+
+    const savedMap = new Map();
+    if (savedDoc && Array.isArray(savedDoc.entries)) {
+      savedDoc.entries.forEach(e => {
+        if (e?.participantKey) savedMap.set(e.participantKey, e);
+        else if (e?.studentId) savedMap.set(e.studentId, e);
+      });
+    }
+
+    const participants = enrolled.map((p, idx) => {
+      const savedEntry = savedMap.get(p.participantKey) || savedMap.get(p.studentId) || null;
+      const rawStatus = savedEntry?.attendanceStatus || 'Unmarked';
+      const attendanceStatus = ['Present', 'Absent'].includes(rawStatus) ? rawStatus : 'Unmarked';
+      return {
+        serialNo: idx + 1,
+        participantKey: p.participantKey,
+        studentId: p.studentId,
+        studentName: p.studentName,
+        chestNo: p.chestNo,
+        teamId: p.teamId,
+        teamName: p.teamName,
+        ageCategory: p.ageCategory,
+        isGroupEntry: Boolean(p.isGroupEntry),
+        attendanceStatus,
+        reportingTime: savedEntry?.reportingTime || schedule.reportingTime || schedule.startingTime || '',
+        remarks: savedEntry?.remarks || '',
+        markedBy: savedEntry?.markedBy || null,
+        markedByRole: savedEntry?.markedByRole || null,
+        markedAt: savedEntry?.markedAt || null
+      };
+    });
+
+    const computeTeamCounts = (targetTeamId, label) => {
+      const subset = participants.filter(p => p.teamId === targetTeamId || p.teamName === label);
+      const registered = subset.length;
+      const present = subset.filter(p => p.attendanceStatus === 'Present').length;
+      const absent = subset.filter(p => p.attendanceStatus === 'Absent').length;
+      const unmarked = Math.max(0, registered - present - absent);
+      return { teamId: targetTeamId, teamName: label, registered, present, absent, unmarked };
+    };
+
+    const victoria = computeTeamCounts('team-1', 'VICTORIA');
+    const phoenix = computeTeamCounts('team-2', 'PHOENIX');
+    const totalRegistered = participants.length;
+    const totalPresent = participants.filter(p => p.attendanceStatus === 'Present').length;
+    const totalAbsent = participants.filter(p => p.attendanceStatus === 'Absent').length;
+    const totalUnmarked = Math.max(0, totalRegistered - totalPresent - totalAbsent);
+    const markedCount = totalPresent + totalAbsent;
+    const completionPercentage = totalRegistered > 0
+      ? Math.round((markedCount / totalRegistered) * 100)
+      : 0;
+
+    const status = savedDoc?.status || 'Pending';
+    const isLocked = status === 'Submitted' || status === 'Verified';
+
+    return {
+      attendanceId: savedDoc?.id || `ATT-${schedule.id}`,
+      scheduleId: schedule.id,
+      programmeId: schedule.programmeId,
+      schedule,
+      status,
+      isLocked,
+      generalRemarks: savedDoc?.generalRemarks || '',
+      returnReason: savedDoc?.returnReason || '',
+      submittedBy: savedDoc?.submittedBy || null,
+      submittedAt: savedDoc?.submittedAt || null,
+      verifiedBy: savedDoc?.verifiedBy || null,
+      verifiedAt: savedDoc?.verifiedAt || null,
+      verificationRemarks: savedDoc?.verificationRemarks || '',
+      reopenedBy: savedDoc?.reopenedBy || null,
+      reopenedAt: savedDoc?.reopenedAt || null,
+      lastSavedBy: savedDoc?.lastSavedBy || null,
+      lastSavedAt: savedDoc?.lastSavedAt || null,
+      participants,
+      teamBreakdown: {
+        VICTORIA: victoria,
+        PHOENIX: phoenix
+      },
+      summary: {
+        totalRegistered,
+        totalPresent,
+        totalAbsent,
+        totalUnmarked,
+        markedCount,
+        completionPercentage
+      },
+      auditTrail: Array.isArray(savedDoc?.auditTrail) ? savedDoc.auditTrail : [],
+      versionHistory: Array.isArray(savedDoc?.versionHistory) ? savedDoc.versionHistory : []
+    };
+  }
+
+  saveOffStageAttendance(
+    {
+      scheduleId,
+      programmeId,
+      entries = [],
+      generalRemarks = '',
+      submitFinal = false
+    } = {},
+    actorSession = null
+  ) {
+    const key = String(scheduleId || programmeId || '').trim();
+    const schedule = (this.data.offStageSchedules || []).find(
+      s => s.id === key || s.programmeId === key || s.assignmentId === key || s.programmeCode === key
+    );
+    if (!schedule) {
+      throw new Error('Scheduled Off Stage programme not found.');
+    }
+
+    const actor = this._assertOffStageAccess(schedule.stageId, actorSession);
+    if (!Array.isArray(this.data.offStageAttendance)) this.data.offStageAttendance = [];
+
+    const existingIdx = this.data.offStageAttendance.findIndex(
+      a => a.scheduleId === schedule.id || a.programmeId === schedule.programmeId
+    );
+    const existingDoc = existingIdx !== -1 ? this.data.offStageAttendance[existingIdx] : null;
+
+    if (existingDoc && (existingDoc.status === 'Submitted' || existingDoc.status === 'Verified')) {
+      throw new Error(
+        `Attendance report for "${schedule.programmeName}" is already ${existingDoc.status} and locked. Authorized Admin or Convener must reopen it with a correction reason before changes can be made.`
+      );
+    }
+
+    const enrolled = this._resolveOffStageEnrolledParticipants(schedule.programmeId);
+    const incomingMap = new Map();
+    (Array.isArray(entries) ? entries : []).forEach(e => {
+      const k = e?.participantKey || e?.studentId;
+      if (k) incomingMap.set(String(k), e);
+    });
+
+    const prevMap = new Map();
+    if (existingDoc && Array.isArray(existingDoc.entries)) {
+      existingDoc.entries.forEach(e => {
+        const k = e?.participantKey || e?.studentId;
+        if (k) prevMap.set(String(k), e);
+      });
+    }
+
+    const now = new Date().toISOString();
+    const changeDetails = [];
+
+    const normalizedEntries = enrolled.map((p) => {
+      const inc = incomingMap.get(p.participantKey) || incomingMap.get(p.studentId) || null;
+      const prev = prevMap.get(p.participantKey) || prevMap.get(p.studentId) || null;
+
+      const rawStatus = inc?.attendanceStatus !== undefined ? inc.attendanceStatus : (prev?.attendanceStatus || 'Unmarked');
+      const nextStatus = ['Present', 'Absent'].includes(rawStatus) ? rawStatus : 'Unmarked';
+      const nextRemarks = inc?.remarks !== undefined ? String(inc.remarks || '').trim() : (prev?.remarks || '');
+      const nextReportingTime = inc?.reportingTime !== undefined
+        ? String(inc.reportingTime || '').trim() || schedule.reportingTime || schedule.startingTime
+        : (prev?.reportingTime || schedule.reportingTime || schedule.startingTime || '');
+
+      const prevStatus = prev?.attendanceStatus || 'Unmarked';
+      const prevRemarks = prev?.remarks || '';
+      const didChange = nextStatus !== prevStatus || nextRemarks !== prevRemarks;
+
+      if (didChange) {
+        changeDetails.push(`${p.chestNo ? `#${p.chestNo} ` : ''}${p.studentName} (${p.teamName}): ${prevStatus} -> ${nextStatus}`);
+      }
+
+      return {
+        participantKey: p.participantKey,
+        studentId: p.studentId,
+        studentName: p.studentName,
+        chestNo: p.chestNo,
+        teamId: p.teamId,
+        teamName: p.teamName,
+        ageCategory: p.ageCategory,
+        isGroupEntry: Boolean(p.isGroupEntry),
+        attendanceStatus: nextStatus,
+        reportingTime: nextReportingTime,
+        remarks: nextRemarks,
+        markedBy: didChange || !prev?.markedBy ? actor.name : prev.markedBy,
+        markedById: didChange || !prev?.markedById ? actor.id : prev.markedById,
+        markedByRole: didChange || !prev?.markedByRole ? actor.role : prev.markedByRole,
+        markedAt: didChange || !prev?.markedAt ? now : prev.markedAt
+      };
+    });
+
+    if (submitFinal) {
+      if (enrolled.length === 0) {
+        throw new Error('Cannot submit final attendance when zero participants are enrolled in this programme.');
+      }
+      const unmarked = normalizedEntries.filter(e => e.attendanceStatus !== 'Present' && e.attendanceStatus !== 'Absent');
+      if (unmarked.length > 0) {
+        throw new Error(`Please mark Present or Absent for all ${enrolled.length} enrolled participants before final submission (${unmarked.length} unmarked).`);
+      }
+    }
+
+    const totalRegistered = normalizedEntries.length;
+    const totalPresent = normalizedEntries.filter(e => e.attendanceStatus === 'Present').length;
+    const totalAbsent = normalizedEntries.filter(e => e.attendanceStatus === 'Absent').length;
+    const victoriaPresent = normalizedEntries.filter(e => e.teamName === 'VICTORIA' && e.attendanceStatus === 'Present').length;
+    const victoriaAbsent = normalizedEntries.filter(e => e.teamName === 'VICTORIA' && e.attendanceStatus === 'Absent').length;
+    const phoenixPresent = normalizedEntries.filter(e => e.teamName === 'PHOENIX' && e.attendanceStatus === 'Present').length;
+    const phoenixAbsent = normalizedEntries.filter(e => e.teamName === 'PHOENIX' && e.attendanceStatus === 'Absent').length;
+
+    const nextDocStatus = submitFinal ? 'Submitted' : 'Saved';
+    const attendanceId = existingDoc?.id || `ATT-${schedule.id}`;
+
+    const auditEntry = {
+      id: `ATTAUD-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      action: submitFinal ? 'ATTENDANCE_SUBMITTED' : 'ATTENDANCE_SAVED',
+      actorName: actor.name,
+      actorId: actor.id,
+      actorRole: actor.role,
+      timestamp: now,
+      summary: `Present: ${totalPresent}, Absent: ${totalAbsent} / ${totalRegistered} (VICTORIA ${victoriaPresent}P/${victoriaAbsent}A, PHOENIX ${phoenixPresent}P/${phoenixAbsent}A)`,
+      changes: changeDetails
+    };
+
+    const nextDoc = {
+      id: attendanceId,
+      scheduleId: schedule.id,
+      programmeId: schedule.programmeId,
+      programmeCode: schedule.programmeCode,
+      programmeName: schedule.programmeName,
+      stageId: schedule.stageId,
+      stageName: schedule.stageName,
+      venue: schedule.venue,
+      date: schedule.date,
+      startingTime: schedule.startingTime,
+      reportingTime: schedule.reportingTime,
+      controllerId: schedule.controllerId,
+      controllerName: schedule.controllerName,
+      status: nextDocStatus,
+      generalRemarks: String(generalRemarks || '').trim(),
+      returnReason: submitFinal ? '' : (existingDoc?.returnReason || ''),
+      entries: normalizedEntries,
+      summary: {
+        totalRegistered,
+        totalPresent,
+        totalAbsent,
+        completionPercentage: totalRegistered > 0 ? Math.round(((totalPresent + totalAbsent) / totalRegistered) * 100) : 0
+      },
+      lastSavedBy: actor.name,
+      lastSavedByRole: actor.role,
+      lastSavedAt: now,
+      submittedBy: submitFinal ? actor.name : (existingDoc?.submittedBy || null),
+      submittedById: submitFinal ? actor.id : (existingDoc?.submittedById || null),
+      submittedAt: submitFinal ? now : (existingDoc?.submittedAt || null),
+      verifiedBy: submitFinal ? null : (existingDoc?.verifiedBy || null),
+      verifiedAt: submitFinal ? null : (existingDoc?.verifiedAt || null),
+      verificationRemarks: submitFinal ? '' : (existingDoc?.verificationRemarks || ''),
+      reopenedBy: existingDoc?.reopenedBy || null,
+      reopenedAt: existingDoc?.reopenedAt || null,
+      updatedAt: now,
+      auditTrail: [...(Array.isArray(existingDoc?.auditTrail) ? existingDoc.auditTrail : []), auditEntry],
+      versionHistory: Array.isArray(existingDoc?.versionHistory) ? existingDoc.versionHistory : []
+    };
+
+    if (existingIdx !== -1) {
+      this.data.offStageAttendance[existingIdx] = nextDoc;
+    } else {
+      this.data.offStageAttendance.push(nextDoc);
+    }
+
+    if (submitFinal && schedule.status === 'Scheduled') {
+      schedule.status = 'Completed';
+      schedule.updatedAt = now;
+      syncOffStageScheduleToFirebase(schedule).catch(() => {});
+    }
+
+    syncOffStageAttendanceToFirebase(nextDoc).catch(() => {});
+    this.addAuditLog(
+      submitFinal ? 'OFF_STAGE_ATTENDANCE_SUBMITTED' : 'OFF_STAGE_ATTENDANCE_SAVED',
+      `${submitFinal ? 'Submitted final' : 'Saved'} Off Stage attendance for ${schedule.programmeName} (${schedule.programmeCode}) on ${schedule.stageName} — Present: ${totalPresent}, Absent: ${totalAbsent}`,
+      actor.name
+    );
+    this.saveData();
+    this._notify();
+    return {
+      success: true,
+      sheet: this.getOffStageProgrammeAttendanceSheet(schedule.id, actorSession)
+    };
+  }
+
+  verifyOffStageAttendance(scheduleOrAttendanceId, { remarks = '' } = {}, actorSession = null) {
+    const actor = this._assertOffStageAccess(null, actorSession, { requireAdminOrConvener: true });
+    const key = String(scheduleOrAttendanceId || '').trim();
+    const docRecord = (this.data.offStageAttendance || []).find(
+      a => a.id === key || a.scheduleId === key || a.programmeId === key
+    );
+    if (!docRecord) {
+      throw new Error('Attendance record not found. Stage Controller must save and submit attendance first.');
+    }
+    if (docRecord.status !== 'Submitted' && docRecord.status !== 'Verified') {
+      throw new Error(`Only submitted attendance reports can be verified (current status: ${docRecord.status}).`);
+    }
+
+    const now = new Date().toISOString();
+    docRecord.status = 'Verified';
+    docRecord.verifiedBy = actor.name;
+    docRecord.verifiedByRole = actor.role;
+    docRecord.verifiedAt = now;
+    docRecord.verificationRemarks = String(remarks || '').trim();
+    docRecord.updatedAt = now;
+    docRecord.auditTrail = [
+      ...(Array.isArray(docRecord.auditTrail) ? docRecord.auditTrail : []),
+      {
+        id: `ATTAUD-${Date.now()}-VER`,
+        action: 'ATTENDANCE_VERIFIED',
+        actorName: actor.name,
+        actorId: actor.id,
+        actorRole: actor.role,
+        timestamp: now,
+        summary: `Official verification completed${docRecord.verificationRemarks ? `: ${docRecord.verificationRemarks}` : ''}`
+      }
+    ];
+
+    syncOffStageAttendanceToFirebase(docRecord).catch(() => {});
+    this.addAuditLog(
+      'OFF_STAGE_ATTENDANCE_VERIFIED',
+      `Verified Off Stage attendance report for ${docRecord.programmeName} (${docRecord.programmeCode})`,
+      actor.name
+    );
+    this.saveData();
+    this._notify();
+    return {
+      success: true,
+      sheet: this.getOffStageProgrammeAttendanceSheet(docRecord.scheduleId, actorSession)
+    };
+  }
+
+  reopenOffStageAttendance(scheduleOrAttendanceId, { reason = '' } = {}, actorSession = null) {
+    const actor = this._assertOffStageAccess(null, actorSession, { requireAdminOrConvener: true });
+    const cleanReason = String(reason || '').trim();
+    if (!cleanReason) {
+      throw new Error('A mandatory correction reason is required to return or reopen a submitted attendance report.');
+    }
+
+    const key = String(scheduleOrAttendanceId || '').trim();
+    const docRecord = (this.data.offStageAttendance || []).find(
+      a => a.id === key || a.scheduleId === key || a.programmeId === key
+    );
+    if (!docRecord) {
+      throw new Error('Attendance record not found.');
+    }
+    if (docRecord.status !== 'Submitted' && docRecord.status !== 'Verified') {
+      throw new Error(`Only submitted or verified attendance reports can be returned for correction (current status: ${docRecord.status}).`);
+    }
+
+    const now = new Date().toISOString();
+    const nextVersionNo = (Array.isArray(docRecord.versionHistory) ? docRecord.versionHistory.length : 0) + 1;
+    const versionSnapshot = {
+      version: nextVersionNo,
+      archivedAt: now,
+      archivedBy: actor.name,
+      archivedByRole: actor.role,
+      returnReason: cleanReason,
+      previousStatus: docRecord.status,
+      submittedBy: docRecord.submittedBy || null,
+      submittedAt: docRecord.submittedAt || null,
+      verifiedBy: docRecord.verifiedBy || null,
+      verifiedAt: docRecord.verifiedAt || null,
+      generalRemarks: docRecord.generalRemarks || '',
+      summary: { ...(docRecord.summary || {}) },
+      entries: JSON.parse(JSON.stringify(docRecord.entries || []))
+    };
+
+    docRecord.versionHistory = [...(Array.isArray(docRecord.versionHistory) ? docRecord.versionHistory : []), versionSnapshot];
+    docRecord.status = 'Reopened';
+    docRecord.returnReason = cleanReason;
+    docRecord.reopenedBy = actor.name;
+    docRecord.reopenedByRole = actor.role;
+    docRecord.reopenedAt = now;
+    docRecord.updatedAt = now;
+    docRecord.auditTrail = [
+      ...(Array.isArray(docRecord.auditTrail) ? docRecord.auditTrail : []),
+      {
+        id: `ATTAUD-${Date.now()}-REOPEN`,
+        action: 'ATTENDANCE_RETURNED_FOR_CORRECTION',
+        actorName: actor.name,
+        actorId: actor.id,
+        actorRole: actor.role,
+        timestamp: now,
+        reason: cleanReason,
+        summary: `Report returned for correction (v${nextVersionNo} archived). Reason: ${cleanReason}`
+      }
+    ];
+
+    const schedule = (this.data.offStageSchedules || []).find(s => s.id === docRecord.scheduleId);
+    if (schedule && schedule.status === 'Completed') {
+      schedule.status = 'Scheduled';
+      schedule.updatedAt = now;
+      syncOffStageScheduleToFirebase(schedule).catch(() => {});
+    }
+
+    syncOffStageAttendanceToFirebase(docRecord).catch(() => {});
+    this.addAuditLog(
+      'OFF_STAGE_ATTENDANCE_REOPENED',
+      `Returned Off Stage attendance for ${docRecord.programmeName} (${docRecord.programmeCode}) for correction — Reason: ${cleanReason}`,
+      actor.name
+    );
+    this.saveData();
+    this._notify();
+    return {
+      success: true,
+      sheet: this.getOffStageProgrammeAttendanceSheet(docRecord.scheduleId, actorSession)
+    };
+  }
+
+  getOffStageAttendanceOverview(filters = {}, actorSession = null) {
+    const schedules = this.getOffStageSchedules(
+      {
+        stageId: filters.stageId,
+        date: filters.date,
+        programmeId: filters.programmeId,
+        controllerId: filters.controllerId,
+        search: filters.search
+      },
+      actorSession
+    );
+
+    const rawTeamFilter = String(filters.teamId || filters.team || 'all').trim();
+    const normTeamFilter = rawTeamFilter === 'all' || !rawTeamFilter
+      ? 'all'
+      : this._normalizeOfficialTeamLabel(rawTeamFilter, rawTeamFilter);
+    const ageFilter = String(filters.ageCategory || 'all').trim();
+    const attStatusFilter = String(filters.attendanceStatus || 'all').trim();
+    const subStatusFilter = String(filters.submissionStatus || 'all').trim();
+
+    let sheets = schedules.map(sch => this.getOffStageProgrammeAttendanceSheet(sch.id, actorSession));
+
+    if (subStatusFilter !== 'all') {
+      if (subStatusFilter === 'Pending') {
+        sheets = sheets.filter(sh => sh.status === 'Pending' || sh.status === 'Saved' || sh.status === 'Reopened');
+      } else if (subStatusFilter === 'Completed') {
+        sheets = sheets.filter(sh => sh.status === 'Submitted' || sh.status === 'Verified');
+      } else {
+        sheets = sheets.filter(sh => sh.status === subStatusFilter);
+      }
+    }
+
+    const filteredSheets = sheets.map(sh => {
+      let filteredParticipants = sh.participants;
+      if (normTeamFilter !== 'all') {
+        filteredParticipants = filteredParticipants.filter(p => p.teamName === normTeamFilter);
+      }
+      if (ageFilter !== 'all') {
+        filteredParticipants = filteredParticipants.filter(p => String(p.ageCategory || '').toLowerCase() === ageFilter.toLowerCase());
+      }
+      if (attStatusFilter !== 'all') {
+        filteredParticipants = filteredParticipants.filter(p => p.attendanceStatus === attStatusFilter);
+      }
+      const reg = filteredParticipants.length;
+      const pres = filteredParticipants.filter(p => p.attendanceStatus === 'Present').length;
+      const abs = filteredParticipants.filter(p => p.attendanceStatus === 'Absent').length;
+      const unm = Math.max(0, reg - pres - abs);
+      const vicSubset = filteredParticipants.filter(p => p.teamName === 'VICTORIA');
+      const phoSubset = filteredParticipants.filter(p => p.teamName === 'PHOENIX');
+      return {
+        ...sh,
+        filteredParticipants: filteredParticipants.map((fp, i) => ({ ...fp, serialNo: i + 1 })),
+        filteredTeamBreakdown: {
+          VICTORIA: {
+            teamId: 'team-1',
+            teamName: 'VICTORIA',
+            registered: vicSubset.length,
+            present: vicSubset.filter(p => p.attendanceStatus === 'Present').length,
+            absent: vicSubset.filter(p => p.attendanceStatus === 'Absent').length
+          },
+          PHOENIX: {
+            teamId: 'team-2',
+            teamName: 'PHOENIX',
+            registered: phoSubset.length,
+            present: phoSubset.filter(p => p.attendanceStatus === 'Present').length,
+            absent: phoSubset.filter(p => p.attendanceStatus === 'Absent').length
+          }
+        },
+        filteredSummary: {
+          totalRegistered: reg,
+          totalPresent: pres,
+          totalAbsent: abs,
+          totalUnmarked: unm,
+          completionPercentage: reg > 0 ? Math.round(((pres + abs) / reg) * 100) : 0
+        }
+      };
+    });
+
+    const totals = filteredSheets.reduce(
+      (acc, sh) => {
+        acc.totalProgrammes += 1;
+        if (sh.status === 'Submitted' || sh.status === 'Verified') acc.completedProgrammes += 1;
+        else acc.pendingProgrammes += 1;
+        acc.totalRegistered += sh.filteredSummary.totalRegistered;
+        acc.totalPresent += sh.filteredSummary.totalPresent;
+        acc.totalAbsent += sh.filteredSummary.totalAbsent;
+        acc.totalUnmarked += sh.filteredSummary.totalUnmarked;
+        acc.victoria.registered += sh.filteredTeamBreakdown.VICTORIA.registered;
+        acc.victoria.present += sh.filteredTeamBreakdown.VICTORIA.present;
+        acc.victoria.absent += sh.filteredTeamBreakdown.VICTORIA.absent;
+        acc.phoenix.registered += sh.filteredTeamBreakdown.PHOENIX.registered;
+        acc.phoenix.present += sh.filteredTeamBreakdown.PHOENIX.present;
+        acc.phoenix.absent += sh.filteredTeamBreakdown.PHOENIX.absent;
+        return acc;
+      },
+      {
+        totalProgrammes: 0,
+        completedProgrammes: 0,
+        pendingProgrammes: 0,
+        totalRegistered: 0,
+        totalPresent: 0,
+        totalAbsent: 0,
+        totalUnmarked: 0,
+        completionPercentage: 0,
+        victoria: { registered: 0, present: 0, absent: 0 },
+        phoenix: { registered: 0, present: 0, absent: 0 }
+      }
+    );
+
+    totals.completionPercentage = totals.totalRegistered > 0
+      ? Math.round(((totals.totalPresent + totals.totalAbsent) / totals.totalRegistered) * 100)
+      : 0;
+
+    return {
+      schedules,
+      sheets: filteredSheets,
+      totals
     };
   }
 }

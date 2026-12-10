@@ -38,6 +38,8 @@ export const COLLECTIONS = {
   CENTRAL_PROGRAMME_HISTORY: "central_programme_history",
   SCHEDULES: "programme_schedules",
   STAGES: "stages",
+  OFF_STAGE_SCHEDULES: "off_stage_schedules",
+  OFF_STAGE_ATTENDANCE: "off_stage_attendance",
   EVALUATIONS: "evaluations",
   PUBLISHED_RESULTS: "published_results",
   TEAMS: "teams",
@@ -1225,6 +1227,106 @@ export function subscribeToStudentProgrammeAllocations(onUpdate, onError, scope 
       if (onError) onError(err);
     });
   } catch (error) {
+    return () => {};
+  }
+}
+
+export async function syncOffStageScheduleToFirebase(scheduleRecord) {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.syncOffStageSchedule) {
+    return mock.syncOffStageSchedule(scheduleRecord);
+  }
+  try {
+    if (isIsolatedTestEnv() || !db || !scheduleRecord?.id) return { success: false };
+    const docRef = doc(db, COLLECTIONS.OFF_STAGE_SCHEDULES, String(scheduleRecord.id));
+    await setDoc(docRef, {
+      ...scheduleRecord,
+      syncedAt: serverTimestamp()
+    }, { merge: true });
+    return { success: true, id: scheduleRecord.id };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+}
+
+export async function deleteOffStageScheduleFromFirebase(scheduleId) {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.deleteOffStageSchedule) {
+    return mock.deleteOffStageSchedule(scheduleId);
+  }
+  try {
+    if (isIsolatedTestEnv() || !db || !scheduleId) return { success: false };
+    await deleteDoc(doc(db, COLLECTIONS.OFF_STAGE_SCHEDULES, String(scheduleId)));
+    return { success: true, id: scheduleId };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+}
+
+export function subscribeToOffStageSchedules(onUpdate, onError, scope = {}) {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.subscribeOffStageSchedules) {
+    return mock.subscribeOffStageSchedules(onUpdate, onError, scope);
+  }
+  if (isIsolatedTestEnv() || !db) return () => {};
+  try {
+    const colRef = collection(db, COLLECTIONS.OFF_STAGE_SCHEDULES);
+    const role = String(scope?.role || '').toUpperCase();
+    if (role === 'STAGE_CONTROLLER' && !scope?.stageId) return () => {};
+    const targetQuery = role === 'STAGE_CONTROLLER' && scope?.stageId
+      ? query(colRef, where('stageId', '==', String(scope.stageId)))
+      : colRef;
+    return onSnapshot(targetQuery, (snapshot) => {
+      const list = [];
+      snapshot.forEach((d) => list.push({ id: d.id, ...d.data() }));
+      if (onUpdate) onUpdate(list);
+    }, (err) => {
+      if (onError) onError(err);
+    });
+  } catch {
+    return () => {};
+  }
+}
+
+export async function syncOffStageAttendanceToFirebase(attendanceRecord) {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.syncOffStageAttendance) {
+    return mock.syncOffStageAttendance(attendanceRecord);
+  }
+  try {
+    if (isIsolatedTestEnv() || !db || !attendanceRecord?.id) return { success: false };
+    const docRef = doc(db, COLLECTIONS.OFF_STAGE_ATTENDANCE, String(attendanceRecord.id));
+    await setDoc(docRef, {
+      ...attendanceRecord,
+      syncedAt: serverTimestamp()
+    }, { merge: true });
+    return { success: true, id: attendanceRecord.id };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+}
+
+export function subscribeToOffStageAttendance(onUpdate, onError, scope = {}) {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.subscribeOffStageAttendance) {
+    return mock.subscribeOffStageAttendance(onUpdate, onError, scope);
+  }
+  if (isIsolatedTestEnv() || !db) return () => {};
+  try {
+    const colRef = collection(db, COLLECTIONS.OFF_STAGE_ATTENDANCE);
+    const role = String(scope?.role || '').toUpperCase();
+    if (role === 'STAGE_CONTROLLER' && !scope?.stageId) return () => {};
+    const targetQuery = role === 'STAGE_CONTROLLER' && scope?.stageId
+      ? query(colRef, where('stageId', '==', String(scope.stageId)))
+      : colRef;
+    return onSnapshot(targetQuery, (snapshot) => {
+      const list = [];
+      snapshot.forEach((d) => list.push({ id: d.id, ...d.data() }));
+      if (onUpdate) onUpdate(list);
+    }, (err) => {
+      if (onError) onError(err);
+    });
+  } catch {
     return () => {};
   }
 }

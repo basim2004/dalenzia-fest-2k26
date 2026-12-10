@@ -4,7 +4,7 @@ import {
   Sparkles, Volume2, Trophy, Users, CheckCircle2,
   AlertCircle, Clock, MapPin, Tv, ArrowRight,
   ShieldCheck, Play, Pause, ChevronRight, Mic2,
-  Calendar, RefreshCw
+  Calendar, RefreshCw, ClipboardCheck
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
 
@@ -77,7 +77,14 @@ export default function StageControllerDashboard({
             </p>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <button
+              onClick={() => onNavigateHandler('attendance')}
+              className="px-5 py-3 rounded-2xl bg-white text-[#A91F35] hover:bg-stone-100 font-black text-xs transition-all shadow-md active:scale-95 flex items-center gap-2 cursor-pointer"
+            >
+              <ClipboardCheck className="w-4 h-4" />
+              <span>Off Stage Attendance</span>
+            </button>
             <button
               onClick={() => onNavigate('draw')}
               className="px-5 py-3 rounded-2xl bg-[#E6A916] hover:bg-[#d4980f] text-[#A91F35] font-black text-xs transition-all shadow-md active:scale-95 flex items-center gap-2"
@@ -159,6 +166,111 @@ export default function StageControllerDashboard({
             </div>
           </button>
         ))}
+      </div>
+
+      {/* OFF STAGE SCHEDULED PROGRAMMES & ATTENDANCE OVERVIEW FOR THIS STAGE */}
+      <div className="bg-white rounded-3xl p-5 sm:p-6 border border-stone-200/90 shadow-2xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-stone-100">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 rounded-xl bg-[#A91F35]/10 text-[#A91F35]">
+              <ClipboardCheck className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="font-serif font-black text-base text-stone-900">
+                Off Stage Scheduled Programmes &amp; Attendance ({dashboard?.offStageAttendanceSummary?.totalScheduled || 0})
+              </h3>
+              <p className="text-[11px] text-stone-500">
+                Assigned Stage: <strong>{dashboard?.stageName}</strong> • Today&apos;s Sessions, Upcoming Reporting Times &amp; Attendance Reports
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigateHandler('attendance')}
+            className="px-4 py-2 rounded-xl bg-[#A91F35] hover:bg-[#851627] text-white text-xs font-black inline-flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
+          >
+            <ClipboardCheck className="w-3.5 h-3.5 text-[#E6A916]" />
+            <span>Open Attendance Console</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+          <div className="p-3 rounded-2xl bg-[#FAF7F0] border border-stone-200">
+            <div className="text-[10px] font-bold uppercase text-stone-500">Today&apos;s Programmes</div>
+            <div className="text-lg font-serif font-black text-stone-900 mt-0.5">
+              {dashboard?.offStageAttendanceSummary?.todayProgrammes?.length || 0}
+            </div>
+            <div className="text-[10px] text-stone-500">{dashboard?.offStageAttendanceSummary?.activeDateLabel || 'Scheduled'}</div>
+          </div>
+          <div className="p-3 rounded-2xl bg-[#FAF7F0] border border-stone-200">
+            <div className="text-[10px] font-bold uppercase text-stone-500">Upcoming Sessions</div>
+            <div className="text-lg font-serif font-black text-[#A91F35] mt-0.5">
+              {dashboard?.offStageAttendanceSummary?.upcomingProgrammes?.length || 0}
+            </div>
+            <div className="text-[10px] text-stone-500">Assigned Queue</div>
+          </div>
+          <div className="p-3 rounded-2xl bg-[#FAF7F0] border border-stone-200">
+            <div className="text-[10px] font-bold uppercase text-stone-500">Enrolled Count</div>
+            <div className="text-lg font-serif font-black text-stone-900 mt-0.5">
+              {dashboard?.offStageAttendanceSummary?.totalParticipants || 0}
+            </div>
+            <div className="text-[10px] text-stone-500">Real Student Records</div>
+          </div>
+          <div className="p-3 rounded-2xl bg-[#FAF7F0] border border-stone-200">
+            <div className="text-[10px] font-bold uppercase text-stone-500">Attendance Progress</div>
+            <div className="text-lg font-serif font-black text-emerald-700 mt-0.5">
+              {dashboard?.offStageAttendanceSummary?.overallCompletionPct || 0}%
+            </div>
+            <div className="text-[10px] text-stone-500">
+              {dashboard?.offStageAttendanceSummary?.totalPresent || 0}P • {dashboard?.offStageAttendanceSummary?.totalAbsent || 0}A
+            </div>
+          </div>
+          <div className="p-3 rounded-2xl bg-[#FAF7F0] border border-stone-200">
+            <div className="text-[10px] font-bold uppercase text-stone-500">Attendance Reports</div>
+            <div className="text-lg font-serif font-black text-stone-900 mt-0.5">
+              {dashboard?.offStageAttendanceSummary?.completedReportsCount || 0} / {dashboard?.offStageAttendanceSummary?.totalScheduled || 0}
+            </div>
+            <div className="text-[10px] text-amber-700 font-semibold">
+              {dashboard?.offStageAttendanceSummary?.pendingReportsCount || 0} Pending
+            </div>
+          </div>
+        </div>
+
+        {(dashboard?.offStageAttendanceSummary?.todayProgrammes?.length > 0 ||
+          dashboard?.offStageAttendanceSummary?.upcomingProgrammes?.length > 0) && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+            {[
+              ...(dashboard?.offStageAttendanceSummary?.todayProgrammes || []),
+              ...(dashboard?.offStageAttendanceSummary?.upcomingProgrammes || [])
+            ]
+              .slice(0, 4)
+              .map((sh) => (
+                <div
+                  key={sh.scheduleId}
+                  className="p-3.5 rounded-2xl bg-stone-50 border border-stone-200 flex items-center justify-between gap-3 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="font-bold text-stone-900 truncate">
+                      {sh.schedule.programmeCode} — {sh.schedule.programmeName}
+                    </div>
+                    <div className="text-[11px] text-stone-500 mt-0.5">
+                      {sh.schedule.date} • Report: <strong>{sh.schedule.reportingTime}</strong> • Participants:{' '}
+                      <strong>{sh.summary.totalRegistered}</strong>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateHandler('attendance')}
+                    className="px-3 py-1.5 rounded-xl bg-white border border-stone-300 hover:border-[#A91F35] text-[#A91F35] font-black text-[11px] shrink-0 cursor-pointer"
+                  >
+                    {sh.status === 'Submitted' || sh.status === 'Verified' ? 'View PDF' : `${sh.summary.completionPercentage}% • Mark`}
+                  </button>
+                </div>
+              ))}
+          </div>
+        )}
       </div>
 
       {/* 3. CURRENT STAGE ACTIVITY & UPCOMING SESSIONS */}

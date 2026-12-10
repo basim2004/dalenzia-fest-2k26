@@ -44,6 +44,12 @@ service cloud.firestore {
         : (staffDocExists() ? staffDoc().get('judgeId', '') : '');
     }
 
+    function callerStageId() {
+      return isAuthenticated() && ('stageId' in request.auth.token) && request.auth.token.stageId is string
+        ? request.auth.token.stageId
+        : (staffDocExists() ? staffDoc().get('stageId', '') : '');
+    }
+
     function isMainAdmin() {
       return isAuthenticated() && callerRole() in ['admin', 'main_admin', 'super_admin', 'developer'];
     }
@@ -243,6 +249,45 @@ service cloud.firestore {
     match /stages/{stageId} {
       allow read: if isAuthenticated();
       allow create, update, delete: if isConvener() && hasNoPlaintextPassword();
+    }
+
+    // =========================================================================
+    // OFF STAGE PROGRAMME SCHEDULES & STAGE-SCOPED ATTENDANCE RECORDS
+    // =========================================================================
+    match /off_stage_schedules/{scheduleId} {
+      allow read: if isConvener() || (
+        isStageController() &&
+        callerStageId() != '' &&
+        resource.data.get('stageId', '') == callerStageId()
+      );
+      allow create, update, delete: if isConvener() && hasNoPlaintextPassword();
+    }
+
+    match /off_stage_attendance/{attendanceId} {
+      allow read: if isConvener() || (
+        isStageController() &&
+        callerStageId() != '' &&
+        resource.data.get('stageId', '') == callerStageId()
+      );
+      allow create: if hasNoPlaintextPassword() && (
+        isConvener() || (
+          isStageController() &&
+          callerStageId() != '' &&
+          request.resource.data.get('stageId', '') == callerStageId() &&
+          request.resource.data.get('status', 'Draft') in ['Draft', 'Saved', 'Submitted']
+        )
+      );
+      allow update: if hasNoPlaintextPassword() && (
+        isConvener() || (
+          isStageController() &&
+          callerStageId() != '' &&
+          resource.data.get('stageId', '') == callerStageId() &&
+          request.resource.data.get('stageId', '') == callerStageId() &&
+          resource.data.get('status', 'Draft') in ['Draft', 'Saved', 'Reopened', 'Returned'] &&
+          request.resource.data.get('status', 'Draft') in ['Draft', 'Saved', 'Submitted']
+        )
+      );
+      allow delete: if isMainAdmin();
     }
 
     match /central_programmes/{progId} {

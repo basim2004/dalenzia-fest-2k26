@@ -177,10 +177,10 @@ export default function StageScheduleView({ stageId, stageInfo, onNavigate }) {
 
                   {isComp && onNavigate && (
                     <button
-                      onClick={() => onNavigate('calling')}
+                      onClick={() => onNavigate(item.isOffStageAttendance ? 'attendance' : 'calling')}
                       className="inline-flex items-center gap-1 text-xs font-bold text-[#A91F35] hover:text-[#8B1A2C]"
                     >
-                      <span>Stage Calling</span>
+                      <span>{item.isOffStageAttendance ? 'Off Stage Attendance' : 'Stage Calling'}</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   )}

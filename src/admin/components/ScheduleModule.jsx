@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { festivalStore } from '../data/festivalStore';
 import { generateProgrammeSchedulePdf } from '../../services/dalenziaPdfReportService';
+import OffStageOperationsPanel from '../../components/OffStageOperationsPanel';
 
 const STATUS_CONFIG = {
   Scheduled: { bg: 'bg-blue-50', text: 'text-blue-700', border: 'border-blue-200', dot: 'bg-blue-500' },
@@ -457,6 +458,18 @@ export default function ScheduleModule({ activeSection }) {
           >
             <FileText className="w-4 h-4" />
             <span>Directory Table</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('offstage')}
+            className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+              activeTab === 'offstage'
+                ? 'bg-[#E6A916] text-[#A91F35] shadow-md font-black'
+                : 'text-white/90 hover:bg-white/10 border border-white/20'
+            }`}
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            <span>Off Stage &amp; Attendance</span>
           </button>
         </div>
       </div>
@@ -1497,6 +1510,14 @@ export default function ScheduleModule({ activeSection }) {
             </table>
           </div>
         </div>
+      )}
+
+      {/* OFF STAGE SCHEDULING & STAGE ATTENDANCE REPORTS */}
+      {activeTab === 'offstage' && (
+        <OffStageOperationsPanel
+          actorInfo={{ role: 'MAIN_ADMIN', name: 'Main Admin', id: 'MAIN_ADMIN' }}
+          initialSubView="scheduling"
+        />
       )}
 
       {/* ========================================================================= */}

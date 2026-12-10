@@ -4,7 +4,7 @@ import {
   LayoutDashboard, CalendarDays, Trophy, Hash, Sparkles, Volume2,
   Tv, ShieldCheck, FileText, Settings, LogOut, Menu,
   X, ExternalLink, Globe, Mic2, MapPin, Radio,
-  Clock, Monitor, LifeBuoy
+  Clock, Monitor, LifeBuoy, ClipboardCheck
 } from 'lucide-react';
 
 export default function StageControllerLayout({
@@ -33,6 +33,7 @@ export default function StageControllerLayout({
     { id: 'dashboard', name: 'Stage Dashboard', icon: LayoutDashboard },
     { id: 'schedule', name: 'Stage Schedule', icon: CalendarDays },
     { id: 'competitions', name: 'Stage Competitions', icon: Trophy },
+    { id: 'attendance', name: 'Off Stage Attendance', icon: ClipboardCheck, highlight: true },
     { id: 'codes', name: 'Participant Code Letters', icon: Hash },
     { id: 'draw', name: 'Live Random Code Draw', icon: Sparkles, highlight: true },
     { id: 'calling', name: 'Participant Calling', icon: Volume2, highlight: true },
@@ -192,8 +193,12 @@ export default function StageControllerLayout({
               <h1 className="text-sm sm:text-lg font-serif font-black text-stone-900 leading-tight truncate sm:whitespace-normal">
                 {currentTab === 'dashboard'
                   ? `${session?.shortName || session?.stageName || 'Stage'} • Operations Hub`
+                  : currentTab === 'schedule'
+                  ? 'Official Stage Session Schedule'
                   : currentTab === 'competitions'
                   ? 'Stage Competition Management'
+                  : currentTab === 'attendance'
+                  ? 'Off Stage Participant Attendance & PDF Reports'
                   : currentTab === 'codes'
                   ? 'Participant Code Letter Management'
                   : currentTab === 'draw'

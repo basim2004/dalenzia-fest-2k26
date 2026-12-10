@@ -19,8 +19,10 @@ import {
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
 import { generateProgrammeSchedulePdf } from '../../services/dalenziaPdfReportService';
+import OffStageOperationsPanel from '../../components/OffStageOperationsPanel';
 
 export default function ConvenerSchedule() {
+  const [scheduleSection, setScheduleSection] = useState('master'); // 'master' | 'offstage'
   const [schedules, setSchedules] = useState(() => festivalStore.getProgrammeSchedules());
   const [programmes, setProgrammes] = useState(() => festivalStore.getProgrammes());
   const [stages, setStages] = useState(() => festivalStore.getProgrammeStages());
@@ -209,6 +211,37 @@ export default function ConvenerSchedule() {
         )}
       </AnimatePresence>
 
+      {/* Section Toggle: Master Stage Schedule vs Off Stage Competitions & Attendance */}
+      <div className="bg-white rounded-2xl p-2 border border-stone-200 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setScheduleSection('master')}
+          className={`px-4 py-2 rounded-xl text-xs font-black cursor-pointer ${
+            scheduleSection === 'master' ? 'bg-[#A91F35] text-white' : 'text-stone-700 hover:bg-stone-100'
+          }`}
+        >
+          Master Festival Sessions ({schedules.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setScheduleSection('offstage')}
+          className={`px-4 py-2 rounded-xl text-xs font-black cursor-pointer ${
+            scheduleSection === 'offstage' ? 'bg-[#A91F35] text-white' : 'text-stone-700 hover:bg-stone-100'
+          }`}
+        >
+          Off Stage Programme Scheduling &amp; Stage Attendance Reports
+        </button>
+      </div>
+
+      {scheduleSection === 'offstage' && (
+        <OffStageOperationsPanel
+          actorInfo={{ role: 'CONVENER', name: 'Festival Convener', id: 'CONVENER' }}
+          initialSubView="scheduling"
+        />
+      )}
+
+      {scheduleSection === 'master' && (
+      <>
       {/* Filter and Search Bar */}
       <div className="bg-white rounded-2xl p-4 border border-stone-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="relative flex-1">
@@ -486,6 +519,8 @@ export default function ConvenerSchedule() {
           </div>
         )}
       </AnimatePresence>
+      </>
+      )}
     </div>
   );
 }

@@ -15,9 +15,12 @@ import {
   X,
   Save,
   RotateCcw,
-  Layers
+  Layers,
+  Calendar,
+  ClipboardCheck
 } from 'lucide-react';
 import { festivalStore } from '../admin/data/festivalStore';
+import OffStageOperationsPanel from './OffStageOperationsPanel';
 
 export default function StageManagementModule({ actorSession = null, portalRole = 'MAIN_ADMIN' }) {
   const [stages, setStages] = useState(() => festivalStore.getProgrammeStages());
@@ -345,7 +348,9 @@ export default function StageManagementModule({ actorSession = null, portalRole 
         {[
           { id: 'stages', label: `Stage Configuration (${stages.length})`, icon: Layers },
           { id: 'controllers', label: `Controller Accounts (${controllers.length})`, icon: Shield },
-          { id: 'rules', label: 'Stage Rules & Instructions', icon: FileText }
+          { id: 'rules', label: 'Stage Rules & Instructions', icon: FileText },
+          { id: 'offstage_scheduling', label: 'Off Stage Programme Scheduling', icon: Calendar },
+          { id: 'offstage_attendance', label: 'Stage Attendance Reports & PDFs', icon: ClipboardCheck }
         ].map(tab => {
           const Icon = tab.icon;
           const active = activeSection === tab.id;
@@ -612,6 +617,14 @@ export default function StageManagementModule({ actorSession = null, portalRole 
             </form>
           )}
         </div>
+      )}
+
+      {/* TAB 4 & 5: OFF STAGE PROGRAMME SCHEDULING & STAGE ATTENDANCE REPORTS */}
+      {(activeSection === 'offstage_scheduling' || activeSection === 'offstage_attendance') && (
+        <OffStageOperationsPanel
+          actorInfo={actorInfo}
+          initialSubView={activeSection === 'offstage_attendance' ? 'attendance' : 'scheduling'}
+        />
       )}
 
       {/* STAGE ADD/EDIT MODAL */}
