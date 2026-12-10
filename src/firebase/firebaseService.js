@@ -673,6 +673,27 @@ export function subscribeToEvaluations(onUpdate, onError, scope = {}) {
   }
 }
 
+export async function deleteEvaluationFromFirebase(evalId) {
+  try {
+    if (!evalId) return { success: false, error: "Invalid evaluation ID" };
+    const docId = String(evalId);
+    if (isIsolatedTestEnv()) {
+      const adapter = getMockFirestoreAdapter();
+      if (adapter?.deleteEvaluation) {
+        return await adapter.deleteEvaluation(docId);
+      }
+      return { success: true };
+    }
+    if (!db) return { success: false, error: "Firebase Firestore is not initialized" };
+    const { deleteDoc } = await import("firebase/firestore");
+    await deleteDoc(doc(db, COLLECTIONS.EVALUATIONS, docId));
+    return { success: true };
+  } catch (error) {
+    console.warn("Evaluation delete fallback:", error.message);
+    return { success: false, error: error.message };
+  }
+}
+
 /**
  * Sync official published result poster / verification state to Firestore
  */
@@ -742,6 +763,27 @@ export function subscribeToPublishedResults(onUpdate, onError) {
     });
   } catch (error) {
     return () => {};
+  }
+}
+
+export async function deletePublishedResultFromFirebase(resId) {
+  try {
+    if (!resId) return { success: false, error: "Invalid published result ID" };
+    const docId = String(resId);
+    if (isIsolatedTestEnv()) {
+      const adapter = getMockFirestoreAdapter();
+      if (adapter?.deletePublishedResult) {
+        return await adapter.deletePublishedResult(docId);
+      }
+      return { success: true };
+    }
+    if (!db) return { success: false, error: "Firebase Firestore is not initialized" };
+    const { deleteDoc } = await import("firebase/firestore");
+    await deleteDoc(doc(db, COLLECTIONS.PUBLISHED_RESULTS, docId));
+    return { success: true };
+  } catch (error) {
+    console.warn("Published result delete fallback:", error.message);
+    return { success: false, error: error.message };
   }
 }
 

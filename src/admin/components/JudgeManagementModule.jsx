@@ -36,6 +36,7 @@ import {
 import { festivalStore } from '../data/festivalStore';
 import { normalizeCategoryName, normalizeClassification, isGroupOrGeneralProgramme } from '../data/scoringEngine';
 import CompetitionJudgeControlPanel from './CompetitionJudgeControlPanel';
+import DemoResultCleanupModal from '../../components/DemoResultCleanupModal';
 
 export default function JudgeManagementModule({ initialTab = 'dashboard', actorSession = null, portalRole = 'admin' }) {
   // Navigation tabs matching Section 14
@@ -73,6 +74,7 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
   const [posterViewMode, setPosterViewMode] = useState('active');
   const [previewPosterItem, setPreviewPosterItem] = useState(null);
   const [notificationToast, setNotificationToast] = useState(null);
+  const [isDemoCleanupOpen, setIsDemoCleanupOpen] = useState(false);
 
   // Assignment view sub-toggle: 'judge-wise' | 'programme-wise'
   const [assignmentViewMode, setAssignmentViewMode] = useState('programme-wise');
@@ -446,6 +448,18 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
               <Plus className="w-4 h-4 text-[#E6A916]" />
               <span>Add New Judge</span>
             </button>
+
+            {portalRole !== 'convener' && (
+              <button
+                type="button"
+                onClick={() => setIsDemoCleanupOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-300 transition-all cursor-pointer"
+                title="Audit & clean demo test results without deleting competition programmes"
+              >
+                <RefreshCw className="w-3.5 h-3.5 text-[#A91F35]" />
+                <span>Clean Test Results</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -2266,6 +2280,20 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
           </div>
         )}
       </AnimatePresence>
+
+      <DemoResultCleanupModal
+        isOpen={isDemoCleanupOpen}
+        onClose={() => setIsDemoCleanupOpen(false)}
+        actorSession={actorSession}
+        onRestored={(res) => {
+          setStoreData({ ...festivalStore.loadData() });
+          setNotificationToast({
+            type: 'success',
+            msg: `Cleaned demo test results for ${res.restoredCompetitions.map(c => c.code).join(', ')} without deleting programmes.`
+          });
+          setTimeout(() => setNotificationToast(null), 4000);
+        }}
+      />
     </div>
   );
 }

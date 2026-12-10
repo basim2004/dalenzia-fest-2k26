@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { festivalStore } from '../data/festivalStore';
 import MarksConfigurationTab from './MarksConfigurationTab';
+import DemoResultCleanupModal from '../../components/DemoResultCleanupModal';
 
 export default function ScoringCalculatorModule({ activeSection }) {
   // Navigation tabs: 'dashboard' | 'calculator' | 'verification' | 'publishing' | 'standings' | 'corrections' | 'reports'
@@ -51,6 +52,7 @@ export default function ScoringCalculatorModule({ activeSection }) {
   const [isRejectModalOpen, setIsRejectModalOpen] = useState(false);
   const [activeEvalToReject, setActiveEvalToReject] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [isDemoCleanupModalOpen, setIsDemoCleanupModalOpen] = useState(false);
 
   // UI state
   const [successToast, setSuccessToast] = useState('');
@@ -240,6 +242,15 @@ export default function ScoringCalculatorModule({ activeSection }) {
             >
               <Download className="w-4 h-4" />
               Export Tabulation (CSV)
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsDemoCleanupModalOpen(true)}
+              className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white/10 hover:bg-white/20 border border-amber-300/40 text-amber-200 font-bold text-xs backdrop-blur-md transition-all cursor-pointer"
+              title="Inspect & remove test/demo results while preserving competition programmes"
+            >
+              <RotateCcw className="w-4 h-4" />
+              Restore / Clean Test Results
             </button>
           </div>
         </div>
@@ -1187,6 +1198,15 @@ export default function ScoringCalculatorModule({ activeSection }) {
           </div>
         </div>
       )}
+
+      <DemoResultCleanupModal
+        isOpen={isDemoCleanupModalOpen}
+        onClose={() => setIsDemoCleanupModalOpen(false)}
+        onRestored={(res) => {
+          showToast(`Restored ${res.restoredCompetitions.length} competition(s) to Pending Judge Marks.`);
+          refreshData();
+        }}
+      />
     </div>
   );
 }

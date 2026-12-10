@@ -42,8 +42,10 @@ import {
   fetchCompetitionsFromFirebase,
   syncEvaluationToFirebase,
   fetchEvaluationsFromFirebase,
+  deleteEvaluationFromFirebase,
   syncPublishedResultToFirebase,
   fetchPublishedResultsFromFirebase,
+  deletePublishedResultFromFirebase,
   syncScoringConfigToFirebase,
   syncCharterMigrationBackupToFirebase,
   subscribeToCompetitions,
@@ -3912,6 +3914,299 @@ class FestivalStore {
     this.saveData();
     this._notify();
     return { success: true, assignment, poster, revertEntry };
+  }
+
+  async inspectDemoResultCleanup({ targetCodes = ['SUB-STG-01', 'SUB-STG-02'], actorSession } = {}) {
+    const actor = this._resolveJudgeControlActor(actorSession);
+    if (actor.role !== 'ADMIN') {
+      throw new Error('Unauthorized: Only Main Admin may inspect or restore demo result testing data.');
+    }
+
+    // Refresh live Firebase state safely where reachable so cloud test records are included
+    try {
+      const [evRes, pubRes, compRes] = await Promise.all([
+        fetchEvaluationsFromFirebase().catch(() => ({ success: false })),
+        fetchPublishedResultsFromFirebase().catch(() => ({ success: false })),
+        fetchCompetitionsFromFirebase().catch(() => ({ success: false }))
+      ]);
+
+      if (evRes?.success && Array.isArray(evRes.evaluations)) {
+        const evMap = new Map((this.data.submittedEvaluations || []).map(e => [e.id, e]));
+        evRes.evaluations.forEach(ev => {
+          if (ev && ev.id) evMap.set(ev.id, ev);
+        });
+        this.data.submittedEvaluations = Array.from(evMap.values());
+      }
+      if (pubRes?.success && Array.isArray(pubRes.results)) {
+        const pubMap = new Map((this.data.resultPosters || []).map(p => [p.competitionId || p.id, p]));
+        pubRes.results.forEach(pr => {
+          const key = pr?.competitionId || pr?.id;
+          if (key) pubMap.set(key, pr);
+        });
+        this.data.resultPosters = Array.from(pubMap.values());
+      }
+      if (compRes?.success && Array.isArray(compRes.competitions) && compRes.competitions.length > 0) {
+        const compMap = new Map((this.data.programmeAssignments || []).map(a => [a.id, a]));
+        compRes.competitions.forEach(c => {
+          if (c && c.id && compMap.has(c.id)) {
+            compMap.set(c.id, { ...compMap.get(c.id), ...c });
+          }
+        });
+        this.data.programmeAssignments = Array.from(compMap.values());
+      }
+    } catch {
+      // Non-fatal offline fallback
+    }
+
+    const codeSet = new Set((targetCodes || []).map(c => String(c || '').trim().toUpperCase()).filter(Boolean));
+    const items = [];
+    const affectedSnapshot = {
+      generatedAt: new Date().toISOString(),
+      evaluations: [],
+      posters: [],
+      competitions: [],
+      teams: JSON.parse(JSON.stringify(this.data.teams || []))
+    };
+
+    (this.data.programmeAssignments || []).forEach(a => {
+      if (!a) return;
+      const cid = String(a.competitionId || a.id);
+      const code = String(a.competitionCode || a.code || '').toUpperCase();
+      const title = a.competitionTitle || a.title || a.name || code;
+
+      const linkedEvals = (this.data.submittedEvaluations || []).filter(
+        e => e && (e.competitionId === cid || e.assignmentId === a.id || String(e.competitionCode || '').toUpperCase() === code)
+      );
+      const linkedPosters = (this.data.resultPosters || []).filter(
+        p => p && (p.competitionId === cid || p.id === cid || String(p.competitionCode || '').toUpperCase() === code)
+      );
+
+      const workflowState = this.getCompetitionWorkflowStatus(a);
+      const hasWorkflowState =
+        linkedEvals.length > 0 ||
+        linkedPosters.length > 0 ||
+        Boolean(a.isPublished) ||
+        Boolean(a.wasReverted) ||
+        Boolean(a.needsCorrectionRecalc) ||
+        Boolean(a.calculatedResults) ||
+        Boolean(a.scoringSessionCancelled) ||
+        !['Pending Judge Marks', 'Assigned', 'Upcoming', 'Available'].includes(String(a.resultStatus || a.status || 'Pending Judge Marks'));
+
+      if (!hasWorkflowState) return;
+
+      const candidateNames = new Set();
+      linkedEvals.forEach(ev => {
+        (ev.scores || ev.entries || ev.marks || []).forEach(sc => {
+          if (sc?.studentName || sc?.name) candidateNames.add(sc.studentName || sc.name);
+        });
+      });
+      linkedPosters.forEach(pos => {
+        [pos.firstPrize, pos.secondPrize, pos.thirdPrize].forEach(prz => {
+          if (prz?.studentName || prz?.name) candidateNames.add(prz.studentName || prz.name);
+        });
+      });
+
+      const evidence = [];
+      if (codeSet.has(code)) evidence.push(`Matches reported test session code (${code})`);
+      if (a.wasReverted || String(a.resultStatus || '').toLowerCase().includes('correction') || linkedEvals.some(e => /return|correction|reopen/i.test(String(e.status || '')))) {
+        evidence.push('Contains returned / reverted / correction test state');
+      }
+      if (/test|demo|sample|dummy/i.test(JSON.stringify([a.revertReason, ...linkedEvals.map(e => `${e.remarks || ''} ${e.statusNote || ''}`)]))) {
+        evidence.push('Contains explicit test/demo verification notes');
+      }
+      if (linkedEvals.length > 0) evidence.push(`${linkedEvals.length} evaluation sheet(s)`);
+      if (linkedPosters.length > 0) evidence.push(`${linkedPosters.length} result/poster doc(s)`);
+
+      affectedSnapshot.evaluations.push(...JSON.parse(JSON.stringify(linkedEvals)));
+      affectedSnapshot.posters.push(...JSON.parse(JSON.stringify(linkedPosters)));
+      affectedSnapshot.competitions.push(JSON.parse(JSON.stringify(a)));
+
+      items.push({
+        competitionId: cid,
+        assignmentId: a.id,
+        code,
+        title,
+        category: a.category || '',
+        classification: a.classification || '',
+        workflowStatus: workflowState,
+        rawStatus: a.resultStatus || a.status || '',
+        isPublished: Boolean(a.isPublished),
+        wasReverted: Boolean(a.wasReverted),
+        evaluationIds: linkedEvals.map(e => e.id),
+        posterIds: linkedPosters.map(p => p.competitionId || p.id),
+        candidateNames: Array.from(candidateNames),
+        participantCount: Array.isArray(a.participants) ? a.participants.length : 0,
+        assignedJudgesCount: Array.isArray(a.assignedJudgeIds) ? a.assignedJudgeIds.length : 0,
+        isRecommendedDefault: codeSet.has(code),
+        evidence
+      });
+    });
+
+    items.sort((x, y) => Number(y.isRecommendedDefault) - Number(x.isRecommendedDefault));
+
+    return {
+      success: true,
+      totalActiveCompetitions: (this.data.programmeAssignments || []).length,
+      items,
+      backupSnapshot: affectedSnapshot
+    };
+  }
+
+  async restoreCompetitionsFromDemoResults({ competitionIds = [], clearMatchingAuditLogs = false, actorSession } = {}) {
+    const actor = this._resolveJudgeControlActor(actorSession);
+    if (actor.role !== 'ADMIN') {
+      throw new Error('Unauthorized: Only Main Admin may clean demo results and restore competition status.');
+    }
+
+    const targetIds = new Set((competitionIds || []).map(String).filter(Boolean));
+    if (targetIds.size === 0) {
+      throw new Error('Select at least one competition whose test results should be cleared.');
+    }
+
+    const restoredCompetitions = [];
+    const evalsToDelete = [];
+    const postersToDelete = [];
+
+    const matchedAssignments = (this.data.programmeAssignments || []).filter(
+      a => a && (targetIds.has(String(a.competitionId)) || targetIds.has(String(a.id)) || targetIds.has(String(a.competitionCode || a.code || '')))
+    );
+
+    if (matchedAssignments.length === 0) {
+      throw new Error('No matching competition records found to restore.');
+    }
+
+    const matchedKeys = new Set();
+    matchedAssignments.forEach(a => {
+      if (a.id) matchedKeys.add(String(a.id));
+      if (a.competitionId) matchedKeys.add(String(a.competitionId));
+      if (a.competitionCode) matchedKeys.add(String(a.competitionCode));
+      if (a.code) matchedKeys.add(String(a.code));
+    });
+
+    // 1. Identify ONLY evaluations belonging to the selected test competitions (never touch unrelated competitions)
+    this.data.submittedEvaluations = (this.data.submittedEvaluations || []).filter(ev => {
+      if (!ev) return false;
+      const belongs =
+        matchedKeys.has(String(ev.competitionId || '')) ||
+        matchedKeys.has(String(ev.assignmentId || '')) ||
+        matchedKeys.has(String(ev.competitionCode || ''));
+      if (belongs) {
+        evalsToDelete.push(ev.id);
+        return false;
+      }
+      return true;
+    });
+
+    // 2. Identify ONLY result posters / published results belonging to the selected test competitions
+    this.data.resultPosters = (this.data.resultPosters || []).filter(pos => {
+      if (!pos) return false;
+      const belongs =
+        matchedKeys.has(String(pos.competitionId || '')) ||
+        matchedKeys.has(String(pos.id || '')) ||
+        matchedKeys.has(String(pos.competitionCode || ''));
+      if (belongs) {
+        postersToDelete.push(pos.competitionId || pos.id);
+        return false;
+      }
+      return true;
+    });
+
+    // 3. Remove linked correction history & published version history for those competitions only
+    this.data.resultCorrectionHistory = (this.data.resultCorrectionHistory || []).filter(
+      h => h && !matchedKeys.has(String(h.competitionId || ''))
+    );
+    this.data.publishedResultsHistory = (this.data.publishedResultsHistory || []).filter(
+      h => h && !matchedKeys.has(String(h.competitionId || ''))
+    );
+
+    if (clearMatchingAuditLogs) {
+      this.data.auditLogs = (this.data.auditLogs || []).filter(log => {
+        if (!log) return false;
+        const action = String(log.action || '');
+        const details = String(log.details || log.message || '');
+        const isResultAction = /EVALUATION|MARK|RESULT|PUBLISH|REVERT|VERIFY|APPROV|CORRECTION|SESSION/i.test(action);
+        const mentionsTarget = Array.from(matchedKeys).some(k => k && details.includes(k));
+        return !(isResultAction && mentionsTarget);
+      });
+    }
+
+    // 4. Restore competition workflow/result fields ONLY while preserving programme master, judges & participants
+    matchedAssignments.forEach(a => {
+      const hasJudges = Array.isArray(a.assignedJudgeIds) && a.assignedJudgeIds.length > 0;
+      a.isPublished = false;
+      a.publishedAt = null;
+      a.publishedBy = null;
+      a.publishVersion = 0;
+      a.wasReverted = false;
+      a.needsCorrectionRecalc = false;
+      a.revertReason = '';
+      a.revertedAt = null;
+      a.revertedBy = null;
+      a.convenerApproved = false;
+      a.adminApproved = false;
+      a.approvedByRole = null;
+      a.approvedByName = null;
+      a.approvedAt = null;
+      a.scoringSessionCancelled = false;
+      a.cancelledAt = null;
+      a.cancelledBy = null;
+      a.cancelReason = '';
+      a.calculatedResults = null;
+      a.publicationHistory = [];
+      a.correctionHistory = [];
+      a.calculationStatus = 'Pending Judge Marks';
+      a.resultStatus = 'Pending Judge Marks';
+      a.verificationStatus = 'Not Submitted';
+      a.status = hasJudges ? 'Assigned' : 'Pending Judge Marks';
+
+      this.recalculateCompetitionWorkflow(a.competitionId || a.id, { silent: true, skipFirebaseSync: true });
+      restoredCompetitions.push({
+        id: a.id,
+        competitionId: a.competitionId,
+        code: a.competitionCode || a.code,
+        title: a.competitionTitle || a.title,
+        resultStatus: a.resultStatus,
+        calculationStatus: a.calculationStatus,
+        participantCount: Array.isArray(a.participants) ? a.participants.length : 0,
+        assignedJudgesCount: Array.isArray(a.assignedJudgeIds) ? a.assignedJudgeIds.length : 0
+      });
+    });
+
+    // 5. Reconcile judge submittedCompIds cleanly while keeping assignedCompIds untouched
+    (this.data.judges || []).forEach(j => {
+      if (!j) return;
+      if (Array.isArray(j.submittedCompIds)) {
+        j.submittedCompIds = j.submittedCompIds.filter(cid => !matchedKeys.has(String(cid)));
+      }
+      j.evaluationStatus = (j.submittedCompIds && j.submittedCompIds.length > 0) ? 'In Progress' : 'Not Started';
+    });
+
+    // 6. Execute Firebase deletes & competition master state updates in parallel
+    await Promise.all([
+      ...evalsToDelete.map(eid => deleteEvaluationFromFirebase(eid).catch(() => {})),
+      ...postersToDelete.map(pid => deletePublishedResultFromFirebase(pid).catch(() => {})),
+      ...matchedAssignments.map(a => syncCompetitionToFirebase(a).catch(() => {}))
+    ]);
+
+    // 7. Recalculate team points & rankings ONLY from remaining genuine published results
+    this.recalculateApprovedTeamPoints();
+    this.recalculateTeamRankings();
+
+    this.addAuditLog(
+      'DEMO_RESULTS_RESTORED',
+      `Cleared ${evalsToDelete.length} demo evaluation(s) & ${postersToDelete.length} poster(s); restored ${restoredCompetitions.map(c => c.code || c.competitionId).join(', ')} to Pending Judge Marks`,
+      actor.name
+    );
+
+    this.saveData();
+    this._notify();
+
+    return {
+      success: true,
+      removedEvaluationsCount: evalsToDelete.length,
+      removedPostersCount: postersToDelete.length,
+      restoredCompetitions
+    };
   }
 
   cancelCompetitionScoringSession(competitionId, { reason = '', actorSession } = {}) {
