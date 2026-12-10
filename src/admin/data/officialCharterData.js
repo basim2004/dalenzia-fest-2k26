@@ -528,7 +528,7 @@ export function createDefaultProgrammeAssignments() {
   return OFFICIAL_CHARTER_PROGRAMMES.map((p, idx) => {
     const isGeneral = p.category === 'General';
     const isOffStage = p.classification === 'Off Stage';
-    const stageId = isOffStage ? 'STG-03' : (isGeneral ? 'STG-01' : (idx % 2 === 0 ? 'STG-01' : 'STG-02'));
+    const stageId = isOffStage ? '' : (isGeneral ? 'STG-01' : (idx % 2 === 0 ? 'STG-01' : 'STG-02'));
     const stageName = '';
 
     const criteria = p.evaluationCriteria || getDefaultCriteria(p.name, isGeneral ? 'General' : p.classification);

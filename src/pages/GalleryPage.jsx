@@ -150,7 +150,7 @@ export default function GalleryPage({
             </div>
 
             <h2 className="text-2xl sm:text-3xl font-serif font-black text-stone-900 leading-tight">
-              Cordova Grand Stage Official Transmission
+              Official Festival Stage Transmission
             </h2>
 
             <p className="text-xs sm:text-sm text-stone-600 leading-relaxed font-normal">

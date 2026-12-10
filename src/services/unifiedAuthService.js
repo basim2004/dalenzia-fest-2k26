@@ -378,6 +378,21 @@ export async function unifiedLogin(username, password, expectedRole) {
 
   const parsed = parsePortalUsername(cleanUsername);
 
+  const normalizedLoginCheck = cleanUsername.toLowerCase();
+  if (
+    normalizedLoginCheck === "stage03@stagecontroller" ||
+    normalizedLoginCheck === "stage04@stagecontroller" ||
+    normalizedLoginCheck === "stage05@stagecontroller" ||
+    normalizedLoginCheck === "controller3@dalenziafest.in" ||
+    normalizedLoginCheck === "controller4@dalenziafest.in" ||
+    normalizedLoginCheck === "controller5@dalenziafest.in"
+  ) {
+    return {
+      success: false,
+      error: "This demo Stage Controller account has been decommissioned and removed."
+    };
+  }
+
   if (!parsed.domain || !parsed.role) {
     const roleHints = {
       [PORTAL_ROLES.MAIN_ADMIN]: "username@admin",
@@ -1063,6 +1078,25 @@ export async function fetchLiveSystemAccountRegister({ actorRole = null } = {}) 
 
   staffRoleDocs.forEach((sr) => {
     if (matchedUids.has(sr.uid)) return;
+    const srLogin = String(sr.loginUsername || "").trim().toLowerCase();
+    const srEmail = String(sr.email || "").trim().toLowerCase();
+    const srName = String(sr.name || "").trim().toLowerCase();
+    if (
+      srLogin === "stage03@stagecontroller" ||
+      srLogin === "stage04@stagecontroller" ||
+      srLogin === "stage05@stagecontroller" ||
+      srEmail.startsWith("stage03.stagecontroller@") ||
+      srEmail.startsWith("stage04.stagecontroller@") ||
+      srEmail.startsWith("stage05.stagecontroller@") ||
+      srEmail === "controller3@dalenziafest.in" ||
+      srEmail === "controller4@dalenziafest.in" ||
+      srEmail === "controller5@dalenziafest.in" ||
+      srName === "usthad zainul abid" ||
+      srName === "sayyid munir thangal" ||
+      srName === "usthad basheer hudawi"
+    ) {
+      return;
+    }
     const roleMap = {
       main_admin: "MAIN_ADMIN",
       super_admin: "MAIN_ADMIN",

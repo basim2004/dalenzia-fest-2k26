@@ -1043,7 +1043,7 @@ export default function AnnouncementsModule({ activeSection }) {
                     required
                     value={form.title}
                     onChange={(e) => setForm(f => ({ ...f, title: e.target.value }))}
-                    placeholder="e.g. Schedule Calibration for Cordova Stage Inauguration"
+                    placeholder="e.g. Schedule Calibration for Stage 01 Inauguration"
                     className="w-full text-xs px-3 py-2 rounded-lg border border-stone-200 bg-stone-50 focus:bg-white focus:outline-none focus:border-[#A91F35]"
                   />
                 </div>

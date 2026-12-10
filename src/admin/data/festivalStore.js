@@ -97,6 +97,69 @@ export const FESTIVAL_DATE_CONFIG = {
   day3: 'Dec 23, 2026'
 };
 
+const CALENDAR_MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export function parseOffStageCalendarDate(rawDate) {
+  const s = String(rawDate || '').trim();
+  if (!s) return null;
+
+  // Match strict ISO YYYY-MM-DD
+  const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (isoMatch) {
+    const year = Number(isoMatch[1]);
+    const month = Number(isoMatch[2]) - 1;
+    const day = Number(isoMatch[3]);
+    const dt = new Date(year, month, day);
+    if (dt.getFullYear() === year && dt.getMonth() === month && dt.getDate() === day) {
+      return dt;
+    }
+    return null;
+  }
+
+  // Match Month DD, YYYY (e.g. "Dec 15, 2026" or "December 15, 2026")
+  const namedMatch = s.match(/^([A-Za-z]+)\s+(\d{1,2}),\s*(\d{4})$/);
+  if (namedMatch) {
+    const mKey = namedMatch[1].slice(0, 3).toLowerCase();
+    const month = CALENDAR_MONTH_NAMES.findIndex(m => m.toLowerCase() === mKey);
+    const day = Number(namedMatch[2]);
+    const year = Number(namedMatch[3]);
+    if (month !== -1) {
+      const dt = new Date(year, month, day);
+      if (dt.getFullYear() === year && dt.getMonth() === month && dt.getDate() === day) {
+        return dt;
+      }
+    }
+    return null;
+  }
+
+  // Strict fallback only if standard Month/Year date pattern parses cleanly without invalid day/month overflow
+  if (/^\d{4}[/-]\d{1,2}[/-]\d{1,2}$/.test(s) || /^[A-Za-z]+\s+\d{1,2}\s+\d{4}$/.test(s)) {
+    const parsed = new Date(s);
+    if (!Number.isNaN(parsed.getTime())) {
+      return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+    }
+  }
+  return null;
+}
+
+export function normalizeOffStageScheduleDate(rawDate) {
+  const dt = parseOffStageCalendarDate(rawDate);
+  if (!dt) return '';
+  const m = CALENDAR_MONTH_NAMES[dt.getMonth()];
+  const d = String(dt.getDate()).padStart(2, '0');
+  const y = dt.getFullYear();
+  return `${m} ${d}, ${y}`;
+}
+
+export function toOffStageIsoDate(rawDate) {
+  const dt = parseOffStageCalendarDate(rawDate);
+  if (!dt) return '';
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export const INITIAL_ADMIN_USERS = [
   {
     id: 'ADM-01',
@@ -279,59 +342,31 @@ export const INITIAL_STAGE_CONTROLLERS = [
     role: 'STAGE_CONTROLLER',
     status: 'Active',
     assignedDate: 'Dec 15, 2026'
-  },
-  {
-    id: 'SC-03',
-    stageId: 'STG-03',
-    stageNumber: '03',
-    stageName: 'Stage 03',
-    name: 'Usthad Zainul Abid',
-    email: 'controller3@dalenziafest.in',
-    username: 'stage03',
-    loginUsername: 'stage03@stagecontroller',
-    password: '+91 98470 50003',
-    initialPassword: '+91 98470 50003',
-    passwordChanged: false,
-    phone: '+91 98470 50003',
-    role: 'STAGE_CONTROLLER',
-    status: 'Active',
-    assignedDate: 'Dec 15, 2026'
-  },
-  {
-    id: 'SC-04',
-    stageId: 'STG-04',
-    stageNumber: '04',
-    stageName: 'Stage 04',
-    name: 'Sayyid Munir Thangal',
-    email: 'controller4@dalenziafest.in',
-    username: 'stage04',
-    loginUsername: 'stage04@stagecontroller',
-    password: '+91 98470 50004',
-    initialPassword: '+91 98470 50004',
-    passwordChanged: false,
-    phone: '+91 98470 50004',
-    role: 'STAGE_CONTROLLER',
-    status: 'Active',
-    assignedDate: 'Dec 15, 2026'
-  },
-  {
-    id: 'SC-05',
-    stageId: 'STG-05',
-    stageNumber: '05',
-    stageName: 'Stage 05',
-    name: 'Usthad Basheer Hudawi',
-    email: 'controller5@dalenziafest.in',
-    username: 'stage05',
-    loginUsername: 'stage05@stagecontroller',
-    password: '+91 98470 50005',
-    initialPassword: '+91 98470 50005',
-    passwordChanged: false,
-    phone: '+91 98470 50005',
-    role: 'STAGE_CONTROLLER',
-    status: 'Active',
-    assignedDate: 'Dec 15, 2026'
   }
 ];
+
+const DEMO_STAGE_CLEANUP_RE = /cordova grand stage|al-farabi heritage hall|ibn khaldun academic hall|media studio preview room|open amphitheatre/i;
+const CONFIRMED_DEMO_CONTROLLER_USERNAMES = new Set(['stage03', 'stage04', 'stage05']);
+const CONFIRMED_DEMO_CONTROLLER_LOGINS = new Set(['stage03@stagecontroller', 'stage04@stagecontroller', 'stage05@stagecontroller']);
+const CONFIRMED_DEMO_CONTROLLER_EMAILS = new Set(['controller3@dalenziafest.in', 'controller4@dalenziafest.in', 'controller5@dalenziafest.in']);
+const CONFIRMED_DEMO_CONTROLLER_NAMES = new Set(['usthad zainul abid', 'sayyid munir thangal', 'usthad basheer hudawi']);
+
+function isConfirmedDemoStageController(sc) {
+  if (!sc || typeof sc !== 'object') return false;
+  const u = String(sc.username || '').trim().toLowerCase();
+  const lu = String(sc.loginUsername || '').trim().toLowerCase();
+  const em = String(sc.email || '').trim().toLowerCase();
+  const nm = String(sc.name || '').trim().toLowerCase();
+  const id = String(sc.id || '').trim().toUpperCase();
+  if (CONFIRMED_DEMO_CONTROLLER_USERNAMES.has(u)) return true;
+  if (CONFIRMED_DEMO_CONTROLLER_LOGINS.has(lu)) return true;
+  if (CONFIRMED_DEMO_CONTROLLER_EMAILS.has(em)) return true;
+  if (CONFIRMED_DEMO_CONTROLLER_NAMES.has(nm)) return true;
+  if (['SC-03', 'SC-04', 'SC-05'].includes(id) && (DEMO_STAGE_CLEANUP_RE.test(String(sc.stageName || '')) || /^stage\s*0?[345]$/i.test(String(sc.stageName || '').trim()))) {
+    return true;
+  }
+  return false;
+}
 
 const INITIAL_OPERATIONAL_ACTIVITIES = [];
 
@@ -1032,25 +1067,88 @@ class FestivalStore {
     if (!currentData.guestCategories || !Array.isArray(currentData.guestCategories) || currentData.guestCategories.length === 0) {
       currentData.guestCategories = INITIAL_DATA.guestCategories;
     }
-    // Preserve genuine configured stages; strip confirmed placeholder demo stage names only
-    const DEMO_STAGE_CLEANUP_RE = /cordova grand stage|al-farabi heritage hall|ibn khaldun academic hall|media studio preview room|open amphitheatre/i;
+    // Preserve genuine configured stages; strip confirmed placeholder demo stage names & demo-only controllers
+    const removedDemoControllerIds = new Set();
+    if (!currentData.stageControllers || !Array.isArray(currentData.stageControllers) || currentData.stageControllers.length === 0) {
+      currentData.stageControllers = JSON.parse(JSON.stringify(INITIAL_STAGE_CONTROLLERS));
+    } else {
+      currentData.stageControllers = currentData.stageControllers
+        .filter(sc => {
+          if (!sc) return false;
+          if (isConfirmedDemoStageController(sc)) {
+            if (sc.id) removedDemoControllerIds.add(String(sc.id));
+            return false;
+          }
+          return true;
+        })
+        .map(sc => {
+          const cleanStageName = DEMO_STAGE_CLEANUP_RE.test(String(sc.stageName || ''))
+            ? (sc.stageId === 'STG-01' ? 'FAJR (فجر)' : (sc.stageId === 'STG-02' ? 'UFUQ (أفق)' : 'Unassigned Stage'))
+            : sc.stageName;
+          if (sc.stageId === 'STG-01' && /^stage\s*0?1$/i.test(String(cleanStageName || '').trim())) {
+            return { ...sc, stageName: 'FAJR (فجر)' };
+          }
+          if (sc.stageId === 'STG-02' && /^stage\s*0?2$/i.test(String(cleanStageName || '').trim())) {
+            return { ...sc, stageName: 'UFUQ (أفق)' };
+          }
+          return cleanStageName !== sc.stageName ? { ...sc, stageName: cleanStageName } : sc;
+        });
+    }
+
     if (!Array.isArray(currentData.programmeStages)) {
       currentData.programmeStages = [];
     } else {
       currentData.programmeStages = currentData.programmeStages
-        .filter(s => s && !DEMO_STAGE_CLEANUP_RE.test(String(s.name || '')) && !DEMO_STAGE_CLEANUP_RE.test(String(s.venue || '')))
+        .filter(s => {
+          if (!s) return false;
+          if (DEMO_STAGE_CLEANUP_RE.test(String(s.name || '')) || DEMO_STAGE_CLEANUP_RE.test(String(s.venue || ''))) {
+            return false;
+          }
+          if (['STG-03', 'STG-04', 'STG-05'].includes(String(s.id || '').toUpperCase()) && removedDemoControllerIds.has(String(s.assignedControllerId || ''))) {
+            return false;
+          }
+          return true;
+        })
         .map(s => {
           const codeUpper = String(s.code || s.id || '').trim().toUpperCase();
           const nameLower = String(s.name || '').trim().toLowerCase();
+          const nextCtrlId = removedDemoControllerIds.has(String(s.assignedControllerId || '')) ? '' : s.assignedControllerId;
+          let updated = nextCtrlId !== s.assignedControllerId ? { ...s, assignedControllerId: nextCtrlId } : s;
           if (codeUpper === 'STG-01' && (nameLower === 'stage 01' || nameLower === 'stage 1' || nameLower === 'fajr')) {
-            return { ...s, name: 'FAJR', arabicName: s.arabicName || 'فجر', color: s.color || '#A91F35' };
+            updated = { ...updated, name: 'FAJR', arabicName: updated.arabicName || 'فجر', color: updated.color || '#A91F35' };
           }
           if (codeUpper === 'STG-02' && (nameLower === 'stage 02' || nameLower === 'stage 2' || nameLower === 'ufuq')) {
-            return { ...s, name: 'UFUQ', arabicName: s.arabicName || 'أفق', color: s.color || '#E6A916' };
+            updated = { ...updated, name: 'UFUQ', arabicName: updated.arabicName || 'أفق', color: updated.color || '#E6A916' };
           }
-          return s;
+          return updated;
         });
     }
+    const remainingStageIds = new Set((currentData.programmeStages || []).map(s => s.id));
+    const scrubOrphanDemoStageLinks = (arr) => {
+      if (!Array.isArray(arr)) return;
+      arr.forEach(item => {
+        if (!item || typeof item !== 'object') return;
+        if (DEMO_STAGE_CLEANUP_RE.test(String(item.stage || ''))) item.stage = '';
+        if (DEMO_STAGE_CLEANUP_RE.test(String(item.venue || ''))) item.venue = '';
+        if (DEMO_STAGE_CLEANUP_RE.test(String(item.stageName || ''))) item.stageName = '';
+        if (['STG-03', 'STG-04', 'STG-05'].includes(String(item.stageId || '').toUpperCase()) && !remainingStageIds.has(item.stageId)) {
+          item.stageId = '';
+        }
+        if (removedDemoControllerIds.has(String(item.assignedControllerId || '')) || ['SC-03', 'SC-04', 'SC-05'].includes(String(item.assignedControllerId || '').toUpperCase()) && removedDemoControllerIds.size > 0) {
+          item.assignedControllerId = '';
+        }
+        if (removedDemoControllerIds.has(String(item.controllerId || '')) || CONFIRMED_DEMO_CONTROLLER_NAMES.has(String(item.controllerName || '').trim().toLowerCase())) {
+          item.controllerId = '';
+          item.controllerName = '';
+        }
+      });
+    };
+    scrubOrphanDemoStageLinks(currentData.competitions);
+    scrubOrphanDemoStageLinks(currentData.programmeAssignments);
+    scrubOrphanDemoStageLinks(currentData.programmeSchedules);
+    scrubOrphanDemoStageLinks(currentData.offStageSchedules);
+    scrubOrphanDemoStageLinks(currentData.operationalActivities);
+
     if (!currentData.galleryCategories || !Array.isArray(currentData.galleryCategories) || currentData.galleryCategories.length === 0) {
       currentData.galleryCategories = INITIAL_DATA.galleryCategories;
     }
@@ -1073,20 +1171,6 @@ class FestivalStore {
     }
     if (!Array.isArray(currentData.offStageAttendance)) {
       currentData.offStageAttendance = [];
-    }
-    if (!currentData.stageControllers || !Array.isArray(currentData.stageControllers) || currentData.stageControllers.length === 0) {
-      currentData.stageControllers = INITIAL_STAGE_CONTROLLERS;
-    } else {
-      currentData.stageControllers = currentData.stageControllers.map(sc => {
-        if (!sc) return sc;
-        if (sc.stageId === 'STG-01' && /^stage\s*0?1$/i.test(String(sc.stageName || '').trim())) {
-          return { ...sc, stageName: 'FAJR (فجر)' };
-        }
-        if (sc.stageId === 'STG-02' && /^stage\s*0?2$/i.test(String(sc.stageName || '').trim())) {
-          return { ...sc, stageName: 'UFUQ (أفق)' };
-        }
-        return sc;
-      });
     }
     if (!currentData.judges || !Array.isArray(currentData.judges) || currentData.judges.length === 0) {
       currentData.judges = INITIAL_DATA.judges;
@@ -1616,15 +1700,19 @@ class FestivalStore {
     });
     this._syncJudgeAssignedCompIdsFromAssignments(currentData);
 
-    // Reconcile Stage Controllers
+    // Reconcile Stage Controllers (strip confirmed demo controllers while preserving genuine UIDs & logins)
     if (!currentData.stageControllers || !Array.isArray(currentData.stageControllers) || currentData.stageControllers.length === 0) {
       currentData.stageControllers = JSON.parse(JSON.stringify(INITIAL_STAGE_CONTROLLERS));
     } else {
-      currentData.stageControllers.forEach((sc, idx) => {
-        sc.loginUsername = `stage0${idx + 1}@stagecontroller`;
-        sc.role = 'STAGE_CONTROLLER';
-        if (!sc.phone) sc.phone = `+91 98470 5000${idx + 1}`;
-      });
+      currentData.stageControllers = currentData.stageControllers
+        .filter(sc => sc && !isConfirmedDemoStageController(sc))
+        .map((sc, idx) => {
+          const fallbackUser = sc.username || `stage0${idx + 1}`;
+          sc.loginUsername = sc.loginUsername || `${fallbackUser}@stagecontroller`;
+          sc.role = 'STAGE_CONTROLLER';
+          if (!sc.phone) sc.phone = `+91 98470 5000${idx + 1}`;
+          return sc;
+        });
     }
 
     // Reconcile Student Accounts with official Student ID as Initial Password
@@ -2075,7 +2163,7 @@ class FestivalStore {
       source: prog.source,
       order: prog.order,
       manuallyActivated: true,
-      stageId: options.stageId || (prog.classification === 'Off Stage' ? 'STG-03' : 'STG-01'),
+      stageId: options.stageId || (prog.classification === 'Off Stage' ? '' : 'STG-01'),
       stage: options.stage || '',
       venue: options.venue || '',
       date: options.date || '2026-12-21',
@@ -11618,7 +11706,11 @@ class FestivalStore {
       this.data.stageControllers[existingIdx] = saved;
       this.addAuditLog('STAGE_CONTROLLER_UPDATED', `Updated Stage Controller ${saved.name} (${saved.loginUsername}) -> ${stageName}`, actorName);
     } else {
-      const nextNum = this.data.stageControllers.length + 1;
+      const existingMax = (this.data.stageControllers || []).reduce((mx, c) => {
+        const n = parseInt(String(c.id || '').replace(/\D/g, ''), 10) || 0;
+        return Math.max(mx, n);
+      }, 5);
+      const nextNum = existingMax + 1;
       const newId = `SC-${String(nextNum).padStart(2, '0')}`;
       const cleanPhone = String(payload.phone || '').trim();
       const initialPass = (payload.password && String(payload.password).trim().length >= 6)
@@ -11679,6 +11771,33 @@ class FestivalStore {
     this.saveData();
     this._notify();
     return { success: true };
+  }
+
+  deleteStageControllerAccount(controllerId, actorInfo = {}) {
+    const actorName = this._assertStageManagementAuthority(actorInfo);
+    if (!Array.isArray(this.data.stageControllers)) this.data.stageControllers = [];
+    const ctrl = this.data.stageControllers.find(c => c.id === controllerId);
+    if (!ctrl) throw new Error('Stage Controller account not found.');
+
+    const hasActiveSchedules = (this.data.offStageSchedules || []).some(
+      s => s.controllerId === controllerId || s.assignedControllerId === controllerId
+    );
+    if (hasActiveSchedules) {
+      throw new Error(`Cannot remove ${ctrl.name} while Off Stage schedules remain assigned. Reassign those schedules first.`);
+    }
+
+    this.data.stageControllers = this.data.stageControllers.filter(c => c.id !== controllerId);
+    (this.data.programmeStages || []).forEach(st => {
+      if (st && st.assignedControllerId === controllerId) {
+        st.assignedControllerId = '';
+        syncStageToFirebase(st).catch(() => {});
+      }
+    });
+
+    this.addAuditLog('STAGE_CONTROLLER_REMOVED', `Removed Stage Controller ${ctrl.name} (${ctrl.loginUsername || ctrl.id})`, actorName);
+    this.saveData();
+    this._notify();
+    return { success: true, removedId: controllerId };
   }
 
   // =========================================================================
@@ -16581,10 +16700,14 @@ class FestivalStore {
       );
     }
 
-    const cleanDate = String(payload.date || '').trim();
+    const rawDateInput = String(payload.date || '').trim();
+    if (!rawDateInput) throw new Error('Schedule Date is required.');
+    const cleanDate = normalizeOffStageScheduleDate(rawDateInput);
+    if (!cleanDate) {
+      throw new Error('Please choose a valid calendar date for the Off Stage competition.');
+    }
     const cleanStart = String(payload.startingTime || payload.startTime || '').trim();
     const cleanReporting = String(payload.reportingTime || '').trim() || cleanStart;
-    if (!cleanDate) throw new Error('Schedule Date is required.');
     if (!cleanStart) throw new Error('Starting Time is required.');
 
     // Check duplicate competition schedule if creating new
@@ -16739,6 +16862,9 @@ class FestivalStore {
     }
 
     return list.sort((a, b) => {
+      const ta = parseOffStageCalendarDate(a.date)?.getTime();
+      const tb = parseOffStageCalendarDate(b.date)?.getTime();
+      if (ta && tb && ta !== tb) return ta - tb;
       const da = String(a.date || '');
       const dbStr = String(b.date || '');
       if (da !== dbStr) return da.localeCompare(dbStr);

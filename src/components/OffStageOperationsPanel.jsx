@@ -18,17 +18,24 @@ import {
   FileText,
   X,
   ShieldCheck,
-  Users
+  Users,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
-import { festivalStore } from '../admin/data/festivalStore';
+import {
+  festivalStore,
+  parseOffStageCalendarDate,
+  normalizeOffStageScheduleDate,
+  toOffStageIsoDate
+} from '../admin/data/festivalStore';
 import { generateOffStageAttendancePdf } from '../services/offStageAttendancePdfService';
 import PdfPreviewModal from './PdfPreviewModal';
 
-const FESTIVAL_DATE_OPTIONS = [
-  'Dec 21, 2026',
-  'Dec 22, 2026',
-  'Dec 23, 2026'
+const CALENDAR_FULL_MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'
 ];
+const CALENDAR_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export default function OffStageOperationsPanel({
   actorInfo = { role: 'MAIN_ADMIN', name: 'Main Admin', id: 'MAIN_ADMIN' },
@@ -69,7 +76,7 @@ export default function OffStageOperationsPanel({
   const [editingScheduleId, setEditingScheduleId] = useState(null);
   const [scheduleForm, setScheduleForm] = useState({
     programmeId: '',
-    date: 'Dec 21, 2026',
+    date: '',
     startingTime: '09:30 AM',
     reportingTime: '09:00 AM',
     stageId: '',
@@ -78,6 +85,8 @@ export default function OffStageOperationsPanel({
     specialInstructions: '',
     reassignStageControllerToStage: false
   });
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [calendarMonth, setCalendarMonth] = useState({ year: 2026, month: 11 }); // December 2026 (0-indexed)
 
   // Attendance Detail / Verify / Return Modal
   const [detailSheetId, setDetailSheetId] = useState(null);
@@ -141,6 +150,16 @@ export default function OffStageOperationsPanel({
     }
   }, [overview, actorInfo]);
 
+  const availableScheduleDates = useMemo(() => {
+    const unique = new Set(allSchedulesUnfiltered.map(s => s.date).filter(Boolean));
+    return Array.from(unique).sort((a, b) => {
+      const ta = parseOffStageCalendarDate(a)?.getTime();
+      const tb = parseOffStageCalendarDate(b)?.getTime();
+      if (ta && tb && ta !== tb) return ta - tb;
+      return String(a).localeCompare(String(b));
+    });
+  }, [allSchedulesUnfiltered]);
+
   const detailSheet = useMemo(() => {
     if (!detailSheetId) return null;
     try {
@@ -162,7 +181,7 @@ export default function OffStageOperationsPanel({
 
     setScheduleForm({
       programmeId: unscheduledComp ? unscheduledComp.competitionId : '',
-      date: 'Dec 21, 2026',
+      date: '',
       startingTime: '09:30 AM',
       reportingTime: '09:00 AM',
       stageId: firstStage?.id || '',
@@ -171,15 +190,18 @@ export default function OffStageOperationsPanel({
       specialInstructions: '',
       reassignStageControllerToStage: false
     });
+    setCalendarMonth({ year: 2026, month: 11 });
+    setCalendarOpen(false);
     setScheduleModalOpen(true);
   };
 
   const openEditScheduleModal = (sch) => {
     setEditingScheduleId(sch.id);
     setErrorMsg('');
+    const parsedExisting = parseOffStageCalendarDate(sch.date);
     setScheduleForm({
       programmeId: sch.programmeId,
-      date: sch.date || 'Dec 21, 2026',
+      date: sch.date ? (normalizeOffStageScheduleDate(sch.date) || sch.date) : '',
       startingTime: sch.startingTime || '09:30 AM',
       reportingTime: sch.reportingTime || '09:00 AM',
       stageId: sch.stageId || '',
@@ -188,7 +210,44 @@ export default function OffStageOperationsPanel({
       specialInstructions: sch.specialInstructions || '',
       reassignStageControllerToStage: false
     });
+    setCalendarMonth(
+      parsedExisting
+        ? { year: parsedExisting.getFullYear(), month: parsedExisting.getMonth() }
+        : { year: 2026, month: 11 }
+    );
+    setCalendarOpen(false);
     setScheduleModalOpen(true);
+  };
+
+  const handleSelectIsoDate = (isoVal) => {
+    if (!isoVal) {
+      setScheduleForm(prev => ({ ...prev, date: '' }));
+      return;
+    }
+    const formatted = normalizeOffStageScheduleDate(isoVal);
+    if (formatted) {
+      setScheduleForm(prev => ({ ...prev, date: formatted }));
+      const dt = parseOffStageCalendarDate(isoVal);
+      if (dt) setCalendarMonth({ year: dt.getFullYear(), month: dt.getMonth() });
+    }
+  };
+
+  const handleSelectCalendarDay = (dayNum) => {
+    const mm = String(calendarMonth.month + 1).padStart(2, '0');
+    const dd = String(dayNum).padStart(2, '0');
+    const iso = `${calendarMonth.year}-${mm}-${dd}`;
+    const formatted = normalizeOffStageScheduleDate(iso);
+    if (formatted) {
+      setScheduleForm(prev => ({ ...prev, date: formatted }));
+      setCalendarOpen(false);
+    }
+  };
+
+  const shiftCalendarMonth = (delta) => {
+    setCalendarMonth(prev => {
+      const next = new Date(prev.year, prev.month + delta, 1);
+      return { year: next.getFullYear(), month: next.getMonth() };
+    });
   };
 
   const handleStageSelectChange = (newStageId) => {
@@ -539,7 +598,7 @@ export default function OffStageOperationsPanel({
             className="px-3 py-2 rounded-xl border border-stone-300 bg-[#FAF7F0] font-semibold"
           >
             <option value="all">All Dates</option>
-            {FESTIVAL_DATE_OPTIONS.map(d => (
+            {availableScheduleDates.map(d => (
               <option key={d} value={d}>{d}</option>
             ))}
           </select>
@@ -928,20 +987,34 @@ export default function OffStageOperationsPanel({
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="font-bold text-stone-700 block mb-1">Date *</label>
-                    <input
-                      type="text"
-                      list="dalenzia-offstage-dates"
-                      required
-                      value={scheduleForm.date}
-                      onChange={(e) => setScheduleForm({ ...scheduleForm, date: e.target.value })}
-                      placeholder="Dec 21, 2026"
-                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-[#FAF7F0]"
-                    />
-                    <datalist id="dalenzia-offstage-dates">
-                      {FESTIVAL_DATE_OPTIONS.map(d => (
-                        <option key={d} value={d} />
-                      ))}
-                    </datalist>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="date"
+                        required
+                        aria-label="Off Stage Competition Date"
+                        value={toOffStageIsoDate(scheduleForm.date)}
+                        onChange={(e) => handleSelectIsoDate(e.target.value)}
+                        className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-stone-300 bg-[#FAF7F0] text-stone-800 font-semibold"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setCalendarOpen(v => !v)}
+                        title="Open Full Month Calendar"
+                        aria-label="Toggle Full Month Calendar"
+                        className={`p-2 rounded-xl border transition-colors cursor-pointer ${
+                          calendarOpen
+                            ? 'bg-[#A91F35] text-white border-[#A91F35]'
+                            : 'bg-[#FAF7F0] hover:bg-stone-200 text-stone-700 border-stone-300'
+                        }`}
+                      >
+                        <Calendar className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="text-[10px] text-stone-500 mt-1">
+                      {scheduleForm.date
+                        ? <>Selected: <strong className="text-stone-800">{scheduleForm.date}</strong></>
+                        : 'Select pre-festival or festival date'}
+                    </div>
                   </div>
                   <div>
                     <label className="font-bold text-stone-700 block mb-1">Reporting Time *</label>
@@ -966,6 +1039,78 @@ export default function OffStageOperationsPanel({
                     />
                   </div>
                 </div>
+
+                {calendarOpen && (() => {
+                  const firstDayOfWeek = new Date(calendarMonth.year, calendarMonth.month, 1).getDay();
+                  const daysInMonth = new Date(calendarMonth.year, calendarMonth.month + 1, 0).getDate();
+                  const selectedIso = toOffStageIsoDate(scheduleForm.date);
+                  const blanks = Array.from({ length: firstDayOfWeek }, (_, idx) => idx);
+                  const days = Array.from({ length: daysInMonth }, (_, idx) => idx + 1);
+
+                  return (
+                    <div className="p-3.5 rounded-2xl bg-[#FAF7F0] border border-stone-300 shadow-sm space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <button
+                          type="button"
+                          onClick={() => shiftCalendarMonth(-1)}
+                          aria-label="Previous Month"
+                          className="p-1.5 rounded-lg bg-white border border-stone-200 hover:bg-stone-100 text-stone-700 cursor-pointer"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                        <div className="text-center">
+                          <div className="text-xs font-black text-stone-900">
+                            {CALENDAR_FULL_MONTHS[calendarMonth.month]} {calendarMonth.year}
+                          </div>
+                          <div className="text-[10px] text-stone-500">
+                            All valid dates selectable (Main Festival: Dec 21–23, 2026)
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => shiftCalendarMonth(1)}
+                          aria-label="Next Month"
+                          className="p-1.5 rounded-lg bg-white border border-stone-200 hover:bg-stone-100 text-stone-700 cursor-pointer"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-stone-500">
+                        {CALENDAR_WEEKDAYS.map(w => (
+                          <div key={w} className="py-1">{w}</div>
+                        ))}
+                      </div>
+
+                      <div className="grid grid-cols-7 gap-1 text-center text-xs">
+                        {blanks.map(b => (
+                          <div key={`blank-${b}`} className="py-1.5" />
+                        ))}
+                        {days.map(dayNum => {
+                          const cellIso = `${calendarMonth.year}-${String(calendarMonth.month + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+                          const isSelected = selectedIso === cellIso;
+                          const isMainFest = calendarMonth.year === 2026 && calendarMonth.month === 11 && dayNum >= 21 && dayNum <= 23;
+                          return (
+                            <button
+                              key={cellIso}
+                              type="button"
+                              onClick={() => handleSelectCalendarDay(dayNum)}
+                              className={`py-1.5 rounded-xl font-bold transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'bg-[#A91F35] text-white shadow-sm ring-2 ring-[#E6A916]'
+                                  : isMainFest
+                                    ? 'bg-amber-100 text-amber-900 border border-amber-300 hover:bg-amber-200'
+                                    : 'bg-white text-stone-800 border border-stone-200/80 hover:bg-rose-50 hover:border-[#A91F35]/40'
+                              }`}
+                            >
+                              {dayNum}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>

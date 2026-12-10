@@ -551,6 +551,55 @@ assert.equal((festivalStore.data.submittedEvaluations || []).length, evalCountBe
 assert.equal((festivalStore.data.resultPosters || []).length, postersCountBefore);
 assert.equal(standingsAfter, standingsBefore, 'Attendance operations must never modify competition marks or team points');
 
-console.log('[PASS] Check 17 & 18: All 11 existing Stage Controller features intact & zero impact on Judge Marks / Team Points.');
-console.log('=== ALL 18 OFF STAGE ATTENDANCE & STAGE CONTROL VERIFICATION CHECKS PASSED ===');
+// ---------------------------------------------------------------------------
+// CHECK 19: Pre-Festival Off Stage Date Scheduling, Validation & Main Fest Separation
+// ---------------------------------------------------------------------------
+const { FESTIVAL_DATE_CONFIG } = await import('../src/admin/data/festivalStore.js');
+
+// Invalid calendar dates must be rejected
+assert.throws(
+  () => festivalStore.upsertOffStageSchedule({ ...schBRes.schedule, id: schBRes.schedule.id, date: '2026-02-31' }, mainAdmin),
+  /valid calendar date/i
+);
+assert.throws(
+  () => festivalStore.upsertOffStageSchedule({ ...schBRes.schedule, id: schBRes.schedule.id, date: '' }, mainAdmin),
+  /Date is required/i
+);
+
+// Schedule pre-festival date before Dec 21, 2026 using ISO format -> normalizes to Dec 15, 2026
+const updatedPreFest = festivalStore.upsertOffStageSchedule(
+  {
+    id: schARes.schedule.id,
+    programmeId: compA.competitionId,
+    date: '2026-12-15',
+    startingTime: '10:00 AM',
+    reportingTime: '09:30 AM',
+    stageId: stg1Res.stage.id,
+    controllerId: ctrl1Res.controller.id,
+    serialNumber: 1
+  },
+  mainAdmin
+);
+assert.equal(updatedPreFest.schedule.date, 'Dec 15, 2026', 'Pre-festival date 2026-12-15 must save cleanly as Dec 15, 2026');
+
+const orderedSchedules = festivalStore.getOffStageSchedules({}, mainAdmin);
+assert.equal(orderedSchedules[0].id, schARes.schedule.id, 'Pre-festival Dec 15 schedule must sort chronologically before Dec 22');
+
+const ctrl1PreFest = festivalStore.getOffStageSchedules({ date: 'Dec 15, 2026' }, ctrl1Session);
+assert.equal(ctrl1PreFest.length, 1, 'Stage Controller portal must display pre-festival scheduled date Dec 15, 2026');
+
+const preFestSheet = festivalStore.getOffStageProgrammeAttendanceSheet(schARes.schedule.id, ctrl1Session);
+const preFestPdf = await generateOffStageAttendancePdf({
+  mode: 'individual',
+  sheets: [preFestSheet],
+  meta: { date: 'Dec 15, 2026' },
+  download: false
+});
+const preFestPdfText = extractPdfDecompressedText(preFestPdf.doc);
+assert.ok(preFestPdfText.includes('Dec 15, 2026'), 'Attendance PDF must display scheduled pre-festival date Dec 15, 2026');
+assert.ok(preFestPdfText.includes('December 21-23, 2026'), 'Official festival dates footer must remain December 21-23, 2026');
+assert.equal(FESTIVAL_DATE_CONFIG.officialDate, '21, 22, 23 DECEMBER 2026', 'Official Main Festival Dates constant must remain unchanged');
+
+console.log('[PASS] Check 17, 18 & 19: Pre-festival date picker support, validation, chronological sort, Stage Controller sync, PDF date & Main Festival date separation verified.');
+console.log('=== ALL 19 OFF STAGE ATTENDANCE & STAGE CONTROL VERIFICATION CHECKS PASSED ===');
 process.exit(0);

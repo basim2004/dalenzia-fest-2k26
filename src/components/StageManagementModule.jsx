@@ -17,7 +17,8 @@ import {
   RotateCcw,
   Layers,
   Calendar,
-  ClipboardCheck
+  ClipboardCheck,
+  Trash2
 } from 'lucide-react';
 import { festivalStore } from '../admin/data/festivalStore';
 import { OFFICIAL_STAGES } from '../admin/data/officialCharterData';
@@ -249,6 +250,18 @@ export default function StageManagementModule({ actorSession = null, portalRole 
       refresh();
     } catch (err) {
       setErrorMsg(err?.message || 'Failed to reset controller password.');
+    }
+  };
+
+  const handleDeleteController = (ctrl) => {
+    if (!window.confirm(`Remove Stage Controller "${ctrl.name}" (${ctrl.loginUsername})? This will detach any stage assignment for this controller.`)) return;
+    setErrorMsg('');
+    try {
+      festivalStore.deleteStageControllerAccount(ctrl.id, actorInfo);
+      showToast(`Removed Stage Controller "${ctrl.name}".`);
+      refresh();
+    } catch (err) {
+      setErrorMsg(err?.message || 'Failed to remove Stage Controller account.');
     }
   };
 
@@ -528,6 +541,14 @@ export default function StageManagementModule({ actorSession = null, portalRole 
                       >
                         {ctrl.status === 'Active' ? <UserX className="w-3 h-3" /> : <UserCheck className="w-3 h-3" />}
                         {ctrl.status === 'Active' ? 'Deactivate' : 'Activate'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteController(ctrl)}
+                        className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        title="Remove Stage Controller account"
+                      >
+                        <Trash2 className="w-3 h-3" /> Remove
                       </button>
                     </td>
                   </tr>
