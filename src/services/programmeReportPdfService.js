@@ -144,7 +144,7 @@ export function exportProgrammeDirectoryPdf({
     doc.setFontSize(7.5);
     doc.setTextColor(169, 31, 53);
     doc.text(
-      `${typeLabel} | ${p.applicableCategory} | ${p.teamScope === 'team-1' ? 'VICTORIA' : p.teamScope === 'team-2' ? 'PHOENIX' : 'All Teams'} | ${p.publicationStatus} | ${(p.assignedStudents || []).length} Students`,
+      `${typeLabel} | ${p.applicableCategory} | ${p.teamScope === 'team-1' ? 'NAJMOVA' : p.teamScope === 'team-2' ? 'HIKMORA' : 'All Teams'} | ${p.publicationStatus} | ${(p.assignedStudents || []).length} Students`,
       17,
       y + 9.5
     );

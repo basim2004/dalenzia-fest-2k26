@@ -32,11 +32,11 @@ import { subscribeToTeams } from '../firebase/firebaseService';
 
 function normalizePublicTeamName(rawName, teamId = '') {
   const s = String(rawName || '').trim().toLowerCase();
-  if (teamId === 'team-1' || s.includes('dazzler') || s.includes('victoria') || s === 'team 1') {
-    return 'VICTORIA';
+  if (teamId === 'team-1' || s.includes('dazzler') || (s.includes('victoria') || s.includes('najmova')) || s === 'team 1') {
+    return 'NAJMOVA';
   }
-  if (teamId === 'team-2' || s.includes('dynamo') || s.includes('phoenix') || s === 'team 2') {
-    return 'PHOENIX';
+  if (teamId === 'team-2' || s.includes('dynamo') || (s.includes('phoenix') || s.includes('hikmora')) || s === 'team 2') {
+    return 'HIKMORA';
   }
   return rawName ? String(rawName).trim() : '-';
 }
@@ -175,8 +175,8 @@ export default function ResultsPage({
       .sort((a, b) => (b.points || 0) - (a.points || 0));
   }, [teamsList]);
 
-  const topTeam = sortedTeams[0] || { name: 'VICTORIA', points: 0, leader: 'Noufal', members: 23 };
-  const secondTeam = sortedTeams[1] || { name: 'PHOENIX', points: 0, leader: 'Irfan', members: 23 };
+  const topTeam = sortedTeams[0] || { name: 'NAJMOVA', points: 0, leader: 'Noufal', members: 23 };
+  const secondTeam = sortedTeams[1] || { name: 'HIKMORA', points: 0, leader: 'Irfan', members: 23 };
   const hasApprovedScores = (topTeam.points || 0) > 0 || (secondTeam.points || 0) > 0;
   const isPointsTied = (topTeam.points || 0) === (secondTeam.points || 0);
   const pointsLead = Math.abs((topTeam.points || 0) - (secondTeam.points || 0));
@@ -460,7 +460,7 @@ export default function ResultsPage({
                           ? `Lead: ${topTeam.name} (${topTeam.points || 0} PTS)`
                           : hasApprovedScores && isPointsTied
                           ? `Tied: ${topTeam.name} & ${secondTeam.name} (${topTeam.points || 0} PTS)`
-                          : 'Standings: 🏆 VICTORIA vs 🔥 PHOENIX'}
+                          : 'Standings: 🏆 NAJMOVA vs 🔥 HIKMORA'}
                       </div>
                     </div>
                   </div>
@@ -619,75 +619,26 @@ export default function ResultsPage({
           </div>
 
           {(() => {
-            const dazzlers = teamsList.find(t => t.id === 'team-1' || t.name === 'VICTORIA' || t.name === 'Dazzlers') || teamsList[0] || { name: 'VICTORIA', points: 0, color: '#E6A916', leader: 'Noufal', members: 23 };
-            const dynamos = teamsList.find(t => t.id === 'team-2' || t.name === 'PHOENIX' || t.name === 'Dynamos') || teamsList[1] || { name: 'PHOENIX', points: 0, color: '#A91F35', leader: 'Irfan', members: 23 };
+            const dazzlers = teamsList.find(t => t.id === 'team-1' || t.name === 'NAJMOVA' || t.name === 'Dazzlers') || teamsList[0] || { id: 'team-1', name: 'NAJMOVA', points: 0, color: '#E6A916', leader: 'NOUFAL', members: 23 };
+            const dynamos = teamsList.find(t => t.id === 'team-2' || t.name === 'HIKMORA' || t.name === 'Dynamos') || teamsList[1] || { id: 'team-2', name: 'HIKMORA', points: 0, color: '#A91F35', leader: 'IRFAN', members: 23 };
             
             const totalPoints = (dazzlers.points || 0) + (dynamos.points || 0);
             const dazzlersPct = totalPoints > 0 ? Math.round((dazzlers.points / totalPoints) * 100) : 50;
             const dynamosPct = totalPoints > 0 ? (100 - dazzlersPct) : 50;
             const pointsDiff = Math.abs((dazzlers.points || 0) - (dynamos.points || 0));
-            const leaderName = (dazzlers.points || 0) > (dynamos.points || 0) ? 'VICTORIA' : ((dynamos.points || 0) > (dazzlers.points || 0) ? 'PHOENIX' : 'Tied');
+            const leaderName = (dynamos.points || 0) > (dazzlers.points || 0) ? 'HIKMORA' : ((dazzlers.points || 0) > (dynamos.points || 0) ? 'NAJMOVA' : 'Tied');
 
             const categoryStandings = festivalStore.getCategoryLeaderboard();
             const studentStandings = festivalStore.getStudentLeaderboard();
 
             return (
               <div className="space-y-10 pt-4">
-                {/* 2-TEAM CHAMPIONSHIP SHOWDOWN (DAZZLERS VS DYNAMOS) */}
+                {/* 2-TEAM CHAMPIONSHIP SHOWDOWN (HIKMORA VS NAJMOVA) */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-stretch">
                   
-                  {/* DAZZLERS TEAM CARD (GOLD THEME) */}
+                  {/* TEAM 01: HIKMORA TEAM CARD (DEEP CRIMSON THEME) */}
                   <motion.div
                     initial={{ opacity: 0, x: -30 }}
-                    whileInView={{ opacity: 1, x: 0 }}
-                    viewport={{ once: true }}
-                    className="relative bg-gradient-to-br from-[#FFFDF8] via-white to-amber-50/50 rounded-3xl p-6 md:p-8 border-4 border-[#E6A916] shadow-xl flex flex-col justify-between space-y-6"
-                  >
-                    <div className="flex items-start justify-between">
-                      <div className="space-y-1">
-                        <span className="px-3 py-1 rounded-full bg-[#E6A916] text-stone-950 text-[10px] font-black uppercase tracking-wider">
-                          SQUAD 01 • 🏆 VICTORIA
-                        </span>
-                        <h3 className="text-3xl font-serif font-black text-stone-900 mt-2">
-                          🏆 {normalizePublicTeamName(dazzlers.name, 'team-1')}
-                        </h3>
-                        <p className="text-xs text-stone-600 font-medium">
-                          Leader: <strong className="text-stone-900">{dazzlers.leader || 'Noufal'}</strong> • {dazzlers.members || 23} Registered Scholars
-                        </p>
-                      </div>
-                      <div className="w-14 h-14 rounded-2xl bg-[#E6A916]/20 border-2 border-[#E6A916] flex items-center justify-center text-amber-700 shadow-sm">
-                        <Crown className="w-8 h-8" />
-                      </div>
-                    </div>
-
-                    <div className="p-6 rounded-2xl bg-white border border-[#E6A916]/30 shadow-sm flex items-center justify-between">
-                      <div>
-                        <div className="text-[10px] text-stone-500 font-bold uppercase tracking-wider">Aggregate Points</div>
-                        <div className="text-5xl font-serif font-black text-[#E6A916] mt-1">
-                          {dazzlers.points || 0}
-                          <span className="text-sm font-sans font-bold text-stone-500 ml-2">PTS</span>
-                        </div>
-                      </div>
-                      <div className="text-right space-y-1 text-xs text-stone-600">
-                        <div>🥇 <strong>{dazzlers.firstPlaces || 0}</strong> Winners</div>
-                        <div>🥈 <strong>{dazzlers.secondPlaces || 0}</strong> 2nd Places</div>
-                        <div>🥉 <strong>{dazzlers.thirdPlaces || 0}</strong> 3rd Places</div>
-                      </div>
-                    </div>
-
-                    <div className="text-xs text-stone-600 flex items-center justify-between pt-2 border-t border-stone-200">
-                      <span>Official Squad Color: <strong>Gold (#E6A916)</strong></span>
-                      {leaderName === 'VICTORIA' && pointsDiff > 0 && (
-                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
-                          Leading by +{pointsDiff} pts
-                        </span>
-                      )}
-                    </div>
-                  </motion.div>
-
-                  {/* DYNAMOS TEAM CARD (CRIMSON THEME) */}
-                  <motion.div
-                    initial={{ opacity: 0, x: 30 }}
                     whileInView={{ opacity: 1, x: 0 }}
                     viewport={{ once: true }}
                     className="relative bg-gradient-to-br from-[#FFFDF8] via-white to-rose-50/50 rounded-3xl p-6 md:p-8 border-4 border-[#A91F35] shadow-xl flex flex-col justify-between space-y-6"
@@ -695,13 +646,13 @@ export default function ResultsPage({
                     <div className="flex items-start justify-between">
                       <div className="space-y-1">
                         <span className="px-3 py-1 rounded-full bg-[#A91F35] text-white text-[10px] font-black uppercase tracking-wider">
-                          SQUAD 02 • 🔥 PHOENIX
+                          TEAM 01 • 🔥 HIKMORA (حكمة)
                         </span>
                         <h3 className="text-3xl font-serif font-black text-stone-900 mt-2">
                           🔥 {normalizePublicTeamName(dynamos.name, 'team-2')}
                         </h3>
                         <p className="text-xs text-stone-600 font-medium">
-                          Leader: <strong className="text-stone-900">{dynamos.leader || 'Irfan'}</strong> • {dynamos.members || 23} Registered Scholars
+                          Leader: <strong className="text-stone-900">{dynamos.leader || 'IRFAN'}</strong> • {dynamos.members || 23} Registered Scholars
                         </p>
                       </div>
                       <div className="w-14 h-14 rounded-2xl bg-[#A91F35]/20 border-2 border-[#A91F35] flex items-center justify-center text-[#A91F35] shadow-sm">
@@ -725,8 +676,57 @@ export default function ResultsPage({
                     </div>
 
                     <div className="text-xs text-stone-600 flex items-center justify-between pt-2 border-t border-stone-200">
-                      <span>Official Squad Color: <strong>Crimson (#A91F35)</strong></span>
-                      {leaderName === 'PHOENIX' && pointsDiff > 0 && (
+                      <span>Official Team Colour: <strong>Deep Crimson (#A91F35)</strong></span>
+                      {leaderName === 'HIKMORA' && pointsDiff > 0 && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+                          Leading by +{pointsDiff} pts
+                        </span>
+                      )}
+                    </div>
+                  </motion.div>
+
+                  {/* TEAM 02: NAJMOVA TEAM CARD (GOLDEN YELLOW THEME) */}
+                  <motion.div
+                    initial={{ opacity: 0, x: 30 }}
+                    whileInView={{ opacity: 1, x: 0 }}
+                    viewport={{ once: true }}
+                    className="relative bg-gradient-to-br from-[#FFFDF8] via-white to-amber-50/50 rounded-3xl p-6 md:p-8 border-4 border-[#E6A916] shadow-xl flex flex-col justify-between space-y-6"
+                  >
+                    <div className="flex items-start justify-between">
+                      <div className="space-y-1">
+                        <span className="px-3 py-1 rounded-full bg-[#E6A916] text-stone-950 text-[10px] font-black uppercase tracking-wider">
+                          TEAM 02 • 🏆 NAJMOVA (نجم)
+                        </span>
+                        <h3 className="text-3xl font-serif font-black text-stone-900 mt-2">
+                          🏆 {normalizePublicTeamName(dazzlers.name, 'team-1')}
+                        </h3>
+                        <p className="text-xs text-stone-600 font-medium">
+                          Leader: <strong className="text-stone-900">{dazzlers.leader || 'NOUFAL'}</strong> • {dazzlers.members || 23} Registered Scholars
+                        </p>
+                      </div>
+                      <div className="w-14 h-14 rounded-2xl bg-[#E6A916]/20 border-2 border-[#E6A916] flex items-center justify-center text-amber-700 shadow-sm">
+                        <Crown className="w-8 h-8" />
+                      </div>
+                    </div>
+
+                    <div className="p-6 rounded-2xl bg-white border border-[#E6A916]/30 shadow-sm flex items-center justify-between">
+                      <div>
+                        <div className="text-[10px] text-stone-500 font-bold uppercase tracking-wider">Aggregate Points</div>
+                        <div className="text-5xl font-serif font-black text-[#E6A916] mt-1">
+                          {dazzlers.points || 0}
+                          <span className="text-sm font-sans font-bold text-stone-500 ml-2">PTS</span>
+                        </div>
+                      </div>
+                      <div className="text-right space-y-1 text-xs text-stone-600">
+                        <div>🥇 <strong>{dazzlers.firstPlaces || 0}</strong> Winners</div>
+                        <div>🥈 <strong>{dazzlers.secondPlaces || 0}</strong> 2nd Places</div>
+                        <div>🥉 <strong>{dazzlers.thirdPlaces || 0}</strong> 3rd Places</div>
+                      </div>
+                    </div>
+
+                    <div className="text-xs text-stone-600 flex items-center justify-between pt-2 border-t border-stone-200">
+                      <span>Official Team Colour: <strong>Golden Yellow (#E6A916)</strong></span>
+                      {leaderName === 'NAJMOVA' && pointsDiff > 0 && (
                         <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
                           Leading by +{pointsDiff} pts
                         </span>
@@ -738,15 +738,15 @@ export default function ResultsPage({
                 {/* LIVE DUAL SQUAD COMPARISON BAR */}
                 <div className="p-6 rounded-3xl bg-white border border-stone-200 shadow-sm space-y-3">
                   <div className="flex items-center justify-between text-xs font-bold text-stone-700">
-                    <span className="text-[#E6A916]">🏆 VICTORIA ({dazzlersPct}%)</span>
+                    <span className="text-[#A91F35]">🔥 HIKMORA ({dynamosPct}%)</span>
                     <span className="text-stone-500 uppercase font-mono text-[10px]">
                       {pointsDiff === 0 ? 'Teams Tied in Points' : `${leaderName} Lead by ${pointsDiff} Points`}
                     </span>
-                    <span className="text-[#A91F35]">🔥 PHOENIX ({dynamosPct}%)</span>
+                    <span className="text-[#E6A916]">🏆 NAJMOVA ({dazzlersPct}%)</span>
                   </div>
                   <div className="h-4 w-full bg-stone-100 rounded-full overflow-hidden flex shadow-inner">
-                    <div style={{ width: `${dazzlersPct}%` }} className="bg-[#E6A916] transition-all duration-700" />
                     <div style={{ width: `${dynamosPct}%` }} className="bg-[#A91F35] transition-all duration-700" />
+                    <div style={{ width: `${dazzlersPct}%` }} className="bg-[#E6A916] transition-all duration-700" />
                   </div>
                 </div>
 
@@ -769,8 +769,8 @@ export default function ResultsPage({
                           <th className="p-3.5">Category</th>
                           <th className="p-3.5">Total Events</th>
                           <th className="p-3.5">Published Results</th>
-                          <th className="p-3.5 text-center text-[#E6A916]">🏆 VICTORIA Pts</th>
-                          <th className="p-3.5 text-center text-[#A91F35]">🔥 PHOENIX Pts</th>
+                          <th className="p-3.5 text-center text-[#A91F35]">🔥 HIKMORA Pts</th>
+                          <th className="p-3.5 text-center text-[#E6A916]">🏆 NAJMOVA Pts</th>
                           <th className="p-3.5 text-right">Category Status</th>
                         </tr>
                       </thead>
@@ -786,11 +786,11 @@ export default function ResultsPage({
                                 {c.publishedEvents} / {c.totalEvents}
                               </span>
                             </td>
-                            <td className="p-3.5 text-center font-mono font-black text-sm text-[#E6A916]">
-                              {c.dazzlersPoints}
-                            </td>
                             <td className="p-3.5 text-center font-mono font-black text-sm text-[#A91F35]">
                               {c.dynamosPoints}
+                            </td>
+                            <td className="p-3.5 text-center font-mono font-black text-sm text-[#E6A916]">
+                              {c.dazzlersPoints}
                             </td>
                             <td className="p-3.5 text-right font-bold">
                               {c.publishedEvents === 0 ? (
@@ -953,7 +953,7 @@ export default function ResultsPage({
               </h3>
               <p className="text-xs text-stone-500">
                 {searchQuery
-                  ? 'Try searching for candidate name, chest number, squad (VICTORIA or PHOENIX), or event title.'
+                  ? 'Try searching for candidate name, chest number, squad (NAJMOVA or HIKMORA), or event title.'
                   : 'Certified competition results will appear here in real-time once verified by the Convener Secretariat.'}
               </p>
             </div>

@@ -925,7 +925,7 @@ export default function ReportsModule({ activeSection }) {
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 pb-3">
               <div>
                 <h2 className="text-base font-bold text-stone-900 font-serif">Official Championship Points Comparison</h2>
-                <p className="text-xs text-stone-500">Verified score breakdown for 🏆 VICTORIA (Noufal) &amp; 🔥 PHOENIX (Irfan)</p>
+                <p className="text-xs text-stone-500">Verified score breakdown for 🔥 HIKMORA (IRFAN) &amp; 🏆 NAJMOVA (NOUFAL)</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -935,7 +935,7 @@ export default function ReportsModule({ activeSection }) {
                   className="px-3 py-1.5 rounded-xl bg-[#A91F35] text-white text-xs font-bold hover:bg-[#851627] transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <Download className="w-3.5 h-3.5 text-[#E6A916]" />
-                  <span>Download VICTORIA Report PDF</span>
+                  <span>Download NAJMOVA Report PDF</span>
                 </button>
                 <button
                   type="button"
@@ -944,7 +944,7 @@ export default function ReportsModule({ activeSection }) {
                   className="px-3 py-1.5 rounded-xl bg-stone-900 text-white text-xs font-bold hover:bg-stone-800 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <Download className="w-3.5 h-3.5 text-[#E6A916]" />
-                  <span>Download PHOENIX Report PDF</span>
+                  <span>Download HIKMORA Report PDF</span>
                 </button>
                 <button
                   type="button"

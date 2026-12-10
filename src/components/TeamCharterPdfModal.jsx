@@ -141,16 +141,16 @@ export default function TeamCharterPdfModal({ isOpen, onClose, highlightTeamId =
 
             {/* 2. Two Column Team Layout */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 sm:gap-8 items-start">
-              {/* ===================== TEAM 1 (CRIMSON) ===================== */}
+              {/* ===================== TEAM 01: HIKMORA (DEEP CRIMSON) ===================== */}
               <div
                 className={`rounded-2xl border-2 overflow-hidden bg-white shadow-xs transition-all ${
-                  highlightTeamId === 'team-1' ? 'border-[#A91F35] ring-4 ring-[#A91F35]/20' : 'border-[#A91F35]/30'
+                  highlightTeamId === 'team-2' ? 'border-[#A91F35] ring-4 ring-[#A91F35]/20' : 'border-[#A91F35]/30'
                 }`}
               >
                 {/* Header Pill */}
                 <div className="bg-[#A91F35] text-white py-3 px-4 text-center">
                   <h2 className="text-xl sm:text-2xl font-black uppercase tracking-wider">
-                    {team1?.name || 'TEAM 1'}
+                    {team2?.name || 'HIKMORA'} {team2?.arabicName ? `(${team2.arabicName})` : '(حكمة)'}
                   </h2>
                 </div>
 
@@ -158,7 +158,7 @@ export default function TeamCharterPdfModal({ isOpen, onClose, highlightTeamId =
                 <div className="p-4 bg-rose-50/50 border-b border-rose-100 space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-black text-[#A91F35]">
-                      (L) {team1?.leader || 'Noufal'}
+                      (L) {team2?.leader || 'IRFAN'}
                     </span>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-800">
                       Senior
@@ -166,79 +166,6 @@ export default function TeamCharterPdfModal({ isOpen, onClose, highlightTeamId =
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-black text-[#A91F35]">
-                      (AL) {team1?.asstLeader || 'Hafiz Hassan'}
-                    </span>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-800">
-                      Senior
-                    </span>
-                  </div>
-                </div>
-
-                {/* Numbered Members List */}
-                <div className="divide-y divide-stone-100">
-                  {team1Members.length > 0 ? (
-                    team1Members.map((member, idx) => (
-                      <div
-                        key={member.id || idx}
-                        className={`px-4 py-2 flex items-center justify-between text-xs sm:text-sm ${
-                          idx % 2 === 0 ? 'bg-white' : 'bg-[#FAF7F2]/60'
-                        }`}
-                      >
-                        <div className="flex items-center gap-3">
-                          <span className="w-5 text-right font-black text-stone-500 font-mono text-xs">
-                            {idx + 1}
-                          </span>
-                          <span className="font-semibold text-stone-900">
-                            {member.name}
-                          </span>
-                        </div>
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${getCategoryBadgeClass(
-                            member.classCategory
-                          )}`}
-                        >
-                          {member.classCategory || 'Sub Junior'}
-                        </span>
-                      </div>
-                    ))
-                  ) : (
-                    <div className="p-6 text-center text-xs text-stone-400 italic">
-                      No members allocated yet.
-                    </div>
-                  )}
-                </div>
-
-                {/* Footer Count */}
-                <div className="p-3 bg-stone-50 border-t border-stone-200 text-center text-[11px] font-bold text-stone-600">
-                  Total Squad Strength: {(team1?.students || []).length} Members
-                </div>
-              </div>
-
-              {/* ===================== TEAM 2 (GOLDEN YELLOW) ===================== */}
-              <div
-                className={`rounded-2xl border-2 overflow-hidden bg-white shadow-xs transition-all ${
-                  highlightTeamId === 'team-2' ? 'border-[#E6A916] ring-4 ring-[#E6A916]/20' : 'border-[#E6A916]/50'
-                }`}
-              >
-                {/* Header Pill */}
-                <div className="bg-[#E6A916] text-white py-3 px-4 text-center">
-                  <h2 className="text-xl sm:text-2xl font-black uppercase tracking-wider">
-                    {team2?.name || 'PHOENIX'}
-                  </h2>
-                </div>
-
-                {/* Leadership Section */}
-                <div className="p-4 bg-amber-50/50 border-b border-amber-100 space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-black text-[#D97706]">
-                      (L) {team2?.leader || 'Irfan'}
-                    </span>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-800">
-                      Senior
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-black text-[#D97706]">
                       (AL) {team2?.asstLeader || 'Hashim'}
                     </span>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-800">
@@ -284,6 +211,79 @@ export default function TeamCharterPdfModal({ isOpen, onClose, highlightTeamId =
                 {/* Footer Count */}
                 <div className="p-3 bg-stone-50 border-t border-stone-200 text-center text-[11px] font-bold text-stone-600">
                   Total Squad Strength: {(team2?.students || []).length} Members
+                </div>
+              </div>
+
+              {/* ===================== TEAM 02: NAJMOVA (GOLDEN YELLOW) ===================== */}
+              <div
+                className={`rounded-2xl border-2 overflow-hidden bg-white shadow-xs transition-all ${
+                  highlightTeamId === 'team-1' ? 'border-[#E6A916] ring-4 ring-[#E6A916]/20' : 'border-[#E6A916]/50'
+                }`}
+              >
+                {/* Header Pill */}
+                <div className="bg-[#E6A916] text-white py-3 px-4 text-center">
+                  <h2 className="text-xl sm:text-2xl font-black uppercase tracking-wider">
+                    {team1?.name || 'NAJMOVA'} {team1?.arabicName ? `(${team1.arabicName})` : '(نجم)'}
+                  </h2>
+                </div>
+
+                {/* Leadership Section */}
+                <div className="p-4 bg-amber-50/50 border-b border-amber-100 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-black text-[#D97706]">
+                      (L) {team1?.leader || 'NOUFAL'}
+                    </span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-800">
+                      Senior
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-black text-[#D97706]">
+                      (AL) {team1?.asstLeader || 'Hafiz Hassan'}
+                    </span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-800">
+                      Senior
+                    </span>
+                  </div>
+                </div>
+
+                {/* Numbered Members List */}
+                <div className="divide-y divide-stone-100">
+                  {team1Members.length > 0 ? (
+                    team1Members.map((member, idx) => (
+                      <div
+                        key={member.id || idx}
+                        className={`px-4 py-2 flex items-center justify-between text-xs sm:text-sm ${
+                          idx % 2 === 0 ? 'bg-white' : 'bg-[#FAF7F2]/60'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <span className="w-5 text-right font-black text-stone-500 font-mono text-xs">
+                            {idx + 1}
+                          </span>
+                          <span className="font-semibold text-stone-900">
+                            {member.name}
+                          </span>
+                        </div>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${getCategoryBadgeClass(
+                            member.classCategory
+                          )}`}
+                        >
+                          {member.classCategory || 'Sub Junior'}
+                        </span>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="p-6 text-center text-xs text-stone-400 italic">
+                      No members allocated yet.
+                    </div>
+                  )}
+                </div>
+
+                {/* Footer Count */}
+                <div className="p-3 bg-stone-50 border-t border-stone-200 text-center text-[11px] font-bold text-stone-600">
+                  Total Squad Strength: {(team1?.students || []).length} Members
                 </div>
               </div>
             </div>

@@ -623,7 +623,7 @@ export default function DashboardView({ onNavigateModule }) {
                     {stats?.studentOverview?.assignedToTeams || 46} / {stats?.studentOverview?.totalActual || 46} Scholars
                   </div>
                   <div className="text-[10px] text-stone-500 mt-0.5">
-                    🏆 VICTORIA: 23 • 🔥 PHOENIX: 23
+                    🏆 NAJMOVA: 23 • 🔥 HIKMORA: 23
                   </div>
                 </div>
 

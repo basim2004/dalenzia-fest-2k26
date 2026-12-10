@@ -431,7 +431,7 @@ export default function OffStageOperationsPanel({
         </div>
 
         <div className="bg-white rounded-2xl p-4 border border-stone-200">
-          <div className="text-[10px] font-bold uppercase text-[#A91F35]">🏆 VICTORIA Attendance</div>
+          <div className="text-[10px] font-bold uppercase text-[#A91F35]">🏆 NAJMOVA Attendance</div>
           <div className="text-base font-black text-stone-900 mt-1">
             Reg: {overview.totals?.victoria?.registered || 0}
           </div>
@@ -442,7 +442,7 @@ export default function OffStageOperationsPanel({
         </div>
 
         <div className="bg-white rounded-2xl p-4 border border-stone-200">
-          <div className="text-[10px] font-bold uppercase text-amber-800">🔥 PHOENIX Attendance</div>
+          <div className="text-[10px] font-bold uppercase text-amber-800">🔥 HIKMORA Attendance</div>
           <div className="text-base font-black text-stone-900 mt-1">
             Reg: {overview.totals?.phoenix?.registered || 0}
           </div>
@@ -563,8 +563,8 @@ export default function OffStageOperationsPanel({
             className="px-3 py-2 rounded-xl border border-stone-300 bg-[#FAF7F0] font-semibold"
           >
             <option value="all">All Teams</option>
-            <option value="VICTORIA">🏆 VICTORIA</option>
-            <option value="PHOENIX">🔥 PHOENIX</option>
+            <option value="NAJMOVA">🏆 NAJMOVA</option>
+            <option value="HIKMORA">🔥 HIKMORA</option>
           </select>
 
           <select
@@ -668,7 +668,7 @@ export default function OffStageOperationsPanel({
                         <td className="py-3.5 px-4 text-center">
                           <div className="font-black text-stone-900">{sh.summary.totalRegistered}</div>
                           <div className="text-[10px] text-stone-500">
-                            V:{sh.teamBreakdown.VICTORIA.registered} • P:{sh.teamBreakdown.PHOENIX.registered}
+                            V:{sh.teamBreakdown.NAJMOVA.registered} • P:{sh.teamBreakdown.HIKMORA.registered}
                           </div>
                         </td>
                         <td className="py-3.5 px-4 text-right">
@@ -724,8 +724,8 @@ export default function OffStageOperationsPanel({
                     <th className="py-3 px-4">Programme</th>
                     <th className="py-3 px-4">Stage &amp; Controller</th>
                     <th className="py-3 px-4">Date &amp; Time</th>
-                    <th className="py-3 px-4 text-center">🏆 VICTORIA (R/P/A)</th>
-                    <th className="py-3 px-4 text-center">🔥 PHOENIX (R/P/A)</th>
+                    <th className="py-3 px-4 text-center">🏆 NAJMOVA (R/P/A)</th>
+                    <th className="py-3 px-4 text-center">🔥 HIKMORA (R/P/A)</th>
                     <th className="py-3 px-4 text-center">Total / Progress</th>
                     <th className="py-3 px-4 text-center">Report Status</th>
                     <th className="py-3 px-4 text-right">Admin / Convener Actions</th>
@@ -734,8 +734,8 @@ export default function OffStageOperationsPanel({
                 <tbody className="divide-y divide-stone-100">
                   {overview.sheets.map((sh) => {
                     const s = sh.schedule;
-                    const vic = sh.filteredTeamBreakdown.VICTORIA;
-                    const pho = sh.filteredTeamBreakdown.PHOENIX;
+                    const vic = sh.filteredTeamBreakdown.NAJMOVA;
+                    const pho = sh.filteredTeamBreakdown.HIKMORA;
                     const sum = sh.filteredSummary;
                     const statusBadge =
                       sh.status === 'Verified'
@@ -1086,19 +1086,19 @@ export default function OffStageOperationsPanel({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
               <div className="p-3 rounded-2xl bg-[#FAF7F0] border border-stone-200">
-                <div className="font-black text-[#A91F35]">🏆 VICTORIA</div>
+                <div className="font-black text-[#A91F35]">🏆 NAJMOVA</div>
                 <div className="mt-1">
-                  Registered: <strong>{detailSheet.teamBreakdown.VICTORIA.registered}</strong> • Present:{' '}
-                  <strong className="text-emerald-700">{detailSheet.teamBreakdown.VICTORIA.present}</strong> • Absent:{' '}
-                  <strong className="text-rose-700">{detailSheet.teamBreakdown.VICTORIA.absent}</strong>
+                  Registered: <strong>{detailSheet.teamBreakdown.NAJMOVA.registered}</strong> • Present:{' '}
+                  <strong className="text-emerald-700">{detailSheet.teamBreakdown.NAJMOVA.present}</strong> • Absent:{' '}
+                  <strong className="text-rose-700">{detailSheet.teamBreakdown.NAJMOVA.absent}</strong>
                 </div>
               </div>
               <div className="p-3 rounded-2xl bg-[#FAF7F0] border border-stone-200">
-                <div className="font-black text-amber-800">🔥 PHOENIX</div>
+                <div className="font-black text-amber-800">🔥 HIKMORA</div>
                 <div className="mt-1">
-                  Registered: <strong>{detailSheet.teamBreakdown.PHOENIX.registered}</strong> • Present:{' '}
-                  <strong className="text-emerald-700">{detailSheet.teamBreakdown.PHOENIX.present}</strong> • Absent:{' '}
-                  <strong className="text-rose-700">{detailSheet.teamBreakdown.PHOENIX.absent}</strong>
+                  Registered: <strong>{detailSheet.teamBreakdown.HIKMORA.registered}</strong> • Present:{' '}
+                  <strong className="text-emerald-700">{detailSheet.teamBreakdown.HIKMORA.present}</strong> • Absent:{' '}
+                  <strong className="text-rose-700">{detailSheet.teamBreakdown.HIKMORA.absent}</strong>
                 </div>
               </div>
               <div className="p-3 rounded-2xl bg-[#FAF7F0] border border-stone-200">

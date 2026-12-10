@@ -144,10 +144,10 @@ export default function UnifiedCompetitionFormModal({
   const deriveEligibilityLabel = (teamIds) => {
     const hasDz = teamIds.includes('team-1');
     const hasDy = teamIds.includes('team-2');
-    if (hasDz && hasDy) return 'VICTORIA & PHOENIX';
-    if (hasDz) return 'VICTORIA Only';
-    if (hasDy) return 'PHOENIX Only';
-    return 'VICTORIA & PHOENIX';
+    if (hasDz && hasDy) return 'NAJMOVA & HIKMORA';
+    if (hasDz) return 'NAJMOVA Only';
+    if (hasDy) return 'HIKMORA Only';
+    return 'NAJMOVA & HIKMORA';
   };
 
   const handleSubmit = async (e) => {
@@ -160,7 +160,7 @@ export default function UnifiedCompetitionFormModal({
     }
 
     if (!Array.isArray(formData.eligibleTeamIds) || formData.eligibleTeamIds.length === 0) {
-      setFormError('Select at least one eligible festival team (VICTORIA and/or PHOENIX).');
+      setFormError('Select at least one eligible festival team (NAJMOVA and/or HIKMORA).');
       return;
     }
 
@@ -355,8 +355,8 @@ export default function UnifiedCompetitionFormModal({
               <label className="text-[11px] font-bold text-stone-700">Team Applicability *</label>
               <div className="grid grid-cols-2 gap-2 pt-0.5">
                 {[
-                  { id: 'team-1', name: 'VICTORIA' },
-                  { id: 'team-2', name: 'PHOENIX' }
+                  { id: 'team-1', name: 'NAJMOVA' },
+                  { id: 'team-2', name: 'HIKMORA' }
                 ].map((t) => {
                   const active = formData.eligibleTeamIds.includes(t.id);
                   return (

@@ -204,7 +204,7 @@ export default function MarksConfigurationTab() {
               </div>
             </div>
             <p className="text-[11px] text-stone-600 leading-relaxed italic">
-              * Points awarded to individual candidates and credited to their respective team totals (VICTORIA or PHOENIX).
+              * Points awarded to individual candidates and credited to their respective team totals (NAJMOVA or HIKMORA).
             </p>
           </div>
 

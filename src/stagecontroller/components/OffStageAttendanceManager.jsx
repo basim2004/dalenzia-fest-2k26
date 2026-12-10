@@ -179,8 +179,8 @@ export default function OffStageAttendanceManager({
   }, [liveParticipants, filters.teamId, filters.ageCategory, filters.attendanceStatus]);
 
   const liveCounts = useMemo(() => {
-    const vic = liveParticipants.filter(p => p.teamName === 'VICTORIA');
-    const pho = liveParticipants.filter(p => p.teamName === 'PHOENIX');
+    const vic = liveParticipants.filter(p => p.teamName === 'NAJMOVA');
+    const pho = liveParticipants.filter(p => p.teamName === 'HIKMORA');
     const totalRegistered = liveParticipants.length;
     const totalPresent = liveParticipants.filter(p => p.attendanceStatus === 'Present').length;
     const totalAbsent = liveParticipants.filter(p => p.attendanceStatus === 'Absent').length;
@@ -515,9 +515,9 @@ export default function OffStageAttendanceManager({
             onChange={(e) => setFilters(prev => ({ ...prev, teamId: e.target.value }))}
             className="px-3 py-2 rounded-xl border border-stone-300 bg-[#FAF7F0] font-semibold"
           >
-            <option value="all">All Teams (VICTORIA &amp; PHOENIX)</option>
-            <option value="VICTORIA">🏆 VICTORIA</option>
-            <option value="PHOENIX">🔥 PHOENIX</option>
+            <option value="all">All Teams (NAJMOVA &amp; HIKMORA)</option>
+            <option value="NAJMOVA">🏆 NAJMOVA</option>
+            <option value="HIKMORA">🔥 HIKMORA</option>
           </select>
 
           <select
@@ -680,10 +680,10 @@ export default function OffStageAttendanceManager({
                     </div>
                   )}
 
-                  {/* Perivadi / Team Tracking Summary Strip (VICTORIA & PHOENIX) */}
+                  {/* Perivadi / Team Tracking Summary Strip (NAJMOVA & HIKMORA) */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
                     <div className="p-3 rounded-2xl bg-white border border-stone-200">
-                      <div className="text-[11px] font-black text-[#A91F35]">🏆 VICTORIA</div>
+                      <div className="text-[11px] font-black text-[#A91F35]">🏆 NAJMOVA</div>
                       <div className="text-xs text-stone-700 mt-1 flex items-center justify-between">
                         <span>Reg: <strong>{liveCounts.victoria.registered}</strong></span>
                         <span className="text-emerald-700">Pres: <strong>{liveCounts.victoria.present}</strong></span>
@@ -692,7 +692,7 @@ export default function OffStageAttendanceManager({
                     </div>
 
                     <div className="p-3 rounded-2xl bg-white border border-stone-200">
-                      <div className="text-[11px] font-black text-amber-800">🔥 PHOENIX</div>
+                      <div className="text-[11px] font-black text-amber-800">🔥 HIKMORA</div>
                       <div className="text-xs text-stone-700 mt-1 flex items-center justify-between">
                         <span>Reg: <strong>{liveCounts.phoenix.registered}</strong></span>
                         <span className="text-emerald-700">Pres: <strong>{liveCounts.phoenix.present}</strong></span>
@@ -772,7 +772,7 @@ export default function OffStageAttendanceManager({
                               <td className="py-3 px-3 text-center">
                                 <span
                                   className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                                    p.teamName === 'VICTORIA'
+                                    p.teamName === 'NAJMOVA'
                                       ? 'bg-rose-50 text-[#A91F35] border border-rose-200'
                                       : 'bg-amber-50 text-amber-800 border border-amber-200'
                                   }`}

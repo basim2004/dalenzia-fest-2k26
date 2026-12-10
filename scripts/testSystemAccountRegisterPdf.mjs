@@ -72,15 +72,15 @@ assert.equal(reg.sections.TEAM_LEADER.length, 2, 'Both Team Leader accounts must
 assert(reg.sections.STAGE_CONTROLLER.length >= 1, 'Stage Controller accounts must be included');
 assert(reg.sections.JUDGE.length >= 1, 'Judge accounts must be included');
 assert.equal(reg.sections.STUDENT.length, 46, 'All 46 Student accounts must be included');
-assert.equal(reg.totals.studentVictoria, 23, 'VICTORIA must have 23 students');
-assert.equal(reg.totals.studentPhoenix, 23, 'PHOENIX must have 23 students');
+assert.equal(reg.totals.studentNajmova, 23, 'NAJMOVA must have 23 students');
+assert.equal(reg.totals.studentHikmora, 23, 'HIKMORA must have 23 students');
 assert(reg.sections.OTHER.some((u) => u.userId === 'VOL-01'), 'Other Registered System Users must include unmatched volunteer');
 
-// 3. Verify Team Leader assignments (Noufal -> VICTORIA, Irfan -> PHOENIX)
+// 3. Verify Team Leader assignments (NOUFAL -> NAJMOVA, IRFAN -> HIKMORA)
 const vicLeader = reg.sections.TEAM_LEADER.find((t) => t.teamId === 'team-1');
 const phxLeader = reg.sections.TEAM_LEADER.find((t) => t.teamId === 'team-2');
-assert(vicLeader && vicLeader.fullName === 'Noufal' && vicLeader.assignedTeam === 'VICTORIA');
-assert(phxLeader && phxLeader.fullName === 'Irfan' && phxLeader.assignedTeam === 'PHOENIX');
+assert(vicLeader && String(vicLeader.fullName).toUpperCase() === 'NOUFAL' && vicLeader.assignedTeam === 'NAJMOVA');
+assert(phxLeader && String(phxLeader.fullName).toUpperCase() === 'IRFAN' && phxLeader.assignedTeam === 'HIKMORA');
 
 // 4. Verify zero passwords / hashes / tokens in register JSON
 const regJson = JSON.stringify(reg);
@@ -101,8 +101,8 @@ const bytes = allPdf.doc.output('arraybuffer');
 const pdfText = Buffer.from(bytes).toString('latin1');
 assert(pdfText.includes('SYSTEM ACCOUNT REGISTER'), 'PDF must contain official title');
 assert(pdfText.includes('CONFIDENTIAL'), 'PDF must contain confidential marking');
-assert(pdfText.includes('VICTORIA'), 'PDF must contain VICTORIA student section');
-assert(pdfText.includes('PHOENIX'), 'PDF must contain PHOENIX student section');
+assert(pdfText.includes('NAJMOVA'), 'PDF must contain NAJMOVA student section');
+assert(pdfText.includes('HIKMORA'), 'PDF must contain HIKMORA student section');
 assert(pdfText.includes('Page 1 of '), 'PDF must contain Page X of Y footer');
 assert(!pdfText.includes('6282925271'), 'PDF must NEVER contain any password');
 assert(!pdfText.includes('98471 20001'), 'PDF must NEVER contain Team Leader password');

@@ -106,13 +106,13 @@ function getRoundedRectSvgPath(x, y, w, h, r) {
 
 function normalizeVectorTeamName(rawName, teamId = '') {
   const s = String(rawName || '').trim().toLowerCase();
-  if (teamId === 'team-1' || s.includes('dazzler') || s.includes('victoria') || s === 'team 1') {
-    return 'VICTORIA';
+  if (teamId === 'team-1' || s.includes('dazzler') || (s.includes('victoria') || s.includes('najmova')) || s === 'team 1') {
+    return 'NAJMOVA';
   }
-  if (teamId === 'team-2' || s.includes('dynamo') || s.includes('phoenix') || s === 'team 2') {
-    return 'PHOENIX';
+  if (teamId === 'team-2' || s.includes('dynamo') || (s.includes('phoenix') || s.includes('hikmora')) || s === 'team 2') {
+    return 'HIKMORA';
   }
-  return rawName ? String(rawName).trim().toUpperCase() : 'PHOENIX';
+  return rawName ? String(rawName).trim().toUpperCase() : 'HIKMORA';
 }
 
 // Draw Complete 100% Vector Card on a PDF Page at (X, Y)

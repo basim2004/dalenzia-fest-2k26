@@ -160,13 +160,13 @@ assert.ok(eligibleOffStage.length >= 2, 'Should find existing STUDENTS Off Stage
 const compA = eligibleOffStage[0];
 const compB = eligibleOffStage[1];
 
-// Enroll real students from VICTORIA (team-1) and PHOENIX (team-2) into compA & compB
+// Enroll real students from NAJMOVA (team-1) and HIKMORA (team-2) into compA & compB
 const allStudents = festivalStore.getStudents();
 const vicStudents = allStudents.filter(s => s.teamId === 'team-1');
 const phoStudents = allStudents.filter(s => s.teamId === 'team-2');
-assert.ok(vicStudents.length >= 3 && phoStudents.length >= 3, 'Official VICTORIA and PHOENIX students must exist');
+assert.ok(vicStudents.length >= 3 && phoStudents.length >= 3, 'Official NAJMOVA and HIKMORA students must exist');
 
-// Directly allocate 3 VICTORIA + 2 PHOENIX real students into compA, and 36 real students into compB (for multi-page PDF test!)
+// Directly allocate 3 NAJMOVA + 2 HIKMORA real students into compA, and 36 real students into compB (for multi-page PDF test!)
 const rawCompA = festivalStore.data.programmeAssignments.find(
   c => c.id === compA.id || c.competitionId === compA.competitionId
 );
@@ -180,7 +180,7 @@ rawCompA.participants = compAEnrolled.map(s => ({
   studentName: s.name,
   chestNo: s.chestNo,
   teamId: s.teamId,
-  teamName: s.teamId === 'team-1' ? 'VICTORIA' : 'PHOENIX',
+  teamName: s.teamId === 'team-1' ? 'NAJMOVA' : 'HIKMORA',
   category: s.classCategory || s.category
 }));
 
@@ -190,7 +190,7 @@ rawCompB.participants = compBEnrolled.map(s => ({
   studentName: s.name,
   chestNo: s.chestNo,
   teamId: s.teamId,
-  teamName: s.teamId === 'team-1' ? 'VICTORIA' : 'PHOENIX',
+  teamName: s.teamId === 'team-1' ? 'NAJMOVA' : 'HIKMORA',
   category: s.classCategory || s.category
 }));
 
@@ -277,14 +277,14 @@ assert.ok(rulesText.includes('callerStageId()'), 'Firestore rules must validate 
 console.log('[PASS] Check 4: Stage Controllers strictly isolated to their assigned stage in store & Firestore rules.');
 
 // ---------------------------------------------------------------------------
-// CHECK 6, 7, 8 & 16: Marking Present/Absent, VICTORIA/PHOENIX Counts, Persistence, Lock, Verify & Reopen
+// CHECK 6, 7, 8 & 16: Marking Present/Absent, NAJMOVA/HIKMORA Counts, Persistence, Lock, Verify & Reopen
 // ---------------------------------------------------------------------------
 const initialSheetA = festivalStore.getOffStageProgrammeAttendanceSheet(schARes.schedule.id, ctrl1Session);
 assert.equal(initialSheetA.participants.length, 5);
-assert.equal(initialSheetA.teamBreakdown.VICTORIA.registered, 3);
-assert.equal(initialSheetA.teamBreakdown.PHOENIX.registered, 2);
+assert.equal(initialSheetA.teamBreakdown.NAJMOVA.registered, 3);
+assert.equal(initialSheetA.teamBreakdown.HIKMORA.registered, 2);
 
-// Mark 2 VICTORIA Present, 1 VICTORIA Absent, 2 PHOENIX Present
+// Mark 2 NAJMOVA Present, 1 NAJMOVA Absent, 2 HIKMORA Present
 const markedEntriesA = initialSheetA.participants.map((p, idx) => ({
   participantKey: p.participantKey,
   studentId: p.studentId,
@@ -355,7 +355,7 @@ assert.throws(
 // Reopen with mandatory reason archives Version #1 and unlocks for Stage Controller
 const reopenedRes = festivalStore.reopenOffStageAttendance(
   schARes.schedule.id,
-  { reason: 'Late reporting slip approved by Convener for 1 VICTORIA student' },
+  { reason: 'Late reporting slip approved by Convener for 1 NAJMOVA student' },
   mainAdmin
 );
 assert.equal(reopenedRes.sheet.status, 'Reopened');
@@ -379,10 +379,10 @@ const resubmittedRes = festivalStore.saveOffStageAttendance(
   ctrl1Session
 );
 assert.equal(resubmittedRes.sheet.status, 'Submitted');
-assert.equal(resubmittedRes.sheet.teamBreakdown.VICTORIA.present, 3);
-assert.equal(resubmittedRes.sheet.teamBreakdown.VICTORIA.absent, 0);
-assert.equal(resubmittedRes.sheet.teamBreakdown.PHOENIX.present, 2);
-assert.equal(resubmittedRes.sheet.teamBreakdown.PHOENIX.absent, 0);
+assert.equal(resubmittedRes.sheet.teamBreakdown.NAJMOVA.present, 3);
+assert.equal(resubmittedRes.sheet.teamBreakdown.NAJMOVA.absent, 0);
+assert.equal(resubmittedRes.sheet.teamBreakdown.HIKMORA.present, 2);
+assert.equal(resubmittedRes.sheet.teamBreakdown.HIKMORA.absent, 0);
 assert.equal(resubmittedRes.sheet.versionHistory.length, 1);
 
 // Also verify Group Leader-only General Off Stage item is NOT multiplied into multiple individual rows
@@ -400,14 +400,14 @@ if (generalGroupOffStage) {
       leaderName: vicStudents[0].name,
       leaderChestNo: vicStudents[0].chestNo,
       teamId: 'team-1',
-      teamName: 'VICTORIA'
+      teamName: 'NAJMOVA'
     }
   ];
   const resolvedGroupRows = festivalStore._resolveOffStageEnrolledParticipants(rawGen);
   assert.equal(resolvedGroupRows.length, 1, 'Group registration must be 1 single row, never multiplied');
 }
 
-console.log('[PASS] Check 6, 7, 8 & 16: Marking, VICTORIA/PHOENIX counts, persistence, locking, verify & reopen history verified.');
+console.log('[PASS] Check 6, 7, 8 & 16: Marking, NAJMOVA/HIKMORA counts, persistence, locking, verify & reopen history verified.');
 
 // ---------------------------------------------------------------------------
 // CHECK 9, 10, 11, 12, 13, 14 & 15: All 6 Print-Ready A4 Vector PDF Modes + Multi-Page Pagination
@@ -468,10 +468,10 @@ const teamPdf = await generateOffStageAttendancePdf({
 });
 assert.ok(teamPdf.pageCount >= 2);
 
-const filteredVictoriaOverview = festivalStore.getOffStageAttendanceOverview({ teamId: 'VICTORIA' }, mainAdmin);
+const filteredNajmovaOverview = festivalStore.getOffStageAttendanceOverview({ teamId: 'NAJMOVA' }, mainAdmin);
 const filteredPdf = await generateOffStageAttendancePdf({
   mode: 'filtered',
-  sheets: filteredVictoriaOverview.sheets,
+  sheets: filteredNajmovaOverview.sheets,
   download: false
 });
 assert.ok(filteredPdf.pageCount >= 2);

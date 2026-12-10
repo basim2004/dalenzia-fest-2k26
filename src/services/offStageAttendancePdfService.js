@@ -7,7 +7,7 @@
  * - 8-column participant table: Sl. No. | Student Name | Chest No. | Team | Category | Present | Absent | Signature
  * - Vector checkboxes & generous row height for physical handwritten signatures
  * - Repeated table column headings across multi-page participant lists
- * - Team-wise (VICTORIA / PHOENIX) & overall Registered / Present / Absent totals
+ * - Team-wise (NAJMOVA / HIKMORA) & overall Registered / Present / Absent totals
  * - Physical Signature Section ONLY at the end of each individual programme report
  * - Every-page official footer with Venue (Masjidul Liwah, Kandu Bazaar, Puthanpalli, Ayiroor, Malappuram, Kerala),
  *   Festival Dates (December 21-23, 2026), Generated Date & Time, Confidentiality notice, and Page X of Y.
@@ -59,7 +59,7 @@ function getModeSubtitle(mode = 'individual', meta = {}) {
     case 'complete':
       return 'COMPLETE OFF STAGE ATTENDANCE REGISTER';
     case 'team':
-      return `TEAM-WISE ATTENDANCE REPORT${meta.teamName && meta.teamName !== 'all' ? ` - TEAM ${pdfSafeText(meta.teamName)}` : ' (VICTORIA & PHOENIX)'}`;
+      return `TEAM-WISE ATTENDANCE REPORT${meta.teamName && meta.teamName !== 'all' ? ` - TEAM ${pdfSafeText(meta.teamName)}` : ' (NAJMOVA & HIKMORA)'}`;
     case 'filtered':
       return 'FILTERED OFF STAGE ATTENDANCE REPORT';
     case 'individual':
@@ -364,8 +364,8 @@ function drawParticipantRow(doc, y, row, rowIndex) {
       const teamLabel = pdfSafeText(row.teamName, '-');
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(7.4);
-      if (teamLabel === 'VICTORIA') doc.setTextColor(...BRAND_COLORS.crimson);
-      else if (teamLabel === 'PHOENIX') doc.setTextColor(180, 83, 9);
+      if (teamLabel === 'NAJMOVA') doc.setTextColor(...BRAND_COLORS.crimson);
+      else if (teamLabel === 'HIKMORA') doc.setTextColor(180, 83, 9);
       else doc.setTextColor(...BRAND_COLORS.ink);
       doc.text(teamLabel, curX + col.width / 2, textY, { align: 'center' });
     } else if (col.key === 'ageCategory') {
@@ -397,8 +397,8 @@ function drawTotalsSummaryStrip(doc, y, summary, teamBreakdown) {
   doc.setLineWidth(0.35);
   doc.roundedRect(MARGIN_X, y, CONTENT_W, stripH, 1.5, 1.5, 'FD');
 
-  const vic = teamBreakdown?.VICTORIA || { registered: 0, present: 0, absent: 0 };
-  const pho = teamBreakdown?.PHOENIX || { registered: 0, present: 0, absent: 0 };
+  const vic = teamBreakdown?.NAJMOVA || { registered: 0, present: 0, absent: 0 };
+  const pho = teamBreakdown?.HIKMORA || { registered: 0, present: 0, absent: 0 };
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.8);
@@ -413,7 +413,7 @@ function drawTotalsSummaryStrip(doc, y, summary, teamBreakdown) {
   doc.setFontSize(7.3);
   doc.setTextColor(...BRAND_COLORS.ink);
   doc.text(
-    `TEAM VICTORIA - Registered: ${vic.registered} | Present: ${vic.present} | Absent: ${vic.absent}      ||      TEAM PHOENIX - Registered: ${pho.registered} | Present: ${pho.present} | Absent: ${pho.absent}`,
+    `TEAM NAJMOVA - Registered: ${vic.registered} | Present: ${vic.present} | Absent: ${vic.absent}      ||      TEAM HIKMORA - Registered: ${pho.registered} | Present: ${pho.present} | Absent: ${pho.absent}`,
     MARGIN_X + 3.5,
     y + 11.2
   );
@@ -503,7 +503,7 @@ function drawProgrammeSignatureSection(doc, y, sheet) {
  * - 'stage': Stage-wise Attendance PDF
  * - 'date': Date-wise Attendance PDF
  * - 'complete': Complete Off Stage Attendance PDF
- * - 'team': Team-wise Attendance PDF (grouped by VICTORIA / PHOENIX or filtered to one team)
+ * - 'team': Team-wise Attendance PDF (grouped by NAJMOVA / HIKMORA or filtered to one team)
  * - 'filtered': Filtered Attendance PDF
  */
 export async function generateOffStageAttendancePdf({
@@ -594,8 +594,8 @@ export async function generateOffStageAttendancePdf({
         totalAbsent: rows.filter(r => r.attendanceStatus === 'Absent').length
       };
       const teamBreakdown = sheet.filteredTeamBreakdown || sheet.teamBreakdown || {
-        VICTORIA: { registered: 0, present: 0, absent: 0 },
-        PHOENIX: { registered: 0, present: 0, absent: 0 }
+        NAJMOVA: { registered: 0, present: 0, absent: 0 },
+        HIKMORA: { registered: 0, present: 0, absent: 0 }
       };
 
       const shouldGroupTeams = Boolean(groupByTeam || (mode === 'team' && (!meta.teamName || meta.teamName === 'all')));
@@ -613,9 +613,9 @@ export async function generateOffStageAttendancePdf({
         curY += 16.5;
       } else if (shouldGroupTeams) {
         const groups = [
-          { label: 'TEAM VICTORIA (Leader: Noufal)', key: 'VICTORIA', list: rows.filter(r => r.teamName === 'VICTORIA') },
-          { label: 'TEAM PHOENIX (Leader: Irfan)', key: 'PHOENIX', list: rows.filter(r => r.teamName === 'PHOENIX') },
-          { label: 'OTHER / UNASSIGNED', key: 'OTHER', list: rows.filter(r => r.teamName !== 'VICTORIA' && r.teamName !== 'PHOENIX') }
+          { label: 'TEAM HIKMORA (Leader: IRFAN)', key: 'HIKMORA', list: rows.filter(r => r.teamName === 'HIKMORA') },
+          { label: 'TEAM NAJMOVA (Leader: NOUFAL)', key: 'NAJMOVA', list: rows.filter(r => r.teamName === 'NAJMOVA') },
+          { label: 'OTHER / UNASSIGNED', key: 'OTHER', list: rows.filter(r => r.teamName !== 'NAJMOVA' && r.teamName !== 'HIKMORA') }
         ].filter(g => g.list.length > 0);
 
         let runningIdx = 0;

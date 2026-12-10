@@ -595,7 +595,7 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
           <div className="p-3 rounded-2xl bg-white/5 border border-white/10">
             <div className="text-[10px] text-stone-400 uppercase font-bold">Rendered Teams</div>
             <div className="text-sm font-black text-emerald-400 mt-0.5">
-              {globalSummary.victoriaCount || 0} VIC / {globalSummary.phoenixCount || 0} PHX
+              {globalSummary.hikmoraCount ?? globalSummary.phoenixCount ?? 0} HIK / {globalSummary.najmovaCount ?? globalSummary.victoriaCount ?? 0} NAJ
             </div>
             <div className="text-[10px] text-emerald-400 font-semibold mt-0.5">
               {globalSummary.legacyTeamNameCount ? `${globalSummary.legacyTeamNameCount} Legacy` : 'Clean & Verified'}
@@ -607,7 +607,7 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/10 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] font-bold text-stone-400">Team-Wise A3:</span>
-            {['VICTORIA', 'PHOENIX'].map(teamName => (
+            {['HIKMORA', 'NAJMOVA'].map(teamName => (
               <button
                 key={teamName}
                 onClick={() => handleExportTeamPdf(teamName)}
@@ -658,8 +658,8 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
           className="px-3 py-2 rounded-2xl bg-stone-50 border border-stone-200 text-xs font-semibold text-stone-700 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
         >
           <option value="all">All Teams (Squads)</option>
-          <option value="VICTORIA">VICTORIA</option>
-          <option value="PHOENIX">PHOENIX</option>
+          <option value="HIKMORA">HIKMORA</option>
+          <option value="NAJMOVA">NAJMOVA</option>
         </select>
 
         {/* Category Filter (Category-wise generation) */}
@@ -1052,12 +1052,12 @@ export default function StudentIdCardStudio({ defaultStudents = [], teams = [] }
                 <div>
                   <label className="font-bold text-stone-700 block mb-1">3. Team (Squad)</label>
                   <select
-                    value={editingStudent.team || editingStudent.teamName || 'PHOENIX'}
+                    value={editingStudent.team || editingStudent.teamName || 'HIKMORA'}
                     onChange={(e) => setEditingStudent({ ...editingStudent, team: e.target.value, teamName: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-stone-200 font-bold"
                   >
-                    <option value="VICTORIA">VICTORIA</option>
-                    <option value="PHOENIX">PHOENIX</option>
+                    <option value="NAJMOVA">NAJMOVA</option>
+                    <option value="HIKMORA">HIKMORA</option>
                   </select>
                 </div>
                 <div>

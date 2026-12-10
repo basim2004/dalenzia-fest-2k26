@@ -124,7 +124,7 @@ async function run() {
   });
   assert(!dupChk.allowed && dupChk.reason.includes('already registered'), 'Duplicate student check failed');
 
-  // 6. Test Team Applicability Enforcement ('VICTORIA Only') & Admin <-> Convener Firebase Sync Consistency
+  // 6. Test Team Applicability Enforcement ('NAJMOVA Only') & Admin <-> Convener Firebase Sync Consistency
   const updatedByAdmin = await festivalStore.updateCompetition(
     'PRG-GEN-07',
     {
@@ -133,7 +133,7 @@ async function run() {
       type: 'Team',
       requiredMembers: 3,
       maxEntriesPerTeam: 1,
-      eligibility: 'VICTORIA Only',
+      eligibility: 'NAJMOVA Only',
       eligibleTeamIds: ['team-1']
     },
     { role: 'MAIN_ADMIN', name: 'Main Admin' }
@@ -149,11 +149,11 @@ async function run() {
     allCompetitions: comps,
     scoringConfig: festivalStore.getScoringConfig()
   });
-  assert(!dyBlocked.allowed && dyBlocked.reason.includes('Team applicability'), 'VICTORIA Only failed to block PHOENIX student');
+  assert(!dyBlocked.allowed && dyBlocked.reason.includes('Team applicability'), 'NAJMOVA Only failed to block HIKMORA student');
 
   // Verify Convener merge receives identical config from cloud payload
   const cloudDoc = mockCloudProgrammes.get('PRG-GEN-07');
-  assert(cloudDoc && cloudDoc.eligibility === 'VICTORIA Only' && cloudDoc.type === 'Team', 'Cloud sync payload incomplete');
+  assert(cloudDoc && cloudDoc.eligibility === 'NAJMOVA Only' && cloudDoc.type === 'Team', 'Cloud sync payload incomplete');
 
   // Test Individual participation type inside General category
   const indivGen = await festivalStore.addCompetition(
@@ -163,7 +163,7 @@ async function run() {
       category: 'General',
       type: 'Individual',
       requiredMembers: 1,
-      eligibility: 'VICTORIA & PHOENIX',
+      eligibility: 'NAJMOVA & HIKMORA',
       eligibleTeamIds: ['team-1', 'team-2']
     },
     { role: 'CONVENER', name: 'Festival Convener' }
@@ -199,7 +199,7 @@ async function run() {
       studentAgeCategory: 'Junior',
       category: 'Junior',
       type: 'Individual',
-      eligibility: 'VICTORIA & PHOENIX',
+      eligibility: 'NAJMOVA & HIKMORA',
       eligibleTeamIds: ['team-1', 'team-2']
     },
     { role: 'CONVENER', name: 'Festival Convener' }

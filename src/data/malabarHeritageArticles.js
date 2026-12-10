@@ -343,7 +343,7 @@ The festival’s comprehensive roster of **83 official programmes** (40 Stage, 3
       },
       {
         heading: 'Empowering Student Agency and Leadership',
-        body: `Through two dynamically matched festival teams—**Dazzlers** and **Dynamos**—the festival instills teamwork, ethical competitiveness, and self-organization. Students manage digital scorekeeping, editorial publications, video broadcasts, and campus logistics.
+        body: `Through two dynamically matched festival teams—**HIKMORA** and **NAJMOVA**—the festival instills teamwork, ethical competitiveness, and self-organization. Students manage digital scorekeeping, editorial publications, video broadcasts, and campus logistics.
 
 Dalenzia Fest 2K26 stands as proof that the Malabar Dars tradition remains vibrant, dynamic, and forward-looking: rooted in sacred history, committed to intellectual excellence, and stepping boldly into a New Era.`
       }

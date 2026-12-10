@@ -94,7 +94,7 @@ export default function StageControllerLayout({
               </span>
             </div>
             <div className="text-xs font-bold text-white truncate mt-1">
-              {session?.shortName || session?.stageName || 'Stage 01'}
+              {session?.arabicName ? `${session?.stageName || ''} (${session.arabicName})` : (session?.shortName || session?.stageName || `Stage ${session?.stageNumber || '01'}`)}
             </div>
             <div className="flex items-center gap-1.5 text-[10px] text-white/70 mt-0.5 truncate">
               <MapPin className="w-3 h-3 text-[#E6A916] shrink-0" />

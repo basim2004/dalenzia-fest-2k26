@@ -1370,8 +1370,8 @@ export async function generateCompetitionParticipationPdf({
   if (mode === 'individual' && scopedComps.length === 1) {
     const comp = scopedComps[0];
     const pts = comp._scopedParticipants;
-    const dazzlersCnt = pts.filter((p) => p.teamId === 'team-1' || String(p.teamName || '').toLowerCase().includes('victoria') || String(p.teamName || '').toLowerCase().includes('dazzler')).length;
-    const dynamosCnt = pts.filter((p) => p.teamId === 'team-2' || String(p.teamName || '').toLowerCase().includes('phoenix') || String(p.teamName || '').toLowerCase().includes('dynamo')).length;
+    const dazzlersCnt = pts.filter((p) => p.teamId === 'team-1' || (String(p.teamName || '').toLowerCase().includes('victoria') || String(p.teamName || '').toLowerCase().includes('najmova')) || String(p.teamName || '').toLowerCase().includes('dazzler')).length;
+    const dynamosCnt = pts.filter((p) => p.teamId === 'team-2' || (String(p.teamName || '').toLowerCase().includes('phoenix') || String(p.teamName || '').toLowerCase().includes('hikmora')) || String(p.teamName || '').toLowerCase().includes('dynamo')).length;
 
     drawKpiStrip(ctx, [
       { label: 'Event Code', value: comp._code, sub: comp._cls, accent: 'crimson' },
@@ -1379,7 +1379,7 @@ export async function generateCompetitionParticipationPdf({
       { label: 'Total Participants', value: pts.length, sub: teamName || 'Verified Enrollment', accent: 'crimson' },
       teamId
         ? { label: 'Team Squad', value: teamName || teamId, sub: 'Team-Scoped Roster', accent: 'gold' }
-        : { label: 'Squad Split', value: `${dazzlersCnt} / ${dynamosCnt}`, sub: 'VICTORIA / PHOENIX', accent: 'gold' }
+        : { label: 'Squad Split', value: `${dazzlersCnt} / ${dynamosCnt}`, sub: 'NAJMOVA / HIKMORA', accent: 'gold' }
     ]);
 
     const venueInfo = comp.venue || comp.date
@@ -1730,8 +1730,8 @@ export async function generateCategoryWiseParticipationPdf({
       { label: 'Scholars', key: 'scholars', width: 24, align: 'right' },
       { label: 'Competitions', key: 'comps', width: 28, align: 'right' },
       { label: 'Total Entries', key: 'entries', width: 28, align: 'right', bold: true },
-      { label: 'VICTORIA', key: 'dz', width: 30, align: 'right' },
-      { label: 'PHOENIX', key: 'dy', width: 32, align: 'right' }
+      { label: 'NAJMOVA', key: 'dz', width: 30, align: 'right' },
+      { label: 'HIKMORA', key: 'dy', width: 32, align: 'right' }
     ],
     rows: [
       ...summaryRows.map((r) => ({
@@ -1844,7 +1844,7 @@ export async function generateStudentWiseParticipationPdf({
     department,
     subtitle: isSingle
       ? `${singleStudent.name}  |  Chest: ${singleStudent.chestNo}  |  Team: ${singleStudent.teamName || teamName || '-'}  |  ${singleStudent.classCategory || singleStudent.category || '-'}`
-      : `${sortedStudents.length} Verified Student(s)${teamName ? `  |  Squad: ${teamName}` : '  |  VICTORIA & PHOENIX'}`,
+      : `${sortedStudents.length} Verified Student(s)${teamName ? `  |  Squad: ${teamName}` : '  |  NAJMOVA & HIKMORA'}`,
     dateRange: 'DECEMBER 21-23, 2026',
     generatedAt,
     logoDataUrl
@@ -2088,7 +2088,7 @@ export async function generateStudentSelfParticipationPdf({
  * 13. SYSTEM ACCOUNT REGISTER (MAIN ADMIN CONFIDENTIAL EXPORT)
  * Generates an institutional A4 portrait PDF directory of all registered accounts
  * across Main Admin, Convener, Team Leader, Stage Controller, Judge, Student
- * (organized by VICTORIA & PHOENIX), and Other Registered System Users.
+ * (organized by NAJMOVA & HIKMORA), and Other Registered System Users.
  * Strictly excludes passwords, password hashes, and authentication tokens.
  */
 export async function generateSystemAccountRegisterPdf({
@@ -2136,8 +2136,8 @@ export async function generateSystemAccountRegisterPdf({
   const inactiveCount = scopedAccounts.length - activeCount;
   const pwdSetCount = scopedAccounts.filter((a) => a.passwordStatus === 'Set').length;
   const resetReqCount = scopedAccounts.length - pwdSetCount;
-  const vicStuCount = (registerData.sections.STUDENT || []).filter((s) => s.teamId === 'team-1' || s.assignedTeam === 'VICTORIA').length;
-  const phxStuCount = (registerData.sections.STUDENT || []).filter((s) => s.teamId === 'team-2' || s.assignedTeam === 'PHOENIX').length;
+  const vicStuCount = (registerData.sections.STUDENT || []).filter((s) => s.teamId === 'team-1' || s.assignedTeam === 'NAJMOVA').length;
+  const phxStuCount = (registerData.sections.STUDENT || []).filter((s) => s.teamId === 'team-2' || s.assignedTeam === 'HIKMORA').length;
 
   const logoDataUrl = await loadOfficialLogoDataUrl();
   const generatedAt = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
@@ -2173,7 +2173,7 @@ export async function generateSystemAccountRegisterPdf({
     {
       label: 'Student Squad Split',
       value: `${vicStuCount} / ${phxStuCount}`,
-      sub: 'VICTORIA / PHOENIX',
+      sub: 'NAJMOVA / HIKMORA',
       accent: 'gold'
     }
   ]);
@@ -2260,12 +2260,12 @@ export async function generateSystemAccountRegisterPdf({
   }
   if (selectedKeys.includes('STUDENT')) {
     const allStudents = registerData.sections.STUDENT || [];
-    const victoriaStudents = allStudents.filter((s) => s.teamId === 'team-1' || s.assignedTeam === 'VICTORIA');
-    const phoenixStudents = allStudents.filter((s) => s.teamId === 'team-2' || s.assignedTeam === 'PHOENIX');
-    const unassignedStudents = allStudents.filter((s) => s.teamId !== 'team-1' && s.assignedTeam !== 'VICTORIA' && s.teamId !== 'team-2' && s.assignedTeam !== 'PHOENIX');
+    const victoriaStudents = allStudents.filter((s) => s.teamId === 'team-1' || s.assignedTeam === 'NAJMOVA');
+    const phoenixStudents = allStudents.filter((s) => s.teamId === 'team-2' || s.assignedTeam === 'HIKMORA');
+    const unassignedStudents = allStudents.filter((s) => s.teamId !== 'team-1' && s.assignedTeam !== 'NAJMOVA' && s.teamId !== 'team-2' && s.assignedTeam !== 'HIKMORA');
 
-    renderStudentTeamTable('6A. Student Accounts - VICTORIA (Leader: Noufal)', victoriaStudents);
-    renderStudentTeamTable('6B. Student Accounts - PHOENIX (Leader: Irfan)', phoenixStudents);
+    renderStudentTeamTable('6A. Student Accounts - NAJMOVA (Leader: NOUFAL)', victoriaStudents);
+    renderStudentTeamTable('6B. Student Accounts - HIKMORA (Leader: IRFAN)', phoenixStudents);
     if (unassignedStudents.length > 0) {
       renderStudentTeamTable('6C. Student Accounts - Unassigned / Incomplete Team', unassignedStudents);
     }
@@ -2285,7 +2285,7 @@ export async function generateSystemAccountRegisterPdf({
 }
 
 /**
- * 14. DEDICATED TEAM-WISE PERFORMANCE REPORT PDF (VICTORIA / PHOENIX)
+ * 14. DEDICATED TEAM-WISE PERFORMANCE REPORT PDF (NAJMOVA / HIKMORA)
  * Strictly scoped to a single team's verified students, competition entries,
  * Students-category vs General Programme split, and official awards.
  */
@@ -2538,7 +2538,7 @@ export async function generateAllReportsMasterPdf({
   const generatedAt = formatGenerationTimestamp();
   const title = 'COMPLETE FESTIVAL REPORTS & ANALYTICS LEDGER';
   const department = 'CONFIDENTIAL - ADMINISTRATIVE USE ONLY';
-  const subtitle = 'Unified Verified Report: Overview, Teams (VICTORIA & PHOENIX), Students, Competitions, Judges, Programmes, Results & Activity';
+  const subtitle = 'Unified Verified Report: Overview, Teams (NAJMOVA & HIKMORA), Students, Competitions, Judges, Programmes, Results & Activity';
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const ctx = createLayoutContext(doc, {
@@ -2551,14 +2551,14 @@ export async function generateAllReportsMasterPdf({
   });
 
   drawKpiStrip(ctx, [
-    { label: 'Registered Scholars', value: `${overviewData.totalStudents ?? studentReports.length}`, sub: 'VICTORIA & PHOENIX', accent: 'crimson' },
+    { label: 'Registered Scholars', value: `${overviewData.totalStudents ?? studentReports.length}`, sub: 'NAJMOVA & HIKMORA', accent: 'crimson' },
     { label: 'Official Competitions', value: `${overviewData.totalCompetitions ?? competitionReports.length}`, sub: 'Active Festival Registry', accent: 'gold' },
     { label: 'Published Results', value: `${resultsData.publishedResultsCount ?? 0}`, sub: `${(resultsData.winnersList || []).length} Laureate Entries`, accent: 'crimson' },
     { label: 'Active Judges', value: `${judgeReports.length}`, sub: 'Adjudication Panel', accent: 'gold' }
   ]);
 
   // 1. Team Performance
-  drawSectionHeader(ctx, '1. Team Championship & Performance (VICTORIA vs PHOENIX)', `${teamReports.length} Teams`, 20);
+  drawSectionHeader(ctx, '1. Team Championship & Performance (NAJMOVA vs HIKMORA)', `${teamReports.length} Teams`, 20);
   drawVectorTable(ctx, {
     columns: [
       { label: 'Rank', key: 'rank', width: 14, align: 'center', bold: true },

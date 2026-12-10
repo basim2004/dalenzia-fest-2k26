@@ -20,6 +20,7 @@ import {
   ClipboardCheck
 } from 'lucide-react';
 import { festivalStore } from '../admin/data/festivalStore';
+import { OFFICIAL_STAGES } from '../admin/data/officialCharterData';
 import OffStageOperationsPanel from './OffStageOperationsPanel';
 
 export default function StageManagementModule({ actorSession = null, portalRole = 'MAIN_ADMIN' }) {
@@ -640,6 +641,34 @@ export default function StageManagementModule({ actorSession = null, portalRole 
               </button>
             </div>
             <form onSubmit={handleSaveStage} className="space-y-3 text-xs">
+              {!editingStageId && (
+                <div className="p-2.5 rounded-2xl bg-[#FAF7F0] border border-stone-200 space-y-1.5">
+                  <div className="text-[10px] font-black uppercase text-stone-500">Confirmed Official Stages (Quick Fill)</div>
+                  <div className="flex flex-wrap gap-2">
+                    {OFFICIAL_STAGES.map(os => (
+                      <button
+                        key={os.id}
+                        type="button"
+                        onClick={() =>
+                          setStageForm(prev => ({
+                            ...prev,
+                            name: os.name,
+                            stageNumber: os.stageNumber,
+                            code: os.code,
+                            color: os.color,
+                            arabicName: os.arabicName
+                          }))
+                        }
+                        className="px-3 py-1 rounded-xl border text-[11px] font-black flex items-center gap-1.5 cursor-pointer bg-white hover:bg-stone-50"
+                        style={{ borderColor: os.color, color: os.color === '#E6A916' ? '#92400e' : os.color }}
+                      >
+                        <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: os.color }} />
+                        <span>{os.displayName} • {os.colorName}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div>
                 <label className="font-bold text-stone-700 block mb-1">Stage Name *</label>
                 <input

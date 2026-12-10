@@ -481,8 +481,8 @@ export default function ConvenerTeams() {
                   className="px-3 py-1.5 rounded-xl border border-stone-200 text-xs font-semibold text-stone-700 focus:outline-none focus:border-[#A91F35]"
                 >
                   <option value="all">All Teams</option>
-                  <option value="team-1">Team 1 (🏆 VICTORIA)</option>
-                  <option value="team-2">Team 2 (🔥 PHOENIX)</option>
+                  <option value="team-1">Team 1 (🏆 NAJMOVA)</option>
+                  <option value="team-2">Team 2 (🔥 HIKMORA)</option>
                   <option value="unassigned">Unassigned Only</option>
                 </select>
               </div>
@@ -660,8 +660,8 @@ export default function ConvenerTeams() {
                     onChange={(e) => setTransferTargetTeamId(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-stone-300 font-bold text-stone-800 focus:outline-none focus:border-[#A91F35]"
                   >
-                    <option value="team-1">TEAM 1 (Noufal & Hafiz Hassan)</option>
-                    <option value="team-2">TEAM 2 (Irfan & Hashim)</option>
+                    <option value="team-2">HIKMORA (IRFAN &amp; Hashim)</option>
+                    <option value="team-1">NAJMOVA (NOUFAL &amp; Hafiz Hassan)</option>
                   </select>
                 </div>
 

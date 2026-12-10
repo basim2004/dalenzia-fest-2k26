@@ -831,8 +831,8 @@ export async function fetchLiveSystemAccountRegister({ actorRole = null } = {}) 
 
   const normalizeTeamLabel = (teamId, rawTeamName = "") => {
     const s = String(rawTeamName || "").trim().toLowerCase();
-    if (teamId === "team-1" || s.includes("victoria") || s.includes("dazzler")) return "VICTORIA";
-    if (teamId === "team-2" || s.includes("phoenix") || s.includes("dynamo")) return "PHOENIX";
+    if (teamId === "team-1" || (s.includes("victoria") || s.includes("najmova")) || s.includes("dazzler")) return "NAJMOVA";
+    if (teamId === "team-2" || (s.includes("phoenix") || s.includes("hikmora")) || s.includes("dynamo")) return "HIKMORA";
     return rawTeamName ? String(rawTeamName).trim() : "-";
   };
 
@@ -936,13 +936,13 @@ export async function fetchLiveSystemAccountRegister({ actorRole = null } = {}) 
     if (entry) sections.CONVENER.push(entry);
   }
 
-  // 3. Team Leader Accounts (VICTORIA - Noufal, PHOENIX - Irfan)
+  // 3. Team Leader Accounts (NAJMOVA - Noufal, HIKMORA - Irfan)
   (data.teamLeaders || []).forEach((l) => {
     const loginUsername = l.loginUsername || `${l.username || l.id}@teamleader`;
     const email = l.email || toInternalFirebaseAuthEmail(loginUsername);
     const staffMatch = findStaffMatch({ id: l.id, email, loginUsername, studentId: l.studentId });
     const teamLabel = normalizeTeamLabel(l.teamId, l.teamName);
-    const leaderName = l.teamId === "team-1" ? (l.name || "Noufal") : l.teamId === "team-2" ? (l.name || "Irfan") : l.name;
+    const leaderName = l.teamId === "team-1" ? (l.name || "NOUFAL") : l.teamId === "team-2" ? (l.name || "IRFAN") : l.name;
     const entry = makeEntry({
       categoryKey: "TEAM_LEADER",
       userId: l.id,
@@ -1008,7 +1008,7 @@ export async function fetchLiveSystemAccountRegister({ actorRole = null } = {}) 
     if (entry) sections.JUDGE.push(entry);
   });
 
-  // 6. Student Accounts (all registered students across VICTORIA & PHOENIX)
+  // 6. Student Accounts (all registered students across NAJMOVA & HIKMORA)
   const studentAccounts = Array.isArray(data.studentAccounts) ? data.studentAccounts : [];
   (data.registeredStudents || []).forEach((s) => {
     const acc = studentAccounts.find((a) => a.studentId === s.id || a.id === s.id);
@@ -1036,7 +1036,7 @@ export async function fetchLiveSystemAccountRegister({ actorRole = null } = {}) 
     if (entry) sections.STUDENT.push(entry);
   });
 
-  // Sort students: VICTORIA first, then PHOENIX, then by chest number
+  // Sort students: NAJMOVA first, then HIKMORA, then by chest number
   sections.STUDENT.sort((a, b) => {
     if (a.teamId !== b.teamId) return a.teamId === "team-1" ? -1 : 1;
     return String(a.chestNo || "").localeCompare(String(b.chestNo || ""), undefined, { numeric: true });
@@ -1114,8 +1114,8 @@ export async function fetchLiveSystemAccountRegister({ actorRole = null } = {}) 
       stageController: sections.STAGE_CONTROLLER.length,
       judge: sections.JUDGE.length,
       student: sections.STUDENT.length,
-      studentVictoria: sections.STUDENT.filter((s) => s.teamId === "team-1" || s.assignedTeam === "VICTORIA").length,
-      studentPhoenix: sections.STUDENT.filter((s) => s.teamId === "team-2" || s.assignedTeam === "PHOENIX").length,
+      studentNajmova: sections.STUDENT.filter((s) => s.teamId === "team-1" || s.assignedTeam === "NAJMOVA").length,
+      studentHikmora: sections.STUDENT.filter((s) => s.teamId === "team-2" || s.assignedTeam === "HIKMORA").length,
       other: sections.OTHER.length,
       active: allAccounts.filter((a) => a.status === "Active").length,
       passwordSet: allAccounts.filter((a) => a.passwordStatus === "Set").length,

@@ -34,7 +34,7 @@ export default function TeamLeaderSchedule({ teamId }) {
 
   const team = useMemo(() => {
     return (festivalStore.getTeams ? festivalStore.getTeams() : []).find(t => t.id === teamId) ||
-           (teamId === 'team-1' ? { name: 'VICTORIA', code: 'VIC' } : { name: 'PHOENIX', code: 'PHX' });
+           (teamId === 'team-1' ? { name: 'NAJMOVA', code: 'NJM' } : { name: 'HIKMORA', code: 'HKM' });
   }, [teamId]);
 
   // Combine confirmed events and team competitions

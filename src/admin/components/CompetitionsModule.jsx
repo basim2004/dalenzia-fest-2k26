@@ -1091,9 +1091,9 @@ export default function CompetitionsModule({ activeSection, userSession }) {
               onChange={(e) => setRegTeamFilter(e.target.value)}
               className="px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-bold text-stone-700 focus:outline-none focus:border-[#A91F35]"
             >
-              <option value="all">All Teams (🏆 VICTORIA & 🔥 PHOENIX)</option>
-              <option value="team-1">Team 01 — 🏆 VICTORIA</option>
-              <option value="team-2">Team 02 — 🔥 PHOENIX</option>
+              <option value="all">All Teams (🏆 NAJMOVA & 🔥 HIKMORA)</option>
+              <option value="team-1">Team 01 — 🏆 NAJMOVA</option>
+              <option value="team-2">Team 02 — 🔥 HIKMORA</option>
             </select>
             <select
               value={regCompFilter}
@@ -1162,7 +1162,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                         {comp.requiredMembers && (comp.type === 'Group' || comp.type === 'Team')
                           ? ` (${comp.requiredMembers} Members)`
                           : ''}
-                        {comp.eligibility && comp.eligibility !== 'VICTORIA & PHOENIX' ? ` • ${comp.eligibility}` : ''}
+                        {comp.eligibility && comp.eligibility !== 'NAJMOVA & HIKMORA' ? ` • ${comp.eligibility}` : ''}
                         {' • '}
                         {comp.venue ? `${comp.venue}${comp.date ? ` • ${comp.date}` : ''}` : 'Venue & Schedule Pending'}
                       </p>
@@ -1176,8 +1176,8 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                           </span>
                         </div>
                         <div className="flex items-center justify-between text-[10px] text-stone-600">
-                          <span>🏆 VICTORIA: <strong>{dazCount}</strong></span>
-                          <span>🔥 PHOENIX: <strong>{dynCount}</strong></span>
+                          <span>🏆 NAJMOVA: <strong>{dazCount}</strong></span>
+                          <span>🔥 HIKMORA: <strong>{dynCount}</strong></span>
                         </div>
                         {comp.maxParticipants && (
                           <div className="w-full h-1.5 rounded-full bg-stone-200 overflow-hidden">
@@ -1347,7 +1347,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
               },
               {
                 title: 'Team-Wise Participation Report (PDF)',
-                desc: 'Full 🏆 VICTORIA vs 🔥 PHOENIX squad participation breakdown and assigned competitions per scholar.',
+                desc: 'Full 🏆 NAJMOVA vs 🔥 HIKMORA squad participation breakdown and assigned competitions per scholar.',
                 action: () => handleGenerateAdminPdf('team_wise'),
                 btnLabel: 'Download Team-Wise PDF'
               },
@@ -1731,8 +1731,8 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                     active: enrollTeamFilter === 'all' && enrollCatFilter === 'all',
                     onClick: () => { setEnrollTeamFilter('all'); setEnrollCatFilter('all'); }
                   },
-                  { label: '🏆 VICTORIA', active: enrollTeamFilter === 'team-1', onClick: () => setEnrollTeamFilter(prev => prev === 'team-1' ? 'all' : 'team-1') },
-                  { label: '🔥 PHOENIX', active: enrollTeamFilter === 'team-2', onClick: () => setEnrollTeamFilter(prev => prev === 'team-2' ? 'all' : 'team-2') },
+                  { label: '🏆 NAJMOVA', active: enrollTeamFilter === 'team-1', onClick: () => setEnrollTeamFilter(prev => prev === 'team-1' ? 'all' : 'team-1') },
+                  { label: '🔥 HIKMORA', active: enrollTeamFilter === 'team-2', onClick: () => setEnrollTeamFilter(prev => prev === 'team-2' ? 'all' : 'team-2') },
                   ...ageChips
                 ];
                 return (
@@ -1872,7 +1872,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                 <div>
                   • Classification: <strong>{activeComp.classification === 'Off Stage' ? 'OFF STAGE' : 'ON STAGE'}</strong> • Category: <strong>{activeComp.category}</strong> • Mode: <strong>{isGroupOrGeneralProgramme(activeComp) ? 'GROUP (Leader Only)' : (activeComp.type || 'Individual')}</strong>
                 </div>
-                <div>• Team Applicability: <strong>{activeComp.eligibility || 'VICTORIA & PHOENIX'}</strong> (🏆 VICTORIA: {activeComp.dazzlersCount || 0}, 🔥 PHOENIX: {activeComp.dynamosCount || 0})</div>
+                <div>• Team Applicability: <strong>{activeComp.eligibility || 'NAJMOVA & HIKMORA'}</strong> (🏆 NAJMOVA: {activeComp.dazzlersCount || 0}, 🔥 HIKMORA: {activeComp.dynamosCount || 0})</div>
                 <div>
                   • Current enrollment: {activeComp.registeredCount || 0} {isGroupOrGeneralProgramme(activeComp) ? 'group leader entry(s)' : 'candidate(s)'}.
                 </div>

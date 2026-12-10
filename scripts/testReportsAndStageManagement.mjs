@@ -30,15 +30,15 @@ const {
 // PART A: REPORTS & ANALYTICS PDF SYSTEM
 // ============================================================================
 const teamReports = festivalStore.getTeamPerformanceReports();
-assert.equal(teamReports.length, 2, 'Must return exactly 2 teams (VICTORIA & PHOENIX)');
+assert.equal(teamReports.length, 2, 'Must return exactly 2 teams (NAJMOVA & HIKMORA)');
 const vicTeam = teamReports.find((t) => t.teamId === 'team-1');
 const phxTeam = teamReports.find((t) => t.teamId === 'team-2');
-assert(vicTeam && vicTeam.teamName === 'VICTORIA' && vicTeam.leader === 'Noufal' && vicTeam.totalStudents === 23);
-assert(phxTeam && phxTeam.teamName === 'PHOENIX' && phxTeam.leader === 'Irfan' && phxTeam.totalStudents === 23);
+assert(vicTeam && vicTeam.teamName === 'NAJMOVA' && String(vicTeam.leader).toUpperCase() === 'NOUFAL' && vicTeam.totalStudents === 23);
+assert(phxTeam && phxTeam.teamName === 'HIKMORA' && String(phxTeam.leader).toUpperCase() === 'IRFAN' && phxTeam.totalStudents === 23);
 assert.equal(
   vicTeam.categoryDistribution['Sub Junior'] + vicTeam.categoryDistribution.Junior + vicTeam.categoryDistribution.Senior,
   23,
-  'VICTORIA category distribution must sum to 23'
+  'NAJMOVA category distribution must sum to 23'
 );
 
 const allStudents = festivalStore.getStudents();
@@ -47,23 +47,23 @@ const vicPdf = await generateDetailedTeamReportPdf({
   teamStudents: allStudents.filter((s) => s.teamId === 'team-1'),
   download: false
 });
-assert.equal(vicPdf.filename, 'DALENZIA_VICTORIA_Team_Report.pdf');
+assert.equal(vicPdf.filename, 'DALENZIA_NAJMOVA_Team_Report.pdf');
 const vicPdfText = Buffer.from(vicPdf.doc.output('arraybuffer')).toString('latin1');
-assert(vicPdfText.includes('VICTORIA - OFFICIAL TEAM PERFORMANCE REPORT'));
-assert(vicPdfText.includes('Noufal'));
+assert(vicPdfText.includes('NAJMOVA - OFFICIAL TEAM PERFORMANCE REPORT'));
+assert(vicPdfText.toUpperCase().includes('NOUFAL'));
 assert(vicPdfText.includes('Page 1 of '));
-assert(!vicPdfText.includes('Hafiz Hussain'), 'VICTORIA PDF must NOT leak PHOENIX students');
+assert(!vicPdfText.includes('Hafiz Hussain'), 'NAJMOVA PDF must NOT leak HIKMORA students');
 
 const phxPdf = await generateDetailedTeamReportPdf({
   teamReport: phxTeam,
   teamStudents: allStudents.filter((s) => s.teamId === 'team-2'),
   download: false
 });
-assert.equal(phxPdf.filename, 'DALENZIA_PHOENIX_Team_Report.pdf');
+assert.equal(phxPdf.filename, 'DALENZIA_HIKMORA_Team_Report.pdf');
 const phxPdfText = Buffer.from(phxPdf.doc.output('arraybuffer')).toString('latin1');
-assert(phxPdfText.includes('PHOENIX - OFFICIAL TEAM PERFORMANCE REPORT'));
+assert(phxPdfText.includes('HIKMORA - OFFICIAL TEAM PERFORMANCE REPORT'));
 assert(phxPdfText.includes('Hafiz Hussain'));
-assert(!phxPdfText.includes('Hafiz Hassan'), 'PHOENIX PDF must NOT leak VICTORIA students');
+assert(!phxPdfText.includes('Hafiz Hassan'), 'HIKMORA PDF must NOT leak NAJMOVA students');
 
 // Programme Reports filtering + PDF
 const offStageProgs = festivalStore.getProgrammeReports({ classification: 'Off Stage' });

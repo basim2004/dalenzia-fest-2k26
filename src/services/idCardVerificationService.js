@@ -21,13 +21,13 @@ export function normalizeIdCardTeamName(val, teamId = '') {
     return normalizeIdCardTeamName(val.displayName || val.name || '', val.id || teamId);
   }
   const s = String(val || '').trim().toLowerCase();
-  if (teamId === 'team-1' || s.includes('dazzler') || s.includes('victoria') || s === 'team 1') {
-    return 'VICTORIA';
+  if (teamId === 'team-1' || s.includes('dazzler') || (s.includes('victoria') || s.includes('najmova')) || s === 'team 1') {
+    return 'NAJMOVA';
   }
-  if (teamId === 'team-2' || s.includes('dynamo') || s.includes('phoenix') || s === 'team 2') {
-    return 'PHOENIX';
+  if (teamId === 'team-2' || s.includes('dynamo') || (s.includes('phoenix') || s.includes('hikmora')) || s === 'team 2') {
+    return 'HIKMORA';
   }
-  return val ? String(val).trim() : 'PHOENIX';
+  return val ? String(val).trim() : 'HIKMORA';
 }
 
 export function parseRosterCsv(csvText) {
@@ -70,7 +70,7 @@ export function parseRosterCsv(csvText) {
     const chestNo = getVal(cells, ['Chest No', 'ChestNo', 'chest_no'], '');
     const fullName = getVal(cells, ['Full Name', 'FullName', 'Name', 'Student Name'], 'Candidate');
     const category = getVal(cells, ['Category', 'Class Category', 'ClassCategory'], 'Senior');
-    const rawTeam = getVal(cells, ['Team', 'Team Name', 'Squad'], 'PHOENIX');
+    const rawTeam = getVal(cells, ['Team', 'Team Name', 'Squad'], 'HIKMORA');
     const team = normalizeIdCardTeamName(rawTeam);
     const dob = getVal(cells, ['DOB', 'Date of Birth'], '');
     const institution = getVal(cells, ['Institution', 'School', 'Madrasa'], ID_CARD_CONFIG.festival.institution);

@@ -51,8 +51,8 @@ async function run() {
           return {
             ...c,
             participants: [
-              { studentId: 'STU-1001', chestNo: 'C-101', name: 'Sample VICTORIA Scholar', teamId: 'team-1', teamName: 'VICTORIA', category: c.category },
-              { studentId: 'STU-1007', chestNo: 'C-107', name: 'Hafiz Hussain', teamId: 'team-2', teamName: 'PHOENIX', category: c.category }
+              { studentId: 'STU-1001', chestNo: 'C-101', name: 'Sample NAJMOVA Scholar', teamId: 'team-1', teamName: 'NAJMOVA', category: c.category },
+              { studentId: 'STU-1007', chestNo: 'C-107', name: 'Hafiz Hussain', teamId: 'team-2', teamName: 'HIKMORA', category: c.category }
             ]
           };
         }
@@ -115,7 +115,7 @@ async function run() {
     role: 'MAIN_ADMIN',
     download: false
   });
-  inspectPdf(adminTeamWise, 'Admin Team-Wise Participation Report', ['TEAM-WISE PARTICIPATION REPORT', 'VICTORIA', 'PHOENIX']);
+  inspectPdf(adminTeamWise, 'Admin Team-Wise Participation Report', ['TEAM-WISE PARTICIPATION REPORT', 'NAJMOVA', 'HIKMORA']);
 
   // 7. Admin Category-wise
   const adminCatWise = await generateCategoryWiseParticipationPdf({
@@ -142,14 +142,14 @@ async function run() {
     role: 'TEAM_LEADER',
     mode: 'team_complete',
     teamId: 'team-1',
-    teamName: 'VICTORIA',
+    teamName: 'NAJMOVA',
     download: false
   });
   inspectPdf(
     tlDazzlersComplete,
     'Team Leader Dazzlers Complete Report (Strict Scope)',
-    ['VICTORIA - COMPLETE PARTICIPATION REPORT', 'VICTORIA'],
-    ['PHOENIX', 'Hafiz Hussain']
+    ['NAJMOVA - COMPLETE PARTICIPATION REPORT', 'NAJMOVA'],
+    ['HIKMORA', 'Hafiz Hussain']
   );
 
   // 10. Team Leader Competition-Wise (team-2 Dynamos ONLY - must NOT contain Dazzlers participant sample)
@@ -158,14 +158,14 @@ async function run() {
     role: 'TEAM_LEADER',
     mode: 'competition_wise',
     teamId: 'team-2',
-    teamName: 'PHOENIX',
+    teamName: 'HIKMORA',
     download: false
   });
   inspectPdf(
     tlDynamosComp,
     'Team Leader Dynamos Competition-Wise Report (Strict Scope)',
-    ['PHOENIX - COMPETITION PARTICIPANTS', 'PHOENIX'],
-    ['Sample VICTORIA Scholar']
+    ['HIKMORA - COMPETITION PARTICIPANTS', 'HIKMORA'],
+    ['Sample NAJMOVA Scholar']
   );
 
   // 11. Team Leader Individual Student (Hafiz Hussain C-107, team-2)
@@ -174,7 +174,7 @@ async function run() {
     chestNo: 'C-107',
     name: 'Hafiz Hussain',
     teamId: 'team-2',
-    teamName: 'PHOENIX',
+    teamName: 'HIKMORA',
     classCategory: 'Senior'
   };
   const tlSingleStu = await generateStudentWiseParticipationPdf({
@@ -182,14 +182,14 @@ async function run() {
     competitions: compsForTest,
     results,
     teamId: 'team-2',
-    teamName: 'PHOENIX',
+    teamName: 'HIKMORA',
     role: 'TEAM_LEADER',
     download: false
   });
   inspectPdf(
     tlSingleStu,
     'Team Leader Individual Student Participation Report (Hafiz Hussain)',
-    ['STUDENT PARTICIPATION REPORT - C-107', 'Hafiz Hussain', 'PHOENIX', 'Senior']
+    ['STUDENT PARTICIPATION REPORT - C-107', 'Hafiz Hussain', 'HIKMORA', 'Senior']
   );
 
   // 12. Student Self Participation Report (STU-1007)
@@ -206,7 +206,7 @@ async function run() {
   inspectPdf(
     stuSelf,
     'Student Self Participation Report (STU-1007)',
-    ['MY PARTICIPATION REPORT', 'STUDENT PORTAL (C-107)', 'Hafiz Hussain', 'PHOENIX', 'Senior']
+    ['MY PARTICIPATION REPORT', 'STUDENT PORTAL (C-107)', 'Hafiz Hussain', 'HIKMORA', 'Senior']
   );
 
   const logoPath = path.resolve(process.cwd(), 'public', 'assets', 'dalenzia_fest_logo.png');

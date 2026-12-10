@@ -92,9 +92,9 @@ export function generatePreFlightSummary(students, cardsPerPage = 21) {
       recordsWithIssues.push({ student: s, reason: 'Missing Team' });
     } else {
       const renderedTeam = normalizeIdCardTeamName(s.team || s.teamName, s.teamId);
-      if (renderedTeam === 'VICTORIA') victoriaCount++;
-      else if (renderedTeam === 'PHOENIX') phoenixCount++;
-      if (/dazzler|dynamo/i.test(String(renderedTeam))) {
+      if (renderedTeam === 'NAJMOVA') victoriaCount++;
+      else if (renderedTeam === 'HIKMORA') phoenixCount++;
+      if (/dazzler|dynamo|victoria|phoenix/i.test(String(renderedTeam))) {
         legacyTeamNameCount++;
         recordsWithIssues.push({ student: s, reason: `Legacy Team Name (${renderedTeam})` });
       }
@@ -111,6 +111,8 @@ export function generatePreFlightSummary(students, cardsPerPage = 21) {
     lastRegNo: total > 0 ? getStudentRegistrationNo(sorted[total - 1]) : 'N/A',
     victoriaCount,
     phoenixCount,
+    najmovaCount: victoriaCount,
+    hikmoraCount: phoenixCount,
     legacyTeamNameCount,
     missingRecordsCount: missingRegs.length,
     missingRecords: missingRegs,
