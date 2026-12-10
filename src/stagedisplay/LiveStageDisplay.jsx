@@ -14,16 +14,12 @@ import {
 } from 'lucide-react';
 import { festivalStore } from '../admin/data/festivalStore';
 
-const STAGES = [
-  { id: 'STG-01', name: 'Cordova Grand Stage (Stage 01)' },
-  { id: 'STG-02', name: 'Al-Farabi Heritage Hall (Stage 02)' },
-  { id: 'STG-03', name: 'Ibn Khaldun Academic Hall (Stage 03)' },
-  { id: 'STG-04', name: 'Media Studio Preview Room (Stage 04)' },
-  { id: 'STG-05', name: 'Al-Andalus Quadrangle (Stage 05)' }
-];
-
 export default function LiveStageDisplay({ onNavigatePublic }) {
-  const [selectedStageId, setSelectedStageId] = useState('STG-01');
+  const STAGES = (festivalStore.getActiveStages ? festivalStore.getActiveStages() : []).map(s => ({
+    id: s.id,
+    name: s.name
+  }));
+  const [selectedStageId, setSelectedStageId] = useState(() => STAGES[0]?.id || 'STG-01');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [currentTime, setCurrentTime] = useState(new Date());
   const [displayData, setDisplayData] = useState(() => festivalStore.getLiveStageDisplayData('STG-01'));

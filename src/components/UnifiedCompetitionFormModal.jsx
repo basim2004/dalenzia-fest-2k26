@@ -93,14 +93,18 @@ export default function UnifiedCompetitionFormModal({
 
   const isGeneralCategory = formData.category === 'GENERAL';
   const isGroupOrTeam = formData.type === 'Group' || formData.type === 'Team';
+  const DEMO_STAGE_REGEX = /cordova grand stage|al-farabi heritage hall|ibn khaldun academic hall|media studio preview room|open amphitheatre/i;
   const liveActiveStages = (festivalStore.getActiveStages ? festivalStore.getActiveStages() : [])
     .map(s => (typeof s === 'string' ? s : s.name))
-    .filter(Boolean);
+    .filter(n => n && !DEMO_STAGE_REGEX.test(n));
   const propActiveStages = Array.isArray(stages)
-    ? stages.filter(s => typeof s === 'string' || (s.status || 'Active') === 'Active').map(s => (typeof s === 'string' ? s : s.name)).filter(Boolean)
+    ? stages
+        .filter(s => typeof s === 'string' || (s.status || 'Active') === 'Active')
+        .map(s => (typeof s === 'string' ? s : s.name))
+        .filter(n => n && !DEMO_STAGE_REGEX.test(n))
     : [];
   const stageOptionsSet = new Set([...liveActiveStages, ...propActiveStages]);
-  if (editingCompetition?.venue && String(editingCompetition.venue).trim()) {
+  if (editingCompetition?.venue && String(editingCompetition.venue).trim() && !DEMO_STAGE_REGEX.test(String(editingCompetition.venue))) {
     stageOptionsSet.add(String(editingCompetition.venue).trim());
   }
   const stageOptions = Array.from(stageOptionsSet);
@@ -463,9 +467,13 @@ export default function UnifiedCompetitionFormModal({
               className="w-full bg-[#FAF7F0] px-3.5 py-2 rounded-xl border border-stone-300 text-xs font-semibold text-stone-900 focus:outline-none focus:border-[#A91F35]"
             >
               <option value="">Not Configured</option>
-              {stageOptions.map((name, idx) => (
-                <option key={`${name}-${idx}`} value={name}>{name}</option>
-              ))}
+              {stageOptions.length === 0 ? (
+                <option value="" disabled>No stages have been added yet.</option>
+              ) : (
+                stageOptions.map((name, idx) => (
+                  <option key={`${name}-${idx}`} value={name}>{name}</option>
+                ))
+              )}
             </select>
           </div>
 

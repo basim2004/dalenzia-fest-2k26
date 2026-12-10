@@ -8,13 +8,7 @@ import {
 } from 'lucide-react';
 import { festivalStore } from '../data/festivalStore';
 
-const OFFICIAL_VENUES = [
-  'Cordova Grand Stage (Stage 01)',
-  'Al-Farabi Heritage Hall (Stage 02)',
-  'Ibn Khaldun Academic Hall (Stage 03)',
-  'Media Studio Preview Room',
-  'Open Amphitheatre'
-];
+const OFFICIAL_VENUES = [];
 
 const FESTIVAL_DATES = [
   { label: 'Day 01 · Dec 21, 2026', value: 'Dec 21, 2026' },

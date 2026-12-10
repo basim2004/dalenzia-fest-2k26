@@ -504,9 +504,7 @@ export function createDefaultProgrammeAssignments() {
     const isGeneral = p.category === 'General';
     const isOffStage = p.classification === 'Off Stage';
     const stageId = isOffStage ? 'STG-03' : (isGeneral ? 'STG-01' : (idx % 2 === 0 ? 'STG-01' : 'STG-02'));
-    const stageName = isOffStage
-      ? 'Ibn Khaldun Academic Hall (Stage 03)'
-      : (isGeneral ? 'Cordova Grand Stage (Stage 01)' : (idx % 2 === 0 ? 'Cordova Grand Stage (Stage 01)' : 'Al-Farabi Heritage Hall (Stage 02)'));
+    const stageName = '';
 
     const criteria = p.evaluationCriteria || getDefaultCriteria(p.name, isGeneral ? 'General' : p.classification);
 

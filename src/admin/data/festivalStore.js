@@ -240,7 +240,7 @@ export const INITIAL_STAGE_CONTROLLERS = [
     id: 'SC-01',
     stageId: 'STG-01',
     stageNumber: '01',
-    stageName: 'Cordova Grand Stage (Stage 01)',
+    stageName: 'Stage 01',
     name: 'Usthad Salman Farisi',
     email: 'controller1@dalenziafest.in',
     username: 'stage01',
@@ -257,7 +257,7 @@ export const INITIAL_STAGE_CONTROLLERS = [
     id: 'SC-02',
     stageId: 'STG-02',
     stageNumber: '02',
-    stageName: 'Al-Farabi Heritage Hall (Stage 02)',
+    stageName: 'Stage 02',
     name: 'Prof. Zakariyya Hudawi',
     email: 'controller2@dalenziafest.in',
     username: 'stage02',
@@ -274,7 +274,7 @@ export const INITIAL_STAGE_CONTROLLERS = [
     id: 'SC-03',
     stageId: 'STG-03',
     stageNumber: '03',
-    stageName: 'Ibn Khaldun Academic Hall (Stage 03)',
+    stageName: 'Stage 03',
     name: 'Usthad Zainul Abid',
     email: 'controller3@dalenziafest.in',
     username: 'stage03',
@@ -291,7 +291,7 @@ export const INITIAL_STAGE_CONTROLLERS = [
     id: 'SC-04',
     stageId: 'STG-04',
     stageNumber: '04',
-    stageName: 'Media Studio Preview Room',
+    stageName: 'Stage 04',
     name: 'Sayyid Munir Thangal',
     email: 'controller4@dalenziafest.in',
     username: 'stage04',
@@ -308,7 +308,7 @@ export const INITIAL_STAGE_CONTROLLERS = [
     id: 'SC-05',
     stageId: 'STG-05',
     stageNumber: '05',
-    stageName: 'Open Amphitheatre',
+    stageName: 'Stage 05',
     name: 'Usthad Basheer Hudawi',
     email: 'controller5@dalenziafest.in',
     username: 'stage05',
@@ -970,9 +970,14 @@ class FestivalStore {
     if (!currentData.guestCategories || !Array.isArray(currentData.guestCategories) || currentData.guestCategories.length === 0) {
       currentData.guestCategories = INITIAL_DATA.guestCategories;
     }
-    // Preserve genuine configured stages (never inject demo/sample stages)
+    // Preserve genuine configured stages; strip confirmed placeholder demo stage names only
+    const DEMO_STAGE_CLEANUP_RE = /cordova grand stage|al-farabi heritage hall|ibn khaldun academic hall|media studio preview room|open amphitheatre/i;
     if (!Array.isArray(currentData.programmeStages)) {
       currentData.programmeStages = [];
+    } else {
+      currentData.programmeStages = currentData.programmeStages.filter(
+        s => s && !DEMO_STAGE_CLEANUP_RE.test(String(s.name || '')) && !DEMO_STAGE_CLEANUP_RE.test(String(s.venue || ''))
+      );
     }
     if (!currentData.galleryCategories || !Array.isArray(currentData.galleryCategories) || currentData.galleryCategories.length === 0) {
       currentData.galleryCategories = INITIAL_DATA.galleryCategories;
@@ -1935,8 +1940,8 @@ class FestivalStore {
       order: prog.order,
       manuallyActivated: true,
       stageId: options.stageId || (prog.classification === 'Off Stage' ? 'STG-03' : 'STG-01'),
-      stage: options.stage || (prog.classification === 'Off Stage' ? 'Ibn Khaldun Academic Hall (Stage 03)' : 'Cordova Grand Stage (Stage 01)'),
-      venue: options.venue || (prog.classification === 'Off Stage' ? 'Ibn Khaldun Academic Hall (Stage 03)' : 'Cordova Grand Stage (Stage 01)'),
+      stage: options.stage || '',
+      venue: options.venue || '',
       date: options.date || '2026-12-21',
       time: options.time || (isGroup ? '02:00 PM' : '10:00 AM'),
       startTime: options.startTime || (isGroup ? '02:00 PM' : '10:00 AM'),
@@ -4513,14 +4518,8 @@ class FestivalStore {
       count: programmes.filter(p => p.category === cat.name || p.categoryCode === cat.code).length
     }));
 
-    // Venue breakdown across 5 official festival venues
-    const venues = [
-      'Cordova Grand Stage (Stage 01)',
-      'Al-Farabi Heritage Hall (Stage 02)',
-      'Ibn Khaldun Academic Hall (Stage 03)',
-      'Media Studio Preview Room',
-      'Open Amphitheatre'
-    ];
+    // Venue breakdown across actual configured festival stages
+    const venues = (this.data.programmeStages || []).map(s => s.name).filter(Boolean);
     const venueDistribution = venues.map(venue => ({
       venue,
       count: programmes.filter(p => p.venue && p.venue.includes(venue.split(' ')[0])).length
@@ -9082,7 +9081,7 @@ class FestivalStore {
     const winnerText = firstPrize ? `Winner: ${firstPrize.name} (${firstPrize.teamName || 'Team'})` : 'Official Proclamation';
 
     const posterTitle = `${comp.title} — Official Result Proclamation`;
-    const posterDesc = `Official verified winner honors folio for ${comp.title} conducted at ${comp.venue || 'Cordova Grand Stage'}. ${winnerText}.`;
+    const posterDesc = `Official verified winner honors folio for ${comp.title}${comp.venue ? ` conducted at ${comp.venue}` : ''}. ${winnerText}.`;
 
     // Check if an existing result poster already exists
     let existing = (this.data.posters || []).find(p => p.relatedCompetitionId === competitionId && p.category === 'Result Posters');
@@ -13518,7 +13517,7 @@ class FestivalStore {
       stageNumber: controller?.stageNumber || (stageId ? stageId.replace('STG-', '') : '01'),
       stageName: stage.name || controller?.stageName || 'Stage 01',
       shortName: stage.shortName || stage.name || controller?.stageName || 'Stage 01',
-      venue: stage.venue || stage.name || controller?.stageName || 'Cordova Grand Stage',
+      venue: stage.venue || stage.name || controller?.stageName || 'Not Configured',
       controllerName: controller?.name || 'Usthad Salman Farisi',
       stage
     };
@@ -14038,7 +14037,7 @@ class FestivalStore {
       id: stageId,
       name: 'Stage 01',
       shortName: 'Stage 01',
-      venue: 'Cordova Grand Stage'
+      venue: 'Not Configured'
     };
 
     const comps = this.getStageCompetitions(stageId);
@@ -14127,7 +14126,7 @@ class FestivalStore {
     const stage = (this.data.programmeStages || []).find(s => s.id === stageId) || {
       id: stageId,
       name: 'Stage 01',
-      venue: 'Cordova Grand Stage'
+      venue: 'Not Configured'
     };
 
     const controller = (this.data.stageControllers || INITIAL_STAGE_CONTROLLERS).find(c => c.stageId === stageId);

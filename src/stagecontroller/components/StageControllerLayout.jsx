@@ -97,7 +97,7 @@ export default function StageControllerLayout({
             </div>
             <div className="flex items-center gap-1.5 text-[10px] text-white/70 mt-0.5 truncate">
               <MapPin className="w-3 h-3 text-[#E6A916] shrink-0" />
-              <span className="truncate">{session?.venue || 'Cordova Grand Stage'}</span>
+              <span className="truncate">{session?.venue || 'Assigned Stage'}</span>
             </div>
           </div>
         </div>
@@ -207,7 +207,7 @@ export default function StageControllerLayout({
                   : 'Stage Settings & Profile'}
               </h1>
               <p className="text-[11px] text-stone-500 hidden sm:block">
-                21, 22, 23 DECEMBER 2026 • Assigned: <strong>Stage {session?.stageNumber || '01'}</strong> ({session?.venue || 'Cordova Grand Stage'}) • Controller: <strong>{session?.name || 'Official'}</strong>
+                21, 22, 23 DECEMBER 2026 • Assigned: <strong>Stage {session?.stageNumber || '01'}</strong> ({session?.venue || 'Assigned Stage'}) • Controller: <strong>{session?.name || 'Official'}</strong>
               </p>
             </div>
           </div>
