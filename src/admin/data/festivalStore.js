@@ -101,6 +101,18 @@ export const FESTIVAL_DATE_CONFIG = {
 
 const CALENDAR_MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+export const FESTIVAL_PROGRAMME_TYPES = [
+  'Inauguration',
+  'Welcome Speech',
+  'Presidential Address',
+  'Guest Speeches',
+  'Cultural Programmes',
+  'Special Performances',
+  'Award Ceremony',
+  'Closing Ceremony',
+  'Other Non-Competition Festival Programme'
+];
+
 export function parseOffStageCalendarDate(rawDate) {
   const s = String(rawDate || '').trim();
   if (!s) return null;
@@ -454,6 +466,7 @@ const INITIAL_DATA = {
   programmeCategories: OFFICIAL_PROGRAMME_CATEGORIES,
   scoringConfig: OFFICIAL_SCORING_CONFIG,
   charterProgrammes: OFFICIAL_CHARTER_PROGRAMMES,
+  festivalProgrammes: [],
   programmes: [],
   programmeStages: [],
   programmeSchedules: OFFICIAL_CONFIRMED_FESTIVAL_EVENTS,
@@ -1817,7 +1830,7 @@ class FestivalStore {
 
     // Ensure all operational arrays are defined
     const arrayKeys = [
-      'teams', 'registeredStudents', 'programmes', 'programmeAssignments',
+      'teams', 'registeredStudents', 'festivalProgrammes', 'programmes', 'programmeAssignments',
       'programmeSchedules', 'programmeGuests', 'submittedEvaluations',
       'resultPosters', 'publishedResultsHistory', 'notifications',
       'operationalActivities', 'auditLogs', 'galleryAlbums', 'galleryMedia',
@@ -5077,6 +5090,114 @@ class FestivalStore {
     return { success: true };
   }
 
+  isCompetitionRecord(item) {
+    if (!item || typeof item !== 'object') return false;
+    if (item.isOfficialFestivalEvent || item.isNonCompetitionProgramme) return false;
+    if (item.isCompetition === true || item.isOfficialCharter === true || item.entrySource === 'competition') return true;
+    if (item.relatedCompId || item.competitionCategory || item.competitionCode || item.studentAgeCategory) return true;
+    if (Array.isArray(item.assignedJudgeIds) && item.assignedJudgeIds.length > 0) return true;
+    if (Array.isArray(item.assignedJudgeIds) && item.maxMarks !== undefined) return true;
+
+    const code = String(item.code || item.programmeCode || '').trim();
+    if (/^(SUB|JUN|SEN|GEN)[-_]/i.test(code)) return true;
+
+    const cat = String(item.category || '').trim().toLowerCase();
+    const cls = String(item.classification || item.format || '').trim().toLowerCase();
+    if (['sub junior', 'junior', 'senior', 'general'].includes(cat)) return true;
+    if (['stage', 'off stage', 'off-stage', 'offstage', 'on stage', 'on-stage'].includes(cls)) return true;
+
+    const id = String(item.id || item.programmeId || '').trim();
+    if (/^(EVT-|FPRG-)/i.test(id)) return false;
+
+    const assignments = Array.isArray(this.data.programmeAssignments) ? this.data.programmeAssignments : [];
+    const charter = Array.isArray(this.data.charterProgrammes) ? this.data.charterProgrammes : [];
+    if (id && (assignments.some(c => c && (c.id === id || c.competitionId === id)) || charter.some(c => c && c.id === id))) {
+      return true;
+    }
+
+    if (code && (
+      assignments.some(c => c && String(c.competitionCode || c.code || '').toUpperCase() === code.toUpperCase()) ||
+      charter.some(c => c && String(c.code || '').toUpperCase() === code.toUpperCase())
+    )) {
+      return true;
+    }
+
+    return false;
+  }
+
+  getNonCompetitionProgrammes({ query = '', category = 'all', date = 'all', status = 'all' } = {}) {
+    const byKey = new Map();
+    const registerItem = (raw) => {
+      if (!raw || this.isCompetitionRecord(raw)) return;
+      const title = String(raw.title || raw.programmeTitle || raw.name || '').trim();
+      if (!title) return;
+      const id = String(raw.id || raw.programmeId || `FPRG-${title.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}`).trim();
+      const cat = String(raw.category || raw.programmeType || 'Cultural Programmes').trim();
+      if (!byKey.has(id)) {
+        byKey.set(id, {
+          ...raw,
+          id,
+          code: String(raw.code || raw.programmeCode || id).trim(),
+          title,
+          programmeTitle: title,
+          malayalamTitle: raw.malayalamTitle || '',
+          category: cat,
+          categoryCode: raw.categoryCode || cat.slice(0, 3).toUpperCase(),
+          isOfficialFestivalEvent: Boolean(raw.isOfficialFestivalEvent),
+          isNonCompetitionProgramme: true
+        });
+      }
+    };
+
+    (this.data.festivalProgrammes || []).forEach(registerItem);
+    (this.data.programmes || []).forEach(registerItem);
+    (this.data.programmeSchedules || []).forEach(s => {
+      if (s && !s.isArchived && !this.isCompetitionRecord(s)) {
+        registerItem({
+          id: s.programmeId || s.id,
+          code: s.programmeCode || s.code || s.id,
+          title: s.programmeTitle || s.title,
+          malayalamTitle: s.malayalamTitle || '',
+          category: s.category || 'Ceremony',
+          categoryCode: s.categoryCode || 'EVT',
+          date: s.date || '',
+          coordinatorName: s.coordinatorName || '',
+          coordinatorPhone: s.coordinatorPhone || '',
+          assignedGuestIds: s.assignedGuestIds || [],
+          status: s.status || 'Confirmed',
+          isOfficialFestivalEvent: true
+        });
+      }
+    });
+    (OFFICIAL_CONFIRMED_FESTIVAL_EVENTS || []).forEach(evt => {
+      registerItem({
+        ...evt,
+        id: evt.programmeId || evt.id,
+        isOfficialFestivalEvent: true
+      });
+    });
+
+    let list = Array.from(byKey.values());
+    if (query && query.trim() !== '') {
+      const q = query.trim().toLowerCase();
+      list = list.filter(p =>
+        (p.title && p.title.toLowerCase().includes(q)) ||
+        (p.code && p.code.toLowerCase().includes(q)) ||
+        (p.category && p.category.toLowerCase().includes(q))
+      );
+    }
+    if (category && category !== 'all') {
+      list = list.filter(p => (p.category || '').toLowerCase() === category.toLowerCase());
+    }
+    if (date && date !== 'all') {
+      list = list.filter(p => p.date === date || (p.date && p.date.includes(date)));
+    }
+    if (status && status !== 'all') {
+      list = list.filter(p => (p.status || '').toLowerCase() === status.toLowerCase());
+    }
+    return list;
+  }
+
   getProgrammes({ query = '', category = 'all', date = 'all', status = 'all', sortBy = 'date' } = {}) {
     let list = (this.data.programmes || []).map(p => {
       // Enrich with guest if available
@@ -6388,7 +6509,9 @@ class FestivalStore {
     includeArchived = false,
     includePrivate = true
   } = {}) {
-    let list = (this.data.programmeSchedules || []).filter(s => includeArchived ? true : !s.isArchived);
+    let list = (this.data.programmeSchedules || []).filter(s =>
+      (includeArchived ? true : !s.isArchived) && !this.isCompetitionRecord(s)
+    );
 
     // Enrich each schedule entry
     list = list.map(s => {
@@ -6505,7 +6628,7 @@ class FestivalStore {
   }
 
   getScheduleDashboardStats() {
-    const all = (this.data.programmeSchedules || []).filter(s => !s.isArchived);
+    const all = (this.data.programmeSchedules || []).filter(s => !s.isArchived && !this.isCompetitionRecord(s));
     const totalScheduledSessions = all.length;
     const todayProgrammes = all.filter(s => String(s.date).includes('21') && s.status !== 'Cancelled').length;
     const day2Programmes = all.filter(s => String(s.date).includes('22') && s.status !== 'Cancelled').length;
@@ -6514,9 +6637,9 @@ class FestivalStore {
     const completedProgrammes = all.filter(s => s.status === 'Completed').length;
     const cancelledProgrammes = all.filter(s => s.status === 'Cancelled').length;
 
-    // Unscheduled programmes in registry
+    // Unscheduled non-competition festival programmes in registry (exclude competitions)
     const scheduledProgIds = new Set(all.filter(s => s.status !== 'Cancelled').map(s => s.programmeId));
-    const allProgrammes = (this.data.programmes || []).filter(p => !p.isArchived);
+    const allProgrammes = this.getNonCompetitionProgrammes().filter(p => !p.isArchived);
     const unscheduledProgrammes = allProgrammes.filter(p => !scheduledProgIds.has(p.id)).length;
 
     // Conflicting entries
@@ -6550,12 +6673,55 @@ class FestivalStore {
   }
 
   addProgrammeSchedule(scheduleData, { overrideConflicts = false, adminUser = 'Super Admin' } = {}) {
-    if (!scheduleData.programmeId) {
-      throw new Error('Please select an existing programme from Programme Management.');
+    const customTitle = String(scheduleData.customProgrammeTitle || scheduleData.programmeTitle || '').trim();
+    const requestedType = String(scheduleData.programmeCategory || scheduleData.category || 'Cultural Programmes').trim();
+    const isCreatingCustom = scheduleData.programmeId === '__CUSTOM__' || (!scheduleData.programmeId && Boolean(customTitle));
+
+    // Strictly forbid scheduling competitions in Programme Schedule
+    if (scheduleData.programmeId && scheduleData.programmeId !== '__CUSTOM__') {
+      const compMatch = (this.data.programmeAssignments || []).find(
+        c => c && (c.id === scheduleData.programmeId || c.competitionId === scheduleData.programmeId || c.competitionCode === scheduleData.programmeId || c.code === scheduleData.programmeId)
+      );
+      if (compMatch || this.isCompetitionRecord({ id: scheduleData.programmeId, code: scheduleData.programmeCode })) {
+        throw new Error('Competitions cannot be scheduled inside Programme Schedule. Use Competition Management or Stage Management instead.');
+      }
     }
-    const prog = (this.data.programmes || []).find(p => p.id === scheduleData.programmeId || p.code === scheduleData.programmeId);
-    if (!prog) {
-      throw new Error(`Selected programme "${scheduleData.programmeId}" does not exist in Programme Management.`);
+
+    let prog = null;
+    if (isCreatingCustom) {
+      if (!customTitle) {
+        throw new Error('Please enter a Programme Name.');
+      }
+      if (!Array.isArray(this.data.festivalProgrammes)) this.data.festivalProgrammes = [];
+      const nextNum = this.data.festivalProgrammes.length + 1;
+      const newProgId = `FPRG-${String(nextNum).padStart(2, '0')}`;
+      prog = {
+        id: newProgId,
+        programmeId: newProgId,
+        code: `FEST-${String(nextNum).padStart(2, '0')}`,
+        title: customTitle,
+        malayalamTitle: String(scheduleData.malayalamTitle || '').trim(),
+        category: requestedType,
+        categoryCode: requestedType.slice(0, 3).toUpperCase(),
+        isNonCompetitionProgramme: true,
+        isOfficialFestivalEvent: true,
+        coordinatorName: scheduleData.coordinatorName ? scheduleData.coordinatorName.trim() : '',
+        coordinatorPhone: scheduleData.coordinatorPhone ? scheduleData.coordinatorPhone.trim() : '',
+        assignedGuestIds: Array.isArray(scheduleData.assignedGuestIds) ? scheduleData.assignedGuestIds : [],
+        status: scheduleData.status || 'Scheduled',
+        createdAt: new Date().toISOString()
+      };
+      this.data.festivalProgrammes.push(prog);
+    } else {
+      if (!scheduleData.programmeId) {
+        throw new Error('Please select a Festival Programme or enter a custom Programme Name.');
+      }
+      prog = this.getNonCompetitionProgrammes().find(
+        p => p.id === scheduleData.programmeId || p.code === scheduleData.programmeId
+      );
+      if (!prog) {
+        throw new Error(`Selected programme "${scheduleData.programmeId}" is invalid or belongs to Competition Management.`);
+      }
     }
 
     if (!scheduleData.date) throw new Error('Programme Date is required.');
@@ -6563,8 +6729,8 @@ class FestivalStore {
     if (!scheduleData.endTime) throw new Error('End Time is required.');
     if (!scheduleData.stage) throw new Error('Stage / Venue selection is required.');
 
-    // Conflict detection
-    const conflictCheck = this.detectScheduleConflicts(scheduleData);
+    // Conflict detection (Stage / Guest / Session overlap checks)
+    const conflictCheck = this.detectScheduleConflicts({ ...scheduleData, programmeId: prog.id });
     if (conflictCheck.hasErrors && !overrideConflicts) {
       const errorMsgs = conflictCheck.conflicts.filter(c => c.severity === 'error').map(c => c.message).join(' | ');
       throw new Error(`Schedule Conflict Detected: ${errorMsgs}`);
@@ -6585,7 +6751,12 @@ class FestivalStore {
       id: newId,
       programmeId: prog.id,
       programmeCode: prog.code,
-      programmeTitle: prog.title,
+      programmeTitle: customTitle || prog.title,
+      title: customTitle || prog.title,
+      category: requestedType || prog.category || 'Ceremony',
+      categoryCode: (requestedType || prog.category || 'CER').slice(0, 3).toUpperCase(),
+      isOfficialFestivalEvent: true,
+      isNonCompetitionProgramme: true,
       date: scheduleData.date.trim(),
       startTime,
       endTime,
@@ -6606,7 +6777,7 @@ class FestivalStore {
     if (!this.data.programmeSchedules) this.data.programmeSchedules = [];
     this.data.programmeSchedules.push(newSchedule);
 
-    // Bi-directionally sync schedule details to parent programme
+    // Sync schedule details to parent non-competition festival programme
     prog.date = newSchedule.date;
     prog.time = newSchedule.timeRange;
     prog.startTime = newSchedule.startTime;
@@ -6616,7 +6787,7 @@ class FestivalStore {
     prog.status = newSchedule.status;
     prog.updatedAt = new Date().toISOString();
 
-    // Bi-directionally sync with guests
+    // Sync with guests
     assignedGuestIds.forEach(gid => {
       const guest = (this.data.programmeGuests || []).find(g => g.id === gid);
       if (guest) {
@@ -6627,27 +6798,7 @@ class FestivalStore {
       }
     });
 
-    // Bi-directionally sync to matching competition assignment if any & notify stakeholders
-    const linkedComp = (this.data.programmeAssignments || []).find(c =>
-      c && (c.id === prog.id || c.competitionId === prog.id || String(c.competitionCode || c.code || '').toUpperCase() === String(prog.code || '').toUpperCase())
-    );
-    if (linkedComp) {
-      linkedComp.date = newSchedule.date;
-      linkedComp.startingTime = newSchedule.startTime;
-      linkedComp.startTime = newSchedule.startTime;
-      linkedComp.endingTime = newSchedule.endTime;
-      linkedComp.endTime = newSchedule.endTime;
-      linkedComp.time = newSchedule.timeRange;
-      linkedComp.timeRange = newSchedule.timeRange;
-      linkedComp.stage = newSchedule.stage;
-      linkedComp.venue = newSchedule.stage;
-      linkedComp.stageId = newSchedule.stageId;
-      linkedComp.scheduleManuallyConfigured = true;
-      syncCompetitionToFirebase(linkedComp).catch(() => {});
-      this._dispatchCompetitionScheduleNotifications(linkedComp, newSchedule, 'created');
-    }
-
-    this.addAuditLog('SCHEDULE_ENTRY_CREATED', `Scheduled session for ${prog.title} at ${newSchedule.stage} on ${newSchedule.date} by ${adminUser}`);
+    this.addAuditLog('SCHEDULE_ENTRY_CREATED', `Scheduled festival programme ${newSchedule.programmeTitle} at ${newSchedule.stage} on ${newSchedule.date} by ${adminUser}`);
     this.saveData();
     this._notify();
     syncScheduleToFirebase(newSchedule).catch(e => console.warn('Firebase sync warning:', e));
@@ -6689,12 +6840,26 @@ class FestivalStore {
       schedule.assignedGuestIds = Array.from(new Set(updateData.assignedGuestIds));
     }
 
+    if (updateData.customProgrammeTitle && String(updateData.customProgrammeTitle).trim()) {
+      const nextTitle = String(updateData.customProgrammeTitle).trim();
+      schedule.programmeTitle = nextTitle;
+      schedule.title = nextTitle;
+    }
+    if (updateData.programmeCategory && String(updateData.programmeCategory).trim()) {
+      schedule.category = String(updateData.programmeCategory).trim();
+      schedule.categoryCode = schedule.category.slice(0, 3).toUpperCase();
+    }
+
+    schedule.isOfficialFestivalEvent = true;
+    schedule.isNonCompetitionProgramme = true;
     schedule.scheduleManuallyEdited = true;
     schedule.updatedAt = new Date().toISOString();
 
-    // Bi-directionally sync to parent programme
-    const prog = (this.data.programmes || []).find(p => p.id === schedule.programmeId);
+    // Sync to parent non-competition programme without touching Competition Management
+    const prog = (this.data.festivalProgrammes || []).find(p => p.id === schedule.programmeId);
     if (prog) {
+      prog.title = schedule.programmeTitle;
+      prog.category = schedule.category;
       prog.date = schedule.date;
       prog.time = schedule.timeRange;
       prog.startTime = schedule.startTime;
@@ -6705,26 +6870,7 @@ class FestivalStore {
       prog.updatedAt = new Date().toISOString();
     }
 
-    const linkedComp = (this.data.programmeAssignments || []).find(c =>
-      c && (c.id === schedule.programmeId || c.competitionId === schedule.programmeId || (schedule.programmeCode && String(c.competitionCode || c.code || '').toUpperCase() === String(schedule.programmeCode).toUpperCase()))
-    );
-    if (linkedComp) {
-      linkedComp.date = schedule.date;
-      linkedComp.startingTime = schedule.startTime;
-      linkedComp.startTime = schedule.startTime;
-      linkedComp.endingTime = schedule.endTime;
-      linkedComp.endTime = schedule.endTime;
-      linkedComp.time = schedule.timeRange;
-      linkedComp.timeRange = schedule.timeRange;
-      linkedComp.stage = schedule.stage;
-      linkedComp.venue = schedule.stage;
-      linkedComp.stageId = schedule.stageId;
-      linkedComp.scheduleManuallyConfigured = true;
-      syncCompetitionToFirebase(linkedComp).catch(() => {});
-      this._dispatchCompetitionScheduleNotifications(linkedComp, schedule, 'updated');
-    }
-
-    this.addAuditLog('SCHEDULE_ENTRY_UPDATED', `Updated schedule for ${schedule.programmeTitle} (${schedule.id}) by ${adminUser}`);
+    this.addAuditLog('SCHEDULE_ENTRY_UPDATED', `Updated festival programme schedule for ${schedule.programmeTitle} (${schedule.id}) by ${adminUser}`);
     this.saveData();
     this._notify();
     syncScheduleToFirebase(schedule).catch(e => console.warn('Firebase sync warning:', e));
@@ -6793,12 +6939,12 @@ class FestivalStore {
     return { success: true };
   }
 
-  getPublicProgrammeSchedule({ date = null, includeScheduledCompetitions = true } = {}) {
+  getPublicProgrammeSchedule({ date = null, includeScheduledCompetitions = false } = {}) {
     const festivalEvents = this.getProgrammeSchedules({
       includeArchived: false,
       includePrivate: false
     })
-      .filter(s => s.isPublished !== false && s.status !== 'Cancelled')
+      .filter(s => s.isPublished !== false && s.status !== 'Cancelled' && !this.isCompetitionRecord(s))
       .map(s => ({
         ...s,
         entrySource: 'festival_event',

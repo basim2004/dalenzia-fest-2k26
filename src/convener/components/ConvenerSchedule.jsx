@@ -17,14 +17,17 @@ import {
   Filter,
   Download
 } from 'lucide-react';
-import { festivalStore, formatTime24To12, to24HourTimeInput } from '../../admin/data/festivalStore';
+import {
+  festivalStore,
+  FESTIVAL_PROGRAMME_TYPES,
+  formatTime24To12,
+  to24HourTimeInput
+} from '../../admin/data/festivalStore';
 import { generateProgrammeSchedulePdf } from '../../services/dalenziaPdfReportService';
-import OffStageOperationsPanel from '../../components/OffStageOperationsPanel';
 
 export default function ConvenerSchedule() {
-  const [scheduleSection, setScheduleSection] = useState('master'); // 'master' | 'offstage'
   const [schedules, setSchedules] = useState(() => festivalStore.getProgrammeSchedules());
-  const [programmes, setProgrammes] = useState(() => festivalStore.getProgrammes());
+  const [programmes, setProgrammes] = useState(() => festivalStore.getNonCompetitionProgrammes());
   const [stages, setStages] = useState(() => festivalStore.getProgrammeStages());
   const [guests, setGuests] = useState(() => festivalStore.getProgrammeGuests());
 
@@ -36,12 +39,16 @@ export default function ConvenerSchedule() {
   const [editingSchedule, setEditingSchedule] = useState(null);
   const [formData, setFormData] = useState({
     programmeId: '',
+    customProgrammeTitle: '',
+    programmeCategory: 'Inauguration',
     date: 'Dec 21, 2026',
     startTime: '',
     endTime: '',
     stageId: '',
     guestId: '',
     coordinatorName: '',
+    status: 'Scheduled',
+    isPublished: true,
     notes: ''
   });
   const [conflicts, setConflicts] = useState([]);
@@ -55,7 +62,7 @@ export default function ConvenerSchedule() {
 
   const reloadData = () => {
     setSchedules([...festivalStore.getProgrammeSchedules()]);
-    setProgrammes([...festivalStore.getProgrammes()]);
+    setProgrammes([...festivalStore.getNonCompetitionProgrammes()]);
     setStages([...festivalStore.getProgrammeStages()]);
     setGuests([...festivalStore.getProgrammeGuests()]);
   };
@@ -87,13 +94,17 @@ export default function ConvenerSchedule() {
     const firstProg = programmes[0];
     const activeStagesList = stages.filter(s => (s.status || 'Active') === 'Active');
     setFormData({
-      programmeId: firstProg?.id || '',
+      programmeId: firstProg?.id || '__CUSTOM__',
+      customProgrammeTitle: '',
+      programmeCategory: firstProg?.category || 'Inauguration',
       date: 'Dec 21, 2026',
       startTime: firstProg?.startTime || '',
       endTime: firstProg?.endTime || '',
       stageId: activeStagesList[0]?.id || stages[0]?.id || '',
       guestId: '',
       coordinatorName: firstProg?.coordinatorName || '',
+      status: 'Scheduled',
+      isPublished: true,
       notes: ''
     });
     setConflicts([]);
@@ -106,12 +117,16 @@ export default function ConvenerSchedule() {
     const matchedStage = stages.find(s => s.id === sch.stageId || s.name === sch.stage);
     setFormData({
       programmeId: sch.programmeId,
+      customProgrammeTitle: sch.programmeTitle || sch.title || '',
+      programmeCategory: sch.category || 'Inauguration',
       date: sch.date,
       startTime: sch.startTime || '',
       endTime: sch.endTime || '',
       stageId: matchedStage?.id || sch.stageId || '',
       guestId: (sch.assignedGuestIds && sch.assignedGuestIds[0]) || sch.guestId || '',
       coordinatorName: sch.coordinatorName || '',
+      status: sch.status || 'Scheduled',
+      isPublished: sch.isPublished !== undefined ? Boolean(sch.isPublished) : true,
       notes: sch.notes || ''
     });
     setConflicts([]);
@@ -235,38 +250,7 @@ export default function ConvenerSchedule() {
         )}
       </AnimatePresence>
 
-      {/* Section Toggle: Master Stage Schedule vs Off Stage Competitions & Attendance */}
-      <div className="bg-white rounded-2xl p-2 border border-stone-200 flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setScheduleSection('master')}
-          className={`px-4 py-2 rounded-xl text-xs font-black cursor-pointer ${
-            scheduleSection === 'master' ? 'bg-[#A91F35] text-white' : 'text-stone-700 hover:bg-stone-100'
-          }`}
-        >
-          Master Festival Sessions ({schedules.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setScheduleSection('offstage')}
-          className={`px-4 py-2 rounded-xl text-xs font-black cursor-pointer ${
-            scheduleSection === 'offstage' ? 'bg-[#A91F35] text-white' : 'text-stone-700 hover:bg-stone-100'
-          }`}
-        >
-          Off Stage Programme Scheduling &amp; Stage Attendance Reports
-        </button>
-      </div>
-
-      {scheduleSection === 'offstage' && (
-        <OffStageOperationsPanel
-          actorInfo={{ role: 'CONVENER', name: 'Festival Convener', id: 'CONVENER' }}
-          initialSubView="scheduling"
-        />
-      )}
-
-      {scheduleSection === 'master' && (
-      <>
-      {/* Filter and Search Bar */}
+      {/* Filter and Search Bar (Non-Competition Festival Programmes Only) */}
       <div className="bg-white rounded-2xl p-4 border border-stone-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -329,16 +313,16 @@ export default function ConvenerSchedule() {
                 filteredSchedules.map((sch) => (
                   <tr key={sch.id} className="hover:bg-[#F7F3E9]/40 transition-colors">
                     <td className="py-3.5 px-4">
-                      <div className="font-bold text-stone-900">{sch.time}</div>
+                      <div className="font-bold text-stone-900">{sch.timeRange || sch.time}</div>
                       <div className="text-[10px] text-stone-400">{sch.date}</div>
                     </td>
                     <td className="py-3.5 px-4">
-                      <div className="font-semibold text-stone-800">{sch.stageName || sch.venue}</div>
-                      <div className="text-[10px] text-stone-400 font-mono">{sch.stageId}</div>
+                      <div className="font-semibold text-stone-800">{sch.stage || sch.stageName || sch.venue || 'Stage TBD'}</div>
+                      <div className="text-[10px] text-stone-400 font-mono">{sch.stageId || ''}</div>
                     </td>
                     <td className="py-3.5 px-4">
-                      <div className="font-bold text-stone-900">{sch.title}</div>
-                      <div className="text-[10px] text-[#A91F35] font-mono font-bold">{sch.programmeCode}</div>
+                      <div className="font-bold text-stone-900">{sch.programmeTitle || sch.title}</div>
+                      <div className="text-[10px] text-[#A91F35] font-semibold">{sch.category || 'Festival Event'}</div>
                     </td>
                     <td className="py-3.5 px-4 text-stone-700">
                       {sch.coordinatorName || 'Festival Secretariat'}
@@ -423,26 +407,108 @@ export default function ConvenerSchedule() {
               )}
 
               <form onSubmit={handleSubmit} className="space-y-3.5">
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-stone-600">Select Programme *</label>
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold text-stone-600">Select Festival Programme (Non-Competition Only) *</label>
                   <select
                     value={formData.programmeId}
+                    disabled={Boolean(editingSchedule)}
                     onChange={(e) => {
-                      const sel = programmes.find(p => p.id === e.target.value);
+                      const val = e.target.value;
+                      if (val === '__CUSTOM__') {
+                        setFormData({
+                          ...formData,
+                          programmeId: '__CUSTOM__',
+                          customProgrammeTitle: ''
+                        });
+                        return;
+                      }
+                      const sel = programmes.find(p => p.id === val);
                       setFormData({
                         ...formData,
-                        programmeId: e.target.value,
+                        programmeId: val,
+                        customProgrammeTitle: sel ? sel.title : '',
+                        programmeCategory: sel ? sel.category : formData.programmeCategory,
                         coordinatorName: sel?.coordinatorName || formData.coordinatorName
                       });
                     }}
-                    className="w-full bg-[#FAF7F0] px-3.5 py-2 rounded-xl border border-stone-300 text-xs font-semibold text-stone-900 focus:outline-none focus:border-[#A91F35]"
+                    className="w-full bg-[#FAF7F0] px-3.5 py-2 rounded-xl border border-stone-300 text-xs font-semibold text-stone-900 focus:outline-none focus:border-[#A91F35] disabled:bg-stone-100"
                   >
+                    <option value="">-- Choose Festival Programme --</option>
+                    <option value="__CUSTOM__">+ Add / Enter New Non-Competition Festival Programme</option>
                     {programmes.map(p => (
                       <option key={p.id} value={p.id}>
-                        {p.code} — {p.title} ({p.category})
+                        {p.title} ({p.category})
                       </option>
                     ))}
                   </select>
+
+                  {(formData.programmeId === '__CUSTOM__' || Boolean(editingSchedule)) && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-2.5 rounded-xl bg-[#FAF7F0] border border-stone-200">
+                      <div className="space-y-1">
+                        <label className="text-[10px] font-bold text-stone-600">Programme Name *</label>
+                        <input
+                          type="text"
+                          required
+                          value={formData.customProgrammeTitle}
+                          onChange={(e) => setFormData({ ...formData, customProgrammeTitle: e.target.value })}
+                          placeholder="e.g. Inauguration, Welcome Speech..."
+                          className="w-full bg-white px-3 py-1.5 rounded-lg border border-stone-300 text-xs font-semibold text-stone-900"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[10px] font-bold text-stone-600">Programme Type *</label>
+                        <select
+                          value={formData.programmeCategory}
+                          onChange={(e) => setFormData({ ...formData, programmeCategory: e.target.value })}
+                          className="w-full bg-white px-3 py-1.5 rounded-lg border border-stone-300 text-xs font-semibold text-stone-900"
+                        >
+                          {FESTIVAL_PROGRAMME_TYPES.map(t => (
+                            <option key={t} value={t}>{t}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-stone-600">Assigned Dignitary / Guest</label>
+                    <select
+                      value={formData.guestId}
+                      onChange={(e) => setFormData({ ...formData, guestId: e.target.value })}
+                      className="w-full bg-[#FAF7F0] px-3.5 py-2 rounded-xl border border-stone-300 text-xs font-semibold text-stone-900 focus:outline-none focus:border-[#A91F35]"
+                    >
+                      <option value="">-- No Guest Assigned --</option>
+                      {guests.map(g => (
+                        <option key={g.id} value={g.id}>{g.name} ({g.designation || g.category || 'Guest'})</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-stone-600">Schedule Status &amp; Publishing</label>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={formData.status}
+                        onChange={(e) => setFormData({ ...formData, status: e.target.value })}
+                        className="flex-1 bg-[#FAF7F0] px-3 py-2 rounded-xl border border-stone-300 text-xs font-semibold text-stone-900"
+                      >
+                        <option value="Scheduled">Scheduled</option>
+                        <option value="Confirmed">Confirmed</option>
+                        <option value="Ongoing">Ongoing</option>
+                        <option value="Completed">Completed</option>
+                        <option value="Cancelled">Cancelled</option>
+                      </select>
+                      <label className="flex items-center gap-1.5 text-[11px] font-bold text-stone-700 cursor-pointer shrink-0">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(formData.isPublished)}
+                          onChange={(e) => setFormData({ ...formData, isPublished: e.target.checked })}
+                        />
+                        <span>Public</span>
+                      </label>
+                    </div>
+                  </div>
                 </div>
 
                 <div className="space-y-1">
@@ -570,8 +636,6 @@ export default function ConvenerSchedule() {
           </div>
         )}
       </AnimatePresence>
-      </>
-      )}
     </div>
   );
 }

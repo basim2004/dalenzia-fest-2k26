@@ -7,9 +7,13 @@ import {
   CalendarDays, LayoutGrid, ListFilter, SlidersHorizontal, ArrowUpRight,
   Info, Bell, Play, CheckCheck, Ban, CornerUpRight
 } from 'lucide-react';
-import { festivalStore, formatTime24To12, to24HourTimeInput } from '../data/festivalStore';
+import {
+  festivalStore,
+  FESTIVAL_PROGRAMME_TYPES,
+  formatTime24To12,
+  to24HourTimeInput
+} from '../data/festivalStore';
 import { generateProgrammeSchedulePdf } from '../../services/dalenziaPdfReportService';
-import OffStageOperationsPanel from '../../components/OffStageOperationsPanel';
 
 const STATUS_CONFIG = {
   Scheduled: { bg: 'bg-blue-50', text: 'text-blue-700', border: 'border-blue-200', dot: 'bg-blue-500' },
@@ -46,7 +50,7 @@ export default function ScheduleModule({ activeSection }) {
   // Store data state
   const [schedules, setSchedules] = useState(() => festivalStore.getProgrammeSchedules());
   const [stages, setStages] = useState(() => festivalStore.getProgrammeStages());
-  const [programmes, setProgrammes] = useState(() => festivalStore.getProgrammes());
+  const [programmes, setProgrammes] = useState(() => festivalStore.getNonCompetitionProgrammes());
   const [guests, setGuests] = useState(() => festivalStore.getProgrammeGuests());
   const [stats, setStats] = useState(() => festivalStore.getScheduleDashboardStats());
 
@@ -72,6 +76,8 @@ export default function ScheduleModule({ activeSection }) {
   // Form state for Create / Edit Schedule Entry
   const [formData, setFormData] = useState({
     programmeId: '',
+    customProgrammeTitle: '',
+    programmeCategory: 'Inauguration',
     date: 'Dec 21, 2026',
     startTime: '',
     endTime: '',
@@ -101,7 +107,7 @@ export default function ScheduleModule({ activeSection }) {
   const refreshData = () => {
     setSchedules(festivalStore.getProgrammeSchedules());
     setStages(festivalStore.getProgrammeStages());
-    setProgrammes(festivalStore.getProgrammes());
+    setProgrammes(festivalStore.getNonCompetitionProgrammes());
     setGuests(festivalStore.getProgrammeGuests());
     setStats(festivalStore.getScheduleDashboardStats());
   };
@@ -133,7 +139,9 @@ export default function ScheduleModule({ activeSection }) {
     const matchedStage = activeStageList.find(s => s.name === (defaultProg && defaultProg.venue)) || activeStageList[0];
 
     setFormData({
-      programmeId: defaultProg ? defaultProg.id : '',
+      programmeId: defaultProg ? defaultProg.id : '__CUSTOM__',
+      customProgrammeTitle: '',
+      programmeCategory: (defaultProg && defaultProg.category) || 'Inauguration',
       date: (defaultProg && defaultProg.date) || 'Dec 21, 2026',
       startTime: (defaultProg && defaultProg.startTime) || '',
       endTime: (defaultProg && defaultProg.endTime) || '',
@@ -156,6 +164,8 @@ export default function ScheduleModule({ activeSection }) {
     setFormError('');
     setFormData({
       programmeId: schedule.programmeId,
+      customProgrammeTitle: schedule.programmeTitle || schedule.title || '',
+      programmeCategory: schedule.category || 'Inauguration',
       date: schedule.date,
       startTime: schedule.startTime,
       endTime: schedule.endTime,
@@ -178,7 +188,11 @@ export default function ScheduleModule({ activeSection }) {
     setFormError('');
 
     if (!formData.programmeId) {
-      setFormError('Please select a programme.');
+      setFormError('Please select a festival programme or choose "Add New Festival Programme".');
+      return;
+    }
+    if (formData.programmeId === '__CUSTOM__' && !String(formData.customProgrammeTitle || '').trim()) {
+      setFormError('Please enter the Festival Programme Name.');
       return;
     }
     if (!formData.startTime || !formData.endTime) {
@@ -334,7 +348,7 @@ export default function ScheduleModule({ activeSection }) {
               Programme Schedule Control
             </h2>
             <p className="text-sm text-stone-200 max-w-2xl font-normal leading-relaxed">
-              Master timeline administration, stage & arena allocations, live conflict detection radar, and public schedule broadcasting for Dalenzia Fest 2K26.
+              Festival Event Timeline for ceremonies, speeches, cultural programmes, and special sessions (Competitions are managed separately in Competition &amp; Stage Management).
             </p>
           </div>
 
@@ -453,18 +467,6 @@ export default function ScheduleModule({ activeSection }) {
           >
             <FileText className="w-4 h-4" />
             <span>Directory Table</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('offstage')}
-            className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-              activeTab === 'offstage'
-                ? 'bg-[#E6A916] text-[#A91F35] shadow-md font-black'
-                : 'text-white/90 hover:bg-white/10 border border-white/20'
-            }`}
-          >
-            <CheckCircle2 className="w-4 h-4" />
-            <span>Off Stage &amp; Attendance</span>
           </button>
         </div>
       </div>
@@ -1507,14 +1509,6 @@ export default function ScheduleModule({ activeSection }) {
         </div>
       )}
 
-      {/* OFF STAGE SCHEDULING & STAGE ATTENDANCE REPORTS */}
-      {activeTab === 'offstage' && (
-        <OffStageOperationsPanel
-          actorInfo={{ role: 'MAIN_ADMIN', name: 'Main Admin', id: 'MAIN_ADMIN' }}
-          initialSubView="scheduling"
-        />
-      )}
-
       {/* ========================================================================= */}
       {/* 8. MODAL 1: CREATE OR EDIT SCHEDULE ENTRY WITH LIVE CONFLICT DETECTION     */}
       {/* ========================================================================= */}
@@ -1581,36 +1575,77 @@ export default function ScheduleModule({ activeSection }) {
                 </div>
               )}
 
-              {/* Programme Selection (Reusing Existing Records) */}
-              <div className="space-y-1.5">
+              {/* Festival Programme Selection (Non-Competition Festival Programmes Only) */}
+              <div className="space-y-2.5">
                 <label className="text-xs font-extrabold text-stone-800 flex items-center gap-1">
-                  <span>Select Existing Programme</span>
+                  <span>Select Festival Programme (Non-Competition Only)</span>
                   <span className="text-rose-600">*</span>
                 </label>
                 <select
                   value={formData.programmeId}
                   disabled={Boolean(editingSchedule)}
                   onChange={(e) => {
-                    const selected = programmes.find(p => p.id === e.target.value);
+                    const val = e.target.value;
+                    if (val === '__CUSTOM__') {
+                      setFormData({
+                        ...formData,
+                        programmeId: '__CUSTOM__',
+                        customProgrammeTitle: ''
+                      });
+                      return;
+                    }
+                    const selected = programmes.find(p => p.id === val);
                     setFormData({
                       ...formData,
-                      programmeId: e.target.value,
-                      coordinatorName: selected ? selected.coordinatorName : formData.coordinatorName,
-                      coordinatorPhone: selected ? selected.coordinatorPhone : formData.coordinatorPhone,
-                      assignedGuestIds: selected && selected.assignedGuestIds ? selected.assignedGuestIds : formData.assignedGuestIds
+                      programmeId: val,
+                      customProgrammeTitle: selected ? selected.title : '',
+                      programmeCategory: selected ? selected.category : formData.programmeCategory,
+                      coordinatorName: selected?.coordinatorName || formData.coordinatorName,
+                      coordinatorPhone: selected?.coordinatorPhone || formData.coordinatorPhone,
+                      assignedGuestIds: selected?.assignedGuestIds || formData.assignedGuestIds
                     });
                   }}
                   className="w-full bg-[#FAF7F0] px-3.5 py-2.5 rounded-xl border border-stone-300 text-xs font-semibold text-stone-900 focus:outline-none focus:border-[#A91F35] disabled:bg-stone-100"
                 >
-                  <option value="">-- Choose Programme from Registry --</option>
+                  <option value="">-- Choose Festival Programme --</option>
+                  <option value="__CUSTOM__">+ Add / Enter New Non-Competition Festival Programme</option>
                   {programmes.map(p => (
                     <option key={p.id} value={p.id}>
-                      [{p.code}] {p.title} ({p.category})
+                      {p.title} ({p.category})
                     </option>
                   ))}
                 </select>
+
+                {(formData.programmeId === '__CUSTOM__' || Boolean(editingSchedule)) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-2xl bg-[#FAF7F0] border border-stone-200">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-stone-700">Programme Name *</label>
+                      <input
+                        type="text"
+                        required
+                        value={formData.customProgrammeTitle}
+                        onChange={(e) => setFormData({ ...formData, customProgrammeTitle: e.target.value })}
+                        placeholder="e.g. Inauguration, Welcome Speech, Award Ceremony"
+                        className="w-full bg-white px-3 py-2 rounded-xl border border-stone-300 text-xs font-semibold text-stone-900 focus:outline-none focus:border-[#A91F35]"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-stone-700">Programme Type *</label>
+                      <select
+                        value={formData.programmeCategory}
+                        onChange={(e) => setFormData({ ...formData, programmeCategory: e.target.value })}
+                        className="w-full bg-white px-3 py-2 rounded-xl border border-stone-300 text-xs font-semibold text-stone-900 focus:outline-none focus:border-[#A91F35]"
+                      >
+                        {FESTIVAL_PROGRAMME_TYPES.map(t => (
+                          <option key={t} value={t}>{t}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                )}
+
                 <p className="text-[10px] text-stone-500">
-                  Programmes are defined in Programme Management. Schedule assigns dates, stages and time slots.
+                  Manages festival timeline events only (Inauguration, Speeches, Cultural Programmes, Ceremonies). Competitions are excluded cleanly.
                 </p>
               </div>
 

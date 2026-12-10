@@ -109,8 +109,9 @@ async function runTests() {
       { id: 'STU-901', name: 'Amina Zainab', chestNo: 'C-901', teamId: 'team-1', teamName: 'NAJMOVA', classCategory: 'Sub Junior' },
       { id: 'STU-902', name: 'Fathima Hiba', chestNo: 'C-902', teamId: 'team-2', teamName: 'HIKMORA', classCategory: 'Sub Junior' }
     ];
-    festivalStore.data.programmes = [
-      { id: 'PRG-MAIN-1', code: 'MAIN-01', title: 'Grand Opening Assembly', category: 'General', status: 'Upcoming' }
+    festivalStore.data.programmes = [];
+    festivalStore.data.festivalProgrammes = [
+      { id: 'FPRG-OPEN-1', code: 'EVT-10', title: 'Grand Opening Assembly', category: 'Inauguration', status: 'Upcoming', isNonCompetitionProgramme: true }
     ];
     festivalStore.data.programmeAssignments = [
       {
@@ -159,9 +160,25 @@ async function runTests() {
     festivalStore.data.notifications = [];
   });
 
-  await step('3. Main Programme Schedule supports custom 24h->12h independent times & enforces Dec 21-23', () => {
+  await step('3. Programme Schedule isolates non-competition festival programmes & rejects competitions', () => {
+    const nonCompList = festivalStore.getNonCompetitionProgrammes();
+    assert.ok(nonCompList.length >= 1);
+    assert.equal(nonCompList.some(p => p.id === 'CMP-OFF-1' || p.code === 'SUB-OFF-11'), false, 'Competitions must be excluded from Programme Schedule dropdown');
+
+    // Scheduling a competition in Programme Schedule must be rejected cleanly
+    assert.throws(() => {
+      festivalStore.addProgrammeSchedule({
+        programmeId: 'CMP-OFF-1',
+        date: 'Dec 21, 2026',
+        startTime: '09:00',
+        endTime: '11:00',
+        stage: 'FAJR',
+        stageId: 'STG-FAJR'
+      });
+    }, /Competitions cannot be scheduled/i);
+
     const res = festivalStore.addProgrammeSchedule({
-      programmeId: 'PRG-MAIN-1',
+      programmeId: 'FPRG-OPEN-1',
       date: 'Dec 21, 2026',
       startTime: '14:15',
       endTime: '16:40',
@@ -177,10 +194,31 @@ async function runTests() {
     assert.equal(res.schedule.endTime, '04:40 PM');
     assert.equal(res.schedule.timeRange, '02:15 PM – 04:40 PM');
 
+    // Creating & scheduling custom non-competition programme (e.g. Presidential Address) directly works
+    const customRes = festivalStore.addProgrammeSchedule({
+      programmeId: '__CUSTOM__',
+      customProgrammeTitle: 'Presidential Address',
+      programmeCategory: 'Presidential Address',
+      date: 'Dec 21, 2026',
+      startTime: '17:00',
+      endTime: '17:45',
+      stage: 'FAJR',
+      stageId: 'STG-FAJR',
+      status: 'Scheduled',
+      isPublished: true
+    }, { adminUser: 'Basim Aslam' });
+    assert.equal(customRes.success, true);
+    assert.equal(customRes.schedule.programmeTitle, 'Presidential Address');
+
+    // Public Schedule must exclude competitions and return festival events only
+    const publicList = festivalStore.getPublicProgrammeSchedule();
+    assert.equal(publicList.some(s => s.entrySource === 'competition' || s.code === 'SUB-OFF-11'), false);
+    assert.equal(publicList.some(s => s.programmeTitle === 'Presidential Address'), true);
+
     // Date outside Dec 21-23 must fail Main Schedule validation
     assert.throws(() => {
       festivalStore.addProgrammeSchedule({
-        programmeId: 'PRG-MAIN-1',
+        programmeId: 'FPRG-OPEN-1',
         date: 'Dec 15, 2026',
         startTime: '09:00',
         endTime: '11:00',
