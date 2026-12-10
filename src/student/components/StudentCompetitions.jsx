@@ -198,16 +198,23 @@ export default function StudentCompetitions({ studentSession }) {
                 <div className="bg-stone-50/80 p-3 rounded-2xl border border-stone-200/60 space-y-1.5 text-xs text-stone-600">
                   <div className="flex items-center gap-2">
                     <Calendar className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-                    <span>{comp.date || 'Date Not Scheduled'}</span>
+                    <span className="font-semibold text-stone-800">{comp.date || 'Schedule Pending'}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <Clock className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-                    <span>{comp.time || 'Time Not Scheduled'}</span>
+                    <span className="font-semibold text-stone-800">
+                      {comp.timeDisplay || comp.time || 'Schedule Pending'}
+                    </span>
                   </div>
                   <div className="flex items-center gap-2">
                     <MapPin className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-                    <span className="truncate">{comp.venue || 'Venue Not Configured'}</span>
+                    <span className="truncate">{comp.venue || 'Pending Stage Allocation'}</span>
                   </div>
+                  {comp.instructions && (
+                    <div className="text-[11px] text-stone-500 pt-1 border-t border-stone-200/50 line-clamp-2">
+                      <strong>Instructions:</strong> {comp.instructions}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -251,14 +258,16 @@ export default function StudentCompetitions({ studentSession }) {
               </div>
 
               <div className="space-y-4 text-xs">
-                <div className="bg-stone-50 p-3.5 rounded-2xl border border-stone-200/80 grid grid-cols-2 gap-2">
+                <div className="bg-stone-50 p-3.5 rounded-2xl border border-stone-200/80 grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
-                    <span className="text-[10px] text-stone-400 uppercase font-bold block">Venue</span>
-                    <span className="font-bold text-stone-800">{activeComp.venue}</span>
+                    <span className="text-[10px] text-stone-400 uppercase font-bold block">Stage / Venue</span>
+                    <span className="font-bold text-stone-800">{activeComp.venue || 'Pending Stage Allocation'}</span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-stone-400 uppercase font-bold block">Date & Time</span>
-                    <span className="font-bold text-stone-800">{activeComp.date} • {activeComp.time}</span>
+                    <span className="text-[10px] text-stone-400 uppercase font-bold block">Date &amp; Timing</span>
+                    <span className="font-bold text-stone-800">
+                      {activeComp.date || 'Schedule Pending'} • {activeComp.timeDisplay || activeComp.time || 'Schedule Pending'}
+                    </span>
                   </div>
                 </div>
 

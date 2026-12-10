@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   CalendarDays,
@@ -17,7 +17,7 @@ import {
   Filter,
   Download
 } from 'lucide-react';
-import { festivalStore } from '../../admin/data/festivalStore';
+import { festivalStore, formatTime24To12, to24HourTimeInput } from '../../admin/data/festivalStore';
 import { generateProgrammeSchedulePdf } from '../../services/dalenziaPdfReportService';
 import OffStageOperationsPanel from '../../components/OffStageOperationsPanel';
 
@@ -37,9 +37,9 @@ export default function ConvenerSchedule() {
   const [formData, setFormData] = useState({
     programmeId: '',
     date: 'Dec 21, 2026',
-    startTime: '10:00 AM',
-    endTime: '12:00 PM',
-    stageId: 'STG-01',
+    startTime: '',
+    endTime: '',
+    stageId: '',
     guestId: '',
     coordinatorName: '',
     notes: ''
@@ -55,7 +55,16 @@ export default function ConvenerSchedule() {
 
   const reloadData = () => {
     setSchedules([...festivalStore.getProgrammeSchedules()]);
+    setProgrammes([...festivalStore.getProgrammes()]);
+    setStages([...festivalStore.getProgrammeStages()]);
+    setGuests([...festivalStore.getProgrammeGuests()]);
   };
+
+  useEffect(() => {
+    if (typeof festivalStore.subscribe === 'function') {
+      return festivalStore.subscribe(reloadData);
+    }
+  }, []);
 
   const filteredSchedules = useMemo(() => {
     return schedules.filter(s => {
@@ -76,14 +85,15 @@ export default function ConvenerSchedule() {
   const openCreateModal = () => {
     setEditingSchedule(null);
     const firstProg = programmes[0];
+    const activeStagesList = stages.filter(s => (s.status || 'Active') === 'Active');
     setFormData({
       programmeId: firstProg?.id || '',
       date: 'Dec 21, 2026',
-      startTime: '10:00 AM',
-      endTime: '12:00 PM',
-      stageId: stages[0]?.id || 'STG-01',
+      startTime: firstProg?.startTime || '',
+      endTime: firstProg?.endTime || '',
+      stageId: activeStagesList[0]?.id || stages[0]?.id || '',
       guestId: '',
-      coordinatorName: firstProg?.coordinatorName || 'Usthad Anas K.',
+      coordinatorName: firstProg?.coordinatorName || '',
       notes: ''
     });
     setConflicts([]);
@@ -93,13 +103,14 @@ export default function ConvenerSchedule() {
 
   const openEditModal = (sch) => {
     setEditingSchedule(sch);
+    const matchedStage = stages.find(s => s.id === sch.stageId || s.name === sch.stage);
     setFormData({
       programmeId: sch.programmeId,
       date: sch.date,
-      startTime: sch.startTime,
-      endTime: sch.endTime,
-      stageId: sch.stageId || 'STG-01',
-      guestId: sch.guestId || '',
+      startTime: sch.startTime || '',
+      endTime: sch.endTime || '',
+      stageId: matchedStage?.id || sch.stageId || '',
+      guestId: (sch.assignedGuestIds && sch.assignedGuestIds[0]) || sch.guestId || '',
       coordinatorName: sch.coordinatorName || '',
       notes: sch.notes || ''
     });
@@ -123,25 +134,38 @@ export default function ConvenerSchedule() {
       editingSchedule ? editingSchedule.id : null
     );
     setConflicts(result.conflicts || []);
-    return result.hasConflicts;
+    return result;
   };
 
   const handleSubmit = (e) => {
     e.preventDefault();
     setFormError('');
 
-    const hasConflict = checkConflicts();
-    if (hasConflict) {
-      setFormError('Stage schedule conflict detected! Overlapping sessions on the same stage.');
+    if (!formData.startTime || !formData.endTime) {
+      setFormError('Please select both Start Time and End Time.');
       return;
     }
 
+    const conflictResult = checkConflicts();
+    if (conflictResult.hasErrors) {
+      const msg = (conflictResult.conflicts || []).filter(c => c.severity === 'error').map(c => c.message).join(' | ');
+      setFormError(msg || 'Schedule conflict detected! Resolve overlapping sessions.');
+      return;
+    }
+
+    const stageObj = stages.find(s => s.id === formData.stageId);
+    const payload = {
+      ...formData,
+      stage: stageObj?.name || formData.stageId || '',
+      assignedGuestIds: formData.guestId ? [formData.guestId] : []
+    };
+
     try {
       if (editingSchedule) {
-        festivalStore.updateProgrammeSchedule(editingSchedule.id, formData);
+        festivalStore.updateProgrammeSchedule(editingSchedule.id, payload, { adminUser: 'Convener Portal' });
         showToast('Schedule session updated successfully!');
       } else {
-        festivalStore.addProgrammeSchedule(formData);
+        festivalStore.addProgrammeSchedule(payload, { adminUser: 'Convener Portal' });
         showToast('New session scheduled successfully!');
       }
       reloadData();
@@ -170,7 +194,7 @@ export default function ConvenerSchedule() {
       <div className="bg-white rounded-3xl p-5 sm:p-6 border border-stone-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-lg font-serif font-bold text-stone-900">Master Stage Schedule & Conflict Engine</h2>
-          <p className="text-xs text-stone-500">Coordinate timelines across 5 festival stages with real-time overlap detection</p>
+          <p className="text-xs text-stone-500">Coordinate master festival timelines across configured stages with real-time overlap detection</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           <button
@@ -455,27 +479,54 @@ export default function ConvenerSchedule() {
                   <div className="space-y-1">
                     <label className="text-[11px] font-bold text-stone-600">Start Time *</label>
                     <input
-                      type="text"
-                      value={formData.startTime}
-                      onChange={(e) => setFormData({ ...formData, startTime: e.target.value })}
-                      placeholder="10:00 AM"
+                      type="time"
+                      value={to24HourTimeInput(formData.startTime)}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          startTime: e.target.value ? formatTime24To12(e.target.value) : ''
+                        })
+                      }
                       required
+                      aria-label="Convener Start Time"
                       className="w-full bg-[#FAF7F0] px-3.5 py-2 rounded-xl border border-stone-300 text-xs font-semibold text-stone-900 focus:outline-none focus:border-[#A91F35]"
                     />
+                    {formData.startTime && (
+                      <div className="text-[10px] text-stone-500">{formData.startTime}</div>
+                    )}
                   </div>
 
                   <div className="space-y-1">
                     <label className="text-[11px] font-bold text-stone-600">End Time *</label>
                     <input
-                      type="text"
-                      value={formData.endTime}
-                      onChange={(e) => setFormData({ ...formData, endTime: e.target.value })}
-                      placeholder="12:00 PM"
+                      type="time"
+                      value={to24HourTimeInput(formData.endTime)}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          endTime: e.target.value ? formatTime24To12(e.target.value) : ''
+                        })
+                      }
                       required
+                      aria-label="Convener End Time"
                       className="w-full bg-[#FAF7F0] px-3.5 py-2 rounded-xl border border-stone-300 text-xs font-semibold text-stone-900 focus:outline-none focus:border-[#A91F35]"
                     />
+                    {formData.endTime && (
+                      <div className="text-[10px] text-stone-500">{formData.endTime}</div>
+                    )}
                   </div>
                 </div>
+
+                {conflicts.length > 0 && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 space-y-1">
+                    <div className="font-black">Detected Conflicts:</div>
+                    <ul className="list-disc pl-4 space-y-0.5">
+                      {conflicts.map((c, idx) => (
+                        <li key={idx}>{c.message}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
 
                 <div className="space-y-1">
                   <label className="text-[11px] font-bold text-stone-600">Session Coordinator</label>

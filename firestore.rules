@@ -259,6 +259,9 @@ service cloud.firestore {
         isStageController() &&
         callerStageId() != '' &&
         resource.data.get('stageId', '') == callerStageId()
+      ) || (
+        isAuthenticated() &&
+        callerRole() in ['judge', 'team_leader', 'student']
       );
       allow create, update, delete: if isConvener() && hasNoPlaintextPassword();
     }

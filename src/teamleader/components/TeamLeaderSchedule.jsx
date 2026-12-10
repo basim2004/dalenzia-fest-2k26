@@ -12,7 +12,8 @@ import {
   Trophy,
   CheckCircle2,
   AlertCircle,
-  Download
+  Download,
+  Bell
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
 import { generateProgrammeSchedulePdf } from '../../services/dalenziaPdfReportService';
@@ -61,8 +62,8 @@ export default function TeamLeaderSchedule({ teamId }) {
         (item.code || item.programmeCode || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
         (item.venue || item.stage || '').toLowerCase().includes(searchQuery.toLowerCase());
 
-      const itemDay = item.day || (String(item.date).includes('21') ? 'Day 01' : String(item.date).includes('22') ? 'Day 02' : 'Day 03');
-      const matchDay = dayFilter === 'all' || itemDay === dayFilter;
+      const itemDay = item.day || (String(item.date).includes('21') ? 'Day 01' : String(item.date).includes('22') ? 'Day 02' : String(item.date).includes('23') ? 'Day 03' : 'Off Stage');
+      const matchDay = dayFilter === 'all' || itemDay === dayFilter || (dayFilter === 'offstage' && !['Day 01', 'Day 02', 'Day 03'].includes(itemDay));
 
       const matchType =
         typeFilter === 'all' ||
@@ -121,7 +122,8 @@ export default function TeamLeaderSchedule({ teamId }) {
       {/* Day Selector Navigation */}
       <div className="grid grid-cols-2 sm:flex bg-white rounded-2xl p-1.5 border border-[#A91F35]/15 shadow-xs gap-1.5">
         {[
-          { id: 'all', label: 'All 3 Days (Dec 21–23)' },
+          { id: 'all', label: 'All Scheduled Dates' },
+          { id: 'offstage', label: 'Off Stage / Pre-Fest' },
           { id: 'Day 01', label: 'Day 01 • Dec 21' },
           { id: 'Day 02', label: 'Day 02 • Dec 22' },
           { id: 'Day 03', label: 'Day 03 • Dec 23' }
@@ -139,6 +141,24 @@ export default function TeamLeaderSchedule({ teamId }) {
           </button>
         ))}
       </div>
+
+      {/* Live Schedule Change Notifications */}
+      {(scheduleData?.scheduleNotifications || []).length > 0 && (
+        <div className="bg-amber-50/90 border border-amber-200 rounded-2xl p-4 space-y-1.5">
+          <div className="flex items-center gap-2 text-xs font-black text-amber-900">
+            <Bell className="w-4 h-4 text-[#A91F35]" />
+            <span>Schedule Change Notifications ({scheduleData.scheduleNotifications.length})</span>
+          </div>
+          <div className="space-y-1">
+            {scheduleData.scheduleNotifications.slice(0, 3).map(n => (
+              <div key={n.id} className="text-[11px] text-amber-900/90 flex items-start justify-between gap-2">
+                <span>• <strong>{n.title}:</strong> {n.message}</span>
+                <span className="text-[10px] text-amber-700 shrink-0">{n.date}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Search & Type Filters */}
       <div className="bg-white p-4 rounded-2xl border border-stone-200 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -226,12 +246,24 @@ export default function TeamLeaderSchedule({ teamId }) {
                   <div className="text-xs text-stone-600 space-y-1.5 bg-[#F7F3E9]/50 p-3 rounded-2xl border border-stone-200/60">
                     <div className="flex items-center gap-1.5">
                       <Clock className="w-3.5 h-3.5 text-[#A91F35] shrink-0" />
-                      <span>{item.time || item.timeRange || (item.startTime ? `${item.startTime} – ${item.endTime || ''}` : 'Official Time')}</span>
+                      <span className="font-semibold text-stone-800">
+                        {item.timeDisplay || item.time || item.timeRange || 'Schedule Pending'}
+                      </span>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <MapPin className="w-3.5 h-3.5 text-[#A91F35] shrink-0" />
-                      <span className="truncate">{item.venue || item.stage || 'Main Stage'}</span>
+                      <span className="truncate">{item.venue || item.stage || 'Pending Stage Allocation'}</span>
                     </div>
+                    {item.instructions && (
+                      <div className="text-[11px] text-stone-600 pt-1 border-t border-stone-200/40">
+                        <strong className="text-stone-700">Instructions:</strong> {item.instructions}
+                      </div>
+                    )}
+                    {Array.isArray(item.assignedJudges) && item.assignedJudges.length > 0 && (
+                      <div className="text-[11px] text-stone-700 pt-1 border-t border-stone-200/40">
+                        <strong>Assigned Judges:</strong> {item.assignedJudges.map(j => j.name).join(', ')}
+                      </div>
+                    )}
                     {item.participantsCount !== undefined && (
                       <div className="flex items-center gap-1.5 pt-1 border-t border-stone-200/40 text-stone-700">
                         <Users className="w-3.5 h-3.5 text-[#E6A916] shrink-0" />

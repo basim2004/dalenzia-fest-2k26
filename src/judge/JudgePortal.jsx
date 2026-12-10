@@ -162,12 +162,10 @@ export default function JudgePortal({ onNavigatePublic }) {
     };
   }, [storeData?.judges, currentJudgeId]);
 
-  // Assigned programmes strictly for THIS judge (Section 12 & 13)
+  // Assigned programmes strictly for THIS judge (Section 12 & 13) with live Main / Off Stage schedule & attendance
   const myAssignedProgrammes = useMemo(() => {
-    return (storeData?.programmeAssignments || []).filter(a =>
-      Array.isArray(a.assignedJudgeIds) && a.assignedJudgeIds.includes(currentJudgeId)
-    );
-  }, [storeData?.programmeAssignments, currentJudgeId]);
+    return festivalStore.getJudgeAssignedCompetitionsEnriched(currentJudgeId);
+  }, [storeData?.programmeAssignments, storeData?.offStageSchedules, storeData?.programmeSchedules, storeData?.offStageAttendance, storeData?.submittedEvaluations, currentJudgeId]);
 
   // My submitted evaluations (active session only)
   const mySubmittedEvaluations = useMemo(() => {
@@ -183,7 +181,9 @@ export default function JudgePortal({ onNavigatePublic }) {
 
   // My notifications
   const myNotifications = useMemo(() => {
-    return (storeData?.notifications || []).filter(n => n.judgeId === currentJudgeId);
+    return (storeData?.notifications || []).filter(
+      n => n.judgeId === currentJudgeId || (n.targetRole === 'judge' && n.targetUserId === currentJudgeId)
+    );
   }, [storeData?.notifications, currentJudgeId]);
 
   // Handle Login
@@ -936,23 +936,32 @@ export default function JudgePortal({ onNavigatePublic }) {
                           </div>
                         </div>
 
-                        <div className="pt-2 border-t border-stone-200/60 grid grid-cols-2 gap-2 text-xs">
+                        <div className="pt-2 border-t border-stone-200/60 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                           <div className="flex items-center gap-1.5 text-stone-600">
                             <Calendar className="w-3.5 h-3.5 text-[#E6A916]" />
-                            <span className="truncate">{prog.date || 'Dec 21, 2026'}</span>
+                            <span className="truncate font-semibold">{prog.date || 'Schedule Pending'}</span>
                           </div>
                           <div className="flex items-center gap-1.5 text-stone-600">
                             <Clock className="w-3.5 h-3.5 text-[#A91F35]" />
-                            <span className="truncate">{prog.startTime || prog.time || '10:00 AM'}</span>
+                            <span className="truncate font-semibold">{prog.timeDisplay || prog.time || 'Schedule Pending'}</span>
                           </div>
                         </div>
 
-                        <div className="text-xs text-stone-600 flex items-center gap-1.5">
-                          <MapPin className="w-3.5 h-3.5 text-[#A91F35]" />
-                          <span>Venue: </span>
-                          <span className="font-semibold text-stone-800">
-                            {hasVenue ? prog.venue : 'To Be Announced'}
-                          </span>
+                        <div className="text-xs text-stone-600 space-y-1">
+                          <div className="flex items-center gap-1.5">
+                            <MapPin className="w-3.5 h-3.5 text-[#A91F35]" />
+                            <span>Venue: </span>
+                            <span className="font-semibold text-stone-800">
+                              {hasVenue ? prog.venue : 'Pending Stage Allocation'}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-stone-600 flex flex-wrap gap-2 pt-0.5">
+                            <span>Participants: <strong>{prog.participantsCount ?? (prog.participants || []).length}</strong></span>
+                            {prog.attendanceSummary?.hasRecord && (
+                              <span>• Attendance: <strong className="text-emerald-700">{prog.attendanceSummary.totalPresent}/{prog.attendanceSummary.totalRegistered} Present</strong></span>
+                            )}
+                            <span>• Result: <strong>{prog.isPublished ? 'Published' : prog.calculationStatus}</strong></span>
+                          </div>
                         </div>
 
                         <div className="pt-2 flex justify-end">
@@ -1043,10 +1052,24 @@ export default function JudgePortal({ onNavigatePublic }) {
                                 {prog.type}
                               </span>
                             </div>
-                            <div className="text-xs text-stone-600 mt-1 flex items-center gap-2">
+                            <div className="text-xs text-stone-600 mt-1 flex flex-wrap items-center gap-2">
                               <span>Category: <strong>{prog.category}</strong></span>
                               <span>•</span>
                               <span>Status: <strong>{prog.status}</strong></span>
+                              <span>•</span>
+                              <span>Date: <strong>{prog.date || 'Schedule Pending'}</strong></span>
+                              <span>•</span>
+                              <span>Timing: <strong>{prog.timeDisplay || prog.time || 'Schedule Pending'}</strong></span>
+                              <span>•</span>
+                              <span>Venue: <strong>{prog.venue || 'Pending Stage Allocation'}</strong></span>
+                              <span>•</span>
+                              <span>Participants: <strong>{prog.participantsCount ?? (prog.participants || []).length}</strong></span>
+                              {prog.attendanceSummary?.hasRecord && (
+                                <>
+                                  <span>•</span>
+                                  <span>Attendance: <strong className="text-emerald-700">{prog.attendanceSummary.totalPresent}/{prog.attendanceSummary.totalRegistered} Present</strong></span>
+                                </>
+                              )}
                             </div>
                           </div>
 

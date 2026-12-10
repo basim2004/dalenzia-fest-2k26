@@ -218,8 +218,9 @@ const schARes = festivalStore.upsertOffStageSchedule(
   {
     programmeId: compA.competitionId,
     date: 'Dec 21, 2026',
-    startingTime: '09:30 AM',
     reportingTime: '09:00 AM',
+    startingTime: '09:30 AM',
+    endingTime: '11:00 AM',
     stageId: stg1Res.stage.id,
     controllerId: ctrl1Res.controller.id,
     serialNumber: 1,
@@ -232,8 +233,9 @@ const schBRes = festivalStore.upsertOffStageSchedule(
   {
     programmeId: compB.competitionId,
     date: 'Dec 22, 2026',
-    startingTime: '02:00 PM',
     reportingTime: '01:30 PM',
+    startingTime: '02:00 PM',
+    endingTime: '04:00 PM',
     stageId: stg2Res.stage.id,
     controllerId: ctrl2Res.controller.id,
     serialNumber: 2,
@@ -572,8 +574,9 @@ const updatedPreFest = festivalStore.upsertOffStageSchedule(
     id: schARes.schedule.id,
     programmeId: compA.competitionId,
     date: '2026-12-15',
-    startingTime: '10:00 AM',
     reportingTime: '09:30 AM',
+    startingTime: '10:00 AM',
+    endingTime: '11:30 AM',
     stageId: stg1Res.stage.id,
     controllerId: ctrl1Res.controller.id,
     serialNumber: 1

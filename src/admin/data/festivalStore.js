@@ -162,6 +162,62 @@ export function toOffStageIsoDate(rawDate) {
   return `${y}-${m}-${d}`;
 }
 
+export function parseScheduleTimeToMinutes(timeStr) {
+  if (!timeStr) return null;
+  const str = String(timeStr).trim();
+  if (!str) return null;
+
+  // Accept 12-hour ("09:30 AM", "2:05 pm") or 24-hour ("09:30", "14:45", "14:45:00")
+  const match = str.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?$/i);
+  if (!match) return null;
+
+  let hours = parseInt(match[1], 10);
+  const minutes = parseInt(match[2], 10);
+  const ampm = (match[3] || '').toUpperCase();
+
+  if (Number.isNaN(hours) || Number.isNaN(minutes) || minutes < 0 || minutes > 59) {
+    return null;
+  }
+
+  if (ampm) {
+    if (hours < 1 || hours > 12) return null;
+    if (ampm === 'PM' && hours < 12) hours += 12;
+    if (ampm === 'AM' && hours === 12) hours = 0;
+  } else if (hours < 0 || hours > 23) {
+    return null;
+  }
+
+  return hours * 60 + minutes;
+}
+
+export function formatTime24To12(timeStr) {
+  if (!timeStr) return '';
+  const totalMins = parseScheduleTimeToMinutes(timeStr);
+  if (totalMins === null) return String(timeStr).trim();
+  const hours24 = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  const period = hours24 >= 12 ? 'PM' : 'AM';
+  const hours12 = hours24 % 12 === 0 ? 12 : hours24 % 12;
+  return `${String(hours12).padStart(2, '0')}:${String(mins).padStart(2, '0')} ${period}`;
+}
+
+export function to24HourTimeInput(timeStr) {
+  const totalMins = parseScheduleTimeToMinutes(timeStr);
+  if (totalMins === null) return '';
+  const hours24 = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  return `${String(hours24).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+}
+
+export function formatOffStageTimeWindow({ reportingTime, startingTime, endingTime, startTime, endTime, time } = {}) {
+  const rep = String(reportingTime || '').trim();
+  const start = String(startingTime || startTime || '').trim();
+  const end = String(endingTime || endTime || '').trim();
+  const range = start && end ? `${start} – ${end}` : (start || String(time || '').trim());
+  if (rep && range) return `${rep} | ${range}`;
+  return range || rep || '';
+}
+
 export const INITIAL_ADMIN_USERS = [
   {
     id: 'ADM-01',
@@ -2468,7 +2524,65 @@ class FestivalStore {
     return this.data.programmeAssignments.find(a => a.id === id);
   }
 
-  async assignJudgesToProgramme({ competitionId, judgeIds, criteria, instructions, mode = 'replace', actorSession } = {}) {
+  _dispatchCompetitionScheduleNotifications(comp, scheduleInfo = {}, actionLabel = 'updated') {
+    if (!comp) return;
+    const compTitle = comp.competitionTitle || comp.title || comp.name || scheduleInfo.programmeName || 'Competition';
+    const compCode = comp.competitionCode || comp.code || scheduleInfo.programmeCode || '';
+    const dateStr = scheduleInfo.date || '';
+    const venueStr = scheduleInfo.venue || scheduleInfo.stageName || scheduleInfo.stage || '';
+    const winStr = formatOffStageTimeWindow({
+      reportingTime: scheduleInfo.reportingTime,
+      startingTime: scheduleInfo.startingTime || scheduleInfo.startTime,
+      endingTime: scheduleInfo.endingTime || scheduleInfo.endTime,
+      time: scheduleInfo.timeRange
+    });
+    const detailText = `${compTitle}${compCode ? ` (${compCode})` : ''} schedule ${actionLabel}: ${dateStr || 'Date updated'}${winStr ? ` • ${winStr}` : ''}${venueStr ? ` @ ${venueStr}` : ''}.`;
+
+    const assignedJudges = Array.isArray(comp.assignedJudgeIds) ? comp.assignedJudgeIds.filter(Boolean) : [];
+    assignedJudges.forEach(jId => {
+      const judge = (this.data.judges || []).find(j => j && j.id === jId);
+      this.addNotification({
+        judgeId: jId,
+        targetRole: 'judge',
+        targetUserId: jId,
+        recipientName: judge ? judge.name : jId,
+        type: 'Schedule',
+        title: `Schedule ${actionLabel === 'created' ? 'Confirmed' : 'Updated'}: ${compCode || compTitle}`,
+        message: detailText
+      });
+    });
+
+    const teamIds = new Set();
+    const studentIds = new Set();
+    (comp.participants || []).forEach(p => {
+      if (p?.teamId) teamIds.add(p.teamId);
+      if (p?.studentId) studentIds.add(p.studentId);
+    });
+
+    teamIds.forEach(tId => {
+      this.addNotification({
+        teamId: tId,
+        targetRole: 'team_leader',
+        targetUserId: tId,
+        type: 'Schedule',
+        title: `Team Schedule ${actionLabel === 'created' ? 'Published' : 'Updated'}: ${compCode || compTitle}`,
+        message: detailText
+      });
+    });
+
+    studentIds.forEach(sId => {
+      this.addNotification({
+        studentId: sId,
+        targetRole: 'student',
+        targetUserId: sId,
+        type: 'Schedule',
+        title: `Competition Schedule ${actionLabel === 'created' ? 'Confirmed' : 'Updated'}`,
+        message: detailText
+      });
+    });
+  }
+
+  async assignJudgesToProgramme({ competitionId, judgeIds, criteria, instructions, mode = 'replace', allowOverlap = false, actorSession } = {}) {
     const actor = this._resolveJudgeControlActor(actorSession);
     const targetCompId = String(competitionId || '').trim();
     if (!targetCompId) {
@@ -2512,6 +2626,14 @@ class FestivalStore {
     const nextJudgeIds = mode === 'append'
       ? Array.from(new Set([...previousJudgeIds, ...validJudgeIds]))
       : validJudgeIds;
+
+    const availabilityCheck = this.getJudgeAssignmentConflicts(assignment.competitionId || assignment.id, nextJudgeIds);
+    if (!availabilityCheck.available && !allowOverlap) {
+      const msg = availabilityCheck.conflicts
+        .map(c => `${c.judgeName} already assigned to "${c.competitionTitle}" (${c.date} • ${c.timeWindow || 'Scheduled'})`)
+        .join('; ');
+      throw new Error(`Judge Schedule Conflict Detected: ${msg}`);
+    }
 
     assignment.assignedJudgeIds = nextJudgeIds;
     if (Array.isArray(criteria) && criteria.length > 0) {
@@ -5660,16 +5782,425 @@ class FestivalStore {
   // =========================================================================
 
   _parseTimeToMinutes(timeStr) {
-    if (!timeStr) return null;
-    const str = String(timeStr).trim();
-    const match = str.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i);
-    if (!match) return null;
-    let hours = parseInt(match[1], 10);
-    const minutes = parseInt(match[2], 10);
-    const ampm = (match[3] || '').toUpperCase();
-    if (ampm === 'PM' && hours < 12) hours += 12;
-    if (ampm === 'AM' && hours === 12) hours = 0;
-    return hours * 60 + minutes;
+    return parseScheduleTimeToMinutes(timeStr);
+  }
+
+  _intervalsOverlap(startA, endA, startB, endB) {
+    if (startA === null || startB === null) return false;
+    const effEndA = endA !== null && endA > startA ? endA : startA + 1;
+    const effEndB = endB !== null && endB > startB ? endB : startB + 1;
+    return Math.max(startA, startB) < Math.min(effEndA, effEndB);
+  }
+
+  _resolveCompetitionScheduleWindow(comp) {
+    if (!comp) {
+      return {
+        hasSchedule: false,
+        source: null,
+        date: '',
+        isoDate: '',
+        reportingTime: '',
+        startingTime: '',
+        endingTime: '',
+        stageId: '',
+        stage: '',
+        venue: '',
+        controllerId: '',
+        controllerName: '',
+        specialInstructions: comp?.instructions || '',
+        status: comp?.status || 'Upcoming',
+        timeRange: '',
+        timeDisplay: ''
+      };
+    }
+
+    const compIds = [comp.id, comp.competitionId, comp.programmeId].filter(Boolean);
+    const compCodes = [comp.code, comp.competitionCode, comp.programmeCode]
+      .filter(Boolean)
+      .map(v => String(v).trim().toUpperCase());
+
+    const offSch = (this.data.offStageSchedules || []).find(s =>
+      (s.programmeId && compIds.includes(s.programmeId)) ||
+      (s.assignmentId && compIds.includes(s.assignmentId)) ||
+      (s.programmeCode && compCodes.includes(String(s.programmeCode).trim().toUpperCase()))
+    ) || null;
+
+    const mainSch = (this.data.programmeSchedules || []).find(s =>
+      !s.isArchived && s.status !== 'Cancelled' && (
+        (s.programmeId && compIds.includes(s.programmeId)) ||
+        (s.programmeCode && compCodes.includes(String(s.programmeCode).trim().toUpperCase()))
+      )
+    ) || null;
+
+    if (offSch) {
+      const reportingTime = String(offSch.reportingTime || '').trim();
+      const startingTime = String(offSch.startingTime || offSch.startTime || '').trim();
+      const endingTime = String(offSch.endingTime || offSch.endTime || '').trim();
+      const timeRange = startingTime && endingTime ? `${startingTime} – ${endingTime}` : (startingTime || '');
+      const timeDisplay = formatOffStageTimeWindow({ reportingTime, startingTime, endingTime });
+      const dateStr = String(offSch.date || '').trim();
+      return {
+        hasSchedule: Boolean(dateStr && startingTime),
+        source: 'off_stage',
+        scheduleId: offSch.id,
+        date: dateStr,
+        isoDate: toOffStageIsoDate(dateStr),
+        reportingTime,
+        startingTime,
+        endingTime,
+        stageId: offSch.stageId || comp.stageId || '',
+        stage: offSch.stageName || offSch.venue || comp.stage || comp.venue || '',
+        venue: offSch.venue || offSch.stageName || comp.venue || comp.stage || '',
+        controllerId: offSch.controllerId || '',
+        controllerName: offSch.controllerName || '',
+        specialInstructions: offSch.specialInstructions || comp.instructions || '',
+        status: offSch.status || comp.status || 'Scheduled',
+        timeRange,
+        timeDisplay
+      };
+    }
+
+    if (mainSch) {
+      const startingTime = String(mainSch.startTime || '').trim();
+      const endingTime = String(mainSch.endTime || '').trim();
+      const timeRange = mainSch.timeRange || (startingTime && endingTime ? `${startingTime} – ${endingTime}` : startingTime);
+      const timeDisplay = formatOffStageTimeWindow({ reportingTime: '', startingTime, endingTime, time: timeRange });
+      const dateStr = String(mainSch.date || '').trim();
+      return {
+        hasSchedule: Boolean(dateStr && startingTime),
+        source: 'main',
+        scheduleId: mainSch.id,
+        date: dateStr,
+        isoDate: toOffStageIsoDate(dateStr),
+        reportingTime: '',
+        startingTime,
+        endingTime,
+        stageId: mainSch.stageId || comp.stageId || '',
+        stage: mainSch.stage || mainSch.venue || '',
+        venue: mainSch.venue || mainSch.stage || '',
+        controllerId: '',
+        controllerName: mainSch.coordinatorName || '',
+        specialInstructions: mainSch.notes || comp.instructions || '',
+        status: mainSch.status || comp.status || 'Scheduled',
+        timeRange,
+        timeDisplay
+      };
+    }
+
+    const fallbackDate = comp.scheduleManuallyConfigured ? String(comp.date || '').trim() : '';
+    const fallbackStart = comp.scheduleManuallyConfigured ? String(comp.startingTime || comp.startTime || comp.time || '').trim() : '';
+    const fallbackEnd = comp.scheduleManuallyConfigured ? String(comp.endingTime || comp.endTime || '').trim() : '';
+    const fallbackReporting = comp.scheduleManuallyConfigured ? String(comp.reportingTime || '').trim() : '';
+    const fallbackStage = String(comp.venue || comp.stage || '').trim();
+    const timeRange = fallbackStart && fallbackEnd ? `${fallbackStart} – ${fallbackEnd}` : fallbackStart;
+    return {
+      hasSchedule: Boolean(fallbackDate && fallbackStart),
+      source: comp.scheduleManuallyConfigured ? 'competition' : null,
+      scheduleId: null,
+      date: fallbackDate,
+      isoDate: toOffStageIsoDate(fallbackDate),
+      reportingTime: fallbackReporting,
+      startingTime: fallbackStart,
+      endingTime: fallbackEnd,
+      stageId: comp.stageId || '',
+      stage: fallbackStage,
+      venue: fallbackStage,
+      controllerId: '',
+      controllerName: '',
+      specialInstructions: comp.instructions || '',
+      status: comp.status || 'Upcoming',
+      timeRange,
+      timeDisplay: formatOffStageTimeWindow({
+        reportingTime: fallbackReporting,
+        startingTime: fallbackStart,
+        endingTime: fallbackEnd
+      })
+    };
+  }
+
+  checkJudgeAvailability(judgeId, {
+    date = '',
+    startTime = '',
+    startingTime = '',
+    endTime = '',
+    endingTime = '',
+    excludeCompetitionId = null
+  } = {}) {
+    if (!judgeId) return { available: true, conflicts: [] };
+    const cleanDateIso = toOffStageIsoDate(date);
+    const startMin = parseScheduleTimeToMinutes(startingTime || startTime);
+    const endMin = parseScheduleTimeToMinutes(endingTime || endTime);
+    if (!cleanDateIso || startMin === null) {
+      return { available: true, conflicts: [] };
+    }
+
+    const judgeObj = (this.data.judges || []).find(j => j && j.id === judgeId);
+    const judgeName = judgeObj ? judgeObj.name : judgeId;
+    const conflicts = [];
+
+    (this.data.programmeAssignments || []).forEach(comp => {
+      if (!comp) return;
+      if (excludeCompetitionId && (
+        comp.id === excludeCompetitionId ||
+        comp.competitionId === excludeCompetitionId ||
+        comp.competitionCode === excludeCompetitionId ||
+        comp.code === excludeCompetitionId
+      )) {
+        return;
+      }
+      const assigned = Array.isArray(comp.assignedJudgeIds) ? comp.assignedJudgeIds : [];
+      if (!assigned.includes(judgeId)) return;
+
+      const win = this._resolveCompetitionScheduleWindow(comp);
+      if (!win.hasSchedule || !win.isoDate || win.isoDate !== cleanDateIso) return;
+      const otherStart = parseScheduleTimeToMinutes(win.startingTime);
+      const otherEnd = parseScheduleTimeToMinutes(win.endingTime);
+      if (!this._intervalsOverlap(startMin, endMin, otherStart, otherEnd)) return;
+
+      conflicts.push({
+        type: 'JUDGE_OVERLAP',
+        severity: 'error',
+        judgeId,
+        judgeName,
+        competitionId: comp.competitionId || comp.id,
+        competitionCode: comp.competitionCode || comp.code || '-',
+        competitionTitle: comp.competitionTitle || comp.title || comp.name || 'Competition',
+        date: win.date,
+        timeWindow: win.timeDisplay || win.timeRange || win.startingTime,
+        stage: win.venue || win.stage || 'Pending Stage'
+      });
+    });
+
+    return {
+      available: conflicts.length === 0,
+      conflicts
+    };
+  }
+
+  getJudgeAssignmentConflicts(competitionId, judgeIds = []) {
+    const cleanIds = Array.isArray(judgeIds) ? Array.from(new Set(judgeIds.filter(Boolean))) : [];
+    const targetComp = (this.data.programmeAssignments || []).find(c =>
+      c && (
+        c.id === competitionId ||
+        c.competitionId === competitionId ||
+        c.competitionCode === competitionId ||
+        c.code === competitionId
+      )
+    );
+    if (!targetComp || cleanIds.length === 0) {
+      return { available: true, conflicts: [], scheduledWindow: null };
+    }
+
+    const win = this._resolveCompetitionScheduleWindow(targetComp);
+    if (!win.hasSchedule) {
+      return { available: true, conflicts: [], scheduledWindow: null };
+    }
+
+    const allConflicts = [];
+    cleanIds.forEach(jId => {
+      const res = this.checkJudgeAvailability(jId, {
+        date: win.date,
+        startingTime: win.startingTime,
+        endingTime: win.endingTime,
+        excludeCompetitionId: targetComp.competitionId || targetComp.id
+      });
+      if (res.conflicts.length > 0) {
+        allConflicts.push(...res.conflicts);
+      }
+    });
+
+    return {
+      available: allConflicts.length === 0,
+      conflicts: allConflicts,
+      scheduledWindow: win
+    };
+  }
+
+  detectOffStageScheduleConflicts(candidate, excludeScheduleId = null) {
+    const conflicts = [];
+    const {
+      programmeId,
+      date,
+      reportingTime,
+      startingTime,
+      endingTime,
+      startTime,
+      endTime,
+      stageId,
+      stageName,
+      controllerId
+    } = candidate || {};
+
+    const startRaw = startingTime || startTime || '';
+    const endRaw = endingTime || endTime || '';
+    const repRaw = reportingTime || '';
+    const startMin = parseScheduleTimeToMinutes(startRaw);
+    const endMin = parseScheduleTimeToMinutes(endRaw);
+    const repMin = repRaw ? parseScheduleTimeToMinutes(repRaw) : null;
+
+    if (startMin === null) {
+      conflicts.push({
+        type: 'INVALID_TIME_RANGE',
+        severity: 'error',
+        message: 'Starting Time is required and must be a valid time.'
+      });
+    }
+    if (!endRaw) {
+      conflicts.push({
+        type: 'INVALID_TIME_RANGE',
+        severity: 'error',
+        message: 'Ending Time is required.'
+      });
+    } else if (endMin === null) {
+      conflicts.push({
+        type: 'INVALID_TIME_RANGE',
+        severity: 'error',
+        message: 'Ending Time must be a valid time.'
+      });
+    } else if (startMin !== null && endMin <= startMin) {
+      conflicts.push({
+        type: 'INVALID_TIME_RANGE',
+        severity: 'error',
+        message: `Ending Time (${formatTime24To12(endRaw)}) must be strictly later than Starting Time (${formatTime24To12(startRaw)}).`
+      });
+    }
+
+    if (repMin !== null && startMin !== null && repMin > startMin) {
+      conflicts.push({
+        type: 'INVALID_TIME_RANGE',
+        severity: 'warning',
+        message: `Reporting Time (${formatTime24To12(repRaw)}) is later than Starting Time (${formatTime24To12(startRaw)}).`
+      });
+    }
+
+    const candIso = toOffStageIsoDate(date);
+    if (!candIso || startMin === null || endMin === null || endMin <= startMin) {
+      return {
+        hasConflicts: conflicts.length > 0,
+        hasErrors: conflicts.some(c => c.severity === 'error'),
+        hasOverlapWarnings: conflicts.some(c => c.severity === 'warning'),
+        conflicts
+      };
+    }
+
+    const normStage = (s) => String(s || '').toLowerCase().replace(/\s*\(stage\s*\d+\)/i, '').trim();
+    const targetComp = (this.data.programmeAssignments || []).find(c =>
+      c && (c.competitionId === programmeId || c.id === programmeId || c.competitionCode === programmeId || c.code === programmeId)
+    );
+    const targetCompId = targetComp ? (targetComp.competitionId || targetComp.id) : programmeId;
+
+    const existingOffStage = (this.data.offStageSchedules || []).filter(s =>
+      s &&
+      s.status !== 'Cancelled' &&
+      s.id !== excludeScheduleId &&
+      s.programmeId !== targetCompId
+    );
+
+    existingOffStage.forEach(existing => {
+      if (toOffStageIsoDate(existing.date) !== candIso) return;
+      const exStart = parseScheduleTimeToMinutes(existing.startingTime || existing.startTime);
+      const exEnd = parseScheduleTimeToMinutes(existing.endingTime || existing.endTime);
+      if (!this._intervalsOverlap(startMin, endMin, exStart, exEnd)) return;
+
+      const exWindow = formatOffStageTimeWindow(existing);
+
+      // 1. Stage Overlap
+      if ((stageId && existing.stageId === stageId) || (stageName && existing.stageName && normStage(stageName) === normStage(existing.stageName))) {
+        conflicts.push({
+          type: 'STAGE_OVERLAP',
+          severity: 'warning',
+          message: `Stage overlap: "${existing.stageName}" already hosts "${existing.programmeName}" (${existing.programmeCode}) at ${exWindow}.`,
+          conflictingEntryId: existing.id
+        });
+      }
+
+      // 2. Stage Controller Overlap
+      if (controllerId && existing.controllerId === controllerId) {
+        conflicts.push({
+          type: 'CONTROLLER_OVERLAP',
+          severity: 'warning',
+          message: `Stage Controller overlap: "${existing.controllerName || controllerId}" is already scheduled for "${existing.programmeName}" at ${exWindow}.`,
+          conflictingEntryId: existing.id
+        });
+      }
+    });
+
+    // Cross-check against Main Festival Programme Schedules on same date
+    (this.data.programmeSchedules || []).filter(s => !s.isArchived && s.status !== 'Cancelled').forEach(mainSch => {
+      if (toOffStageIsoDate(mainSch.date) !== candIso) return;
+      const exStart = parseScheduleTimeToMinutes(mainSch.startTime);
+      const exEnd = parseScheduleTimeToMinutes(mainSch.endTime);
+      if (!this._intervalsOverlap(startMin, endMin, exStart, exEnd)) return;
+
+      if ((stageId && mainSch.stageId === stageId) || (stageName && mainSch.stage && normStage(stageName) === normStage(mainSch.stage))) {
+        conflicts.push({
+          type: 'STAGE_OVERLAP',
+          severity: 'warning',
+          message: `Main Stage overlap: "${mainSch.stage}" has "${mainSch.programmeTitle}" during ${mainSch.timeRange || mainSch.startTime}.`,
+          conflictingEntryId: mainSch.id
+        });
+      }
+    });
+
+    // 3. Judge Overlap & 4. Participant Overlap against all scheduled competitions
+    if (targetComp) {
+      const targetJudges = Array.isArray(targetComp.assignedJudgeIds) ? targetComp.assignedJudgeIds.filter(Boolean) : [];
+      targetJudges.forEach(jId => {
+        const res = this.checkJudgeAvailability(jId, {
+          date,
+          startingTime: startRaw,
+          endingTime: endRaw,
+          excludeCompetitionId: targetCompId
+        });
+        res.conflicts.forEach(jc => {
+          conflicts.push({
+            ...jc,
+            severity: 'warning',
+            message: `Judge overlap: ${jc.judgeName} is already assigned to "${jc.competitionTitle}" (${jc.competitionCode}) during ${jc.timeWindow} on ${jc.date}.`
+          });
+        });
+      });
+
+      const targetParticipantIds = new Set(
+        (targetComp.participants || [])
+          .flatMap(p => [p.studentId, p.chestNo].filter(Boolean).map(v => String(v).trim().toUpperCase()))
+      );
+      if (targetParticipantIds.size > 0) {
+        (this.data.programmeAssignments || []).forEach(otherComp => {
+          if (!otherComp) return;
+          const otherId = otherComp.competitionId || otherComp.id;
+          if (otherId === targetCompId) return;
+          const otherWin = this._resolveCompetitionScheduleWindow(otherComp);
+          if (!otherWin.hasSchedule || otherWin.isoDate !== candIso) return;
+          const oStart = parseScheduleTimeToMinutes(otherWin.startingTime);
+          const oEnd = parseScheduleTimeToMinutes(otherWin.endingTime);
+          if (!this._intervalsOverlap(startMin, endMin, oStart, oEnd)) return;
+
+          const overlappingStudents = (otherComp.participants || []).filter(p => {
+            const keys = [p.studentId, p.chestNo].filter(Boolean).map(v => String(v).trim().toUpperCase());
+            return keys.some(k => targetParticipantIds.has(k));
+          });
+          if (overlappingStudents.length > 0) {
+            const names = overlappingStudents.slice(0, 3).map(s => s.name || s.chestNo).join(', ');
+            const suffix = overlappingStudents.length > 3 ? ` (+${overlappingStudents.length - 3} more)` : '';
+            conflicts.push({
+              type: 'PARTICIPANT_OVERLAP',
+              severity: 'warning',
+              message: `Participant overlap (${overlappingStudents.length}): ${names}${suffix} also scheduled in "${otherComp.competitionTitle || otherComp.title}" during ${otherWin.timeDisplay || otherWin.timeRange}.`,
+              conflictingCompetitionId: otherId,
+              overlappingCount: overlappingStudents.length
+            });
+          }
+        });
+      }
+    }
+
+    return {
+      hasConflicts: conflicts.length > 0,
+      hasErrors: conflicts.some(c => c.severity === 'error'),
+      hasOverlapWarnings: conflicts.some(c => c.severity === 'warning'),
+      conflicts
+    };
   }
 
   getProgrammeStages() {
@@ -5791,6 +6322,53 @@ class FestivalStore {
         });
       }
     });
+
+    // 6. Cross-check Stage & Judge overlaps against Off Stage Schedules on same ISO date
+    const candIso = toOffStageIsoDate(candidateDateNorm);
+    (this.data.offStageSchedules || []).filter(s => s && s.status !== 'Cancelled').forEach(off => {
+      if (!candIso || toOffStageIsoDate(off.date) !== candIso) return;
+      const offStart = this._parseTimeToMinutes(off.startingTime || off.startTime);
+      const offEnd = this._parseTimeToMinutes(off.endingTime || off.endTime);
+      if (!this._intervalsOverlap(startMin, endMin, offStart, offEnd)) return;
+
+      if (stage && off.stageName && normStage(stage) === normStage(off.stageName)) {
+        conflicts.push({
+          type: 'STAGE_OVERLAP',
+          severity: 'error',
+          message: `Off Stage arena overlap: "${off.stageName}" already hosts "${off.programmeName}" (${formatOffStageTimeWindow(off)}).`,
+          conflictingEntryId: off.id,
+          conflictingTitle: off.programmeName,
+          stage: off.stageName
+        });
+      }
+    });
+
+    // 7. Judge availability conflict for linked competition (if programmeId maps to competition)
+    if (programmeId) {
+      const linkedComp = (this.data.programmeAssignments || []).find(c =>
+        c && (c.id === programmeId || c.competitionId === programmeId || c.competitionCode === programmeId)
+      );
+      if (linkedComp && Array.isArray(linkedComp.assignedJudgeIds)) {
+        linkedComp.assignedJudgeIds.filter(Boolean).forEach(jId => {
+          const jRes = this.checkJudgeAvailability(jId, {
+            date: candidateDateNorm,
+            startingTime: startTime,
+            endingTime: endTime,
+            excludeCompetitionId: linkedComp.competitionId || linkedComp.id
+          });
+          jRes.conflicts.forEach(jc => {
+            conflicts.push({
+              type: 'JUDGE_OVERLAP',
+              severity: 'error',
+              message: `Judge overlap: ${jc.judgeName} is simultaneously assigned to "${jc.competitionTitle}" (${jc.timeWindow}).`,
+              conflictingEntryId: jc.competitionId,
+              judgeId: jc.judgeId,
+              judgeName: jc.judgeName
+            });
+          });
+        });
+      }
+    }
 
     return {
       hasConflicts: conflicts.length > 0,
@@ -5999,8 +6577,8 @@ class FestivalStore {
       ? Array.from(new Set(scheduleData.assignedGuestIds))
       : (prog.assignedGuestIds || (prog.guestId ? [prog.guestId] : []));
 
-    const startTime = scheduleData.startTime.trim();
-    const endTime = scheduleData.endTime.trim();
+    const startTime = formatTime24To12(scheduleData.startTime.trim());
+    const endTime = formatTime24To12(scheduleData.endTime.trim());
     const timeRange = scheduleData.timeRange || `${startTime} – ${endTime}`;
 
     const newSchedule = {
@@ -6049,8 +6627,29 @@ class FestivalStore {
       }
     });
 
+    // Bi-directionally sync to matching competition assignment if any & notify stakeholders
+    const linkedComp = (this.data.programmeAssignments || []).find(c =>
+      c && (c.id === prog.id || c.competitionId === prog.id || String(c.competitionCode || c.code || '').toUpperCase() === String(prog.code || '').toUpperCase())
+    );
+    if (linkedComp) {
+      linkedComp.date = newSchedule.date;
+      linkedComp.startingTime = newSchedule.startTime;
+      linkedComp.startTime = newSchedule.startTime;
+      linkedComp.endingTime = newSchedule.endTime;
+      linkedComp.endTime = newSchedule.endTime;
+      linkedComp.time = newSchedule.timeRange;
+      linkedComp.timeRange = newSchedule.timeRange;
+      linkedComp.stage = newSchedule.stage;
+      linkedComp.venue = newSchedule.stage;
+      linkedComp.stageId = newSchedule.stageId;
+      linkedComp.scheduleManuallyConfigured = true;
+      syncCompetitionToFirebase(linkedComp).catch(() => {});
+      this._dispatchCompetitionScheduleNotifications(linkedComp, newSchedule, 'created');
+    }
+
     this.addAuditLog('SCHEDULE_ENTRY_CREATED', `Scheduled session for ${prog.title} at ${newSchedule.stage} on ${newSchedule.date} by ${adminUser}`);
     this.saveData();
+    this._notify();
     syncScheduleToFirebase(newSchedule).catch(e => console.warn('Firebase sync warning:', e));
     return { success: true, schedule: newSchedule, conflicts: conflictCheck.conflicts };
   }
@@ -6068,8 +6667,8 @@ class FestivalStore {
     }
 
     if (updateData.date) schedule.date = updateData.date.trim();
-    if (updateData.startTime !== undefined) schedule.startTime = updateData.startTime ? updateData.startTime.trim() : null;
-    if (updateData.endTime !== undefined) schedule.endTime = updateData.endTime ? updateData.endTime.trim() : null;
+    if (updateData.startTime !== undefined) schedule.startTime = updateData.startTime ? formatTime24To12(updateData.startTime.trim()) : null;
+    if (updateData.endTime !== undefined) schedule.endTime = updateData.endTime ? formatTime24To12(updateData.endTime.trim()) : null;
     if (updateData.startTime !== undefined || updateData.endTime !== undefined) {
       schedule.timeRange = schedule.endTime ? `${schedule.startTime} – ${schedule.endTime}` : (schedule.startTime || schedule.time || null);
     }
@@ -6106,8 +6705,28 @@ class FestivalStore {
       prog.updatedAt = new Date().toISOString();
     }
 
+    const linkedComp = (this.data.programmeAssignments || []).find(c =>
+      c && (c.id === schedule.programmeId || c.competitionId === schedule.programmeId || (schedule.programmeCode && String(c.competitionCode || c.code || '').toUpperCase() === String(schedule.programmeCode).toUpperCase()))
+    );
+    if (linkedComp) {
+      linkedComp.date = schedule.date;
+      linkedComp.startingTime = schedule.startTime;
+      linkedComp.startTime = schedule.startTime;
+      linkedComp.endingTime = schedule.endTime;
+      linkedComp.endTime = schedule.endTime;
+      linkedComp.time = schedule.timeRange;
+      linkedComp.timeRange = schedule.timeRange;
+      linkedComp.stage = schedule.stage;
+      linkedComp.venue = schedule.stage;
+      linkedComp.stageId = schedule.stageId;
+      linkedComp.scheduleManuallyConfigured = true;
+      syncCompetitionToFirebase(linkedComp).catch(() => {});
+      this._dispatchCompetitionScheduleNotifications(linkedComp, schedule, 'updated');
+    }
+
     this.addAuditLog('SCHEDULE_ENTRY_UPDATED', `Updated schedule for ${schedule.programmeTitle} (${schedule.id}) by ${adminUser}`);
     this.saveData();
+    this._notify();
     syncScheduleToFirebase(schedule).catch(e => console.warn('Firebase sync warning:', e));
     return { success: true, schedule, conflicts: conflictCheck.conflicts };
   }
@@ -12394,17 +13013,28 @@ class FestivalStore {
     };
   }
 
-  convenerAssignJudgesToCompetition({ competitionId, judgeIds, criteria, instructions, assignedBy = 'Usthad Hashir Ali (Convener)' }) {
+  convenerAssignJudgesToCompetition({ competitionId, judgeIds, criteria, instructions, allowOverlap = false, assignedBy = 'Usthad Hashir Ali (Convener)' }) {
     const assignment = (this.data.programmeAssignments || []).find(a =>
       a.competitionId === competitionId || a.id === competitionId || a.competitionCode === competitionId
     );
     if (!assignment) throw new Error('Competition not found.');
 
     const cleanJudgeIds = Array.isArray(judgeIds) ? Array.from(new Set(judgeIds.filter(Boolean))) : [];
+    const availabilityCheck = this.getJudgeAssignmentConflicts(assignment.competitionId || assignment.id, cleanJudgeIds);
+    if (!availabilityCheck.available && !allowOverlap) {
+      const msg = availabilityCheck.conflicts
+        .map(c => `${c.judgeName} already assigned to "${c.competitionTitle}" (${c.date} • ${c.timeWindow || 'Scheduled'})`)
+        .join('; ');
+      throw new Error(`Judge Schedule Conflict Detected: ${msg}`);
+    }
+
     const previousJudges = Array.isArray(assignment.assignedJudgeIds) ? assignment.assignedJudgeIds : [];
     assignment.assignedJudgeIds = cleanJudgeIds;
-    if (criteria && criteria.length > 0) assignment.criteria = criteria;
-    if (instructions) assignment.instructions = instructions;
+    if (criteria && criteria.length > 0) {
+      assignment.criteria = criteria;
+      assignment.evaluationCriteria = criteria;
+    }
+    if (instructions !== undefined) assignment.instructions = instructions;
     assignment.assignedBy = assignedBy;
     assignment.assignedAt = new Date().toISOString();
     assignment.updatedAt = new Date().toISOString();
@@ -12412,6 +13042,7 @@ class FestivalStore {
       assignment.status = 'Assigned';
     }
     this._syncJudgeAssignedCompIdsFromAssignments(this.data);
+    this.recalculateCompetitionWorkflow(assignment.competitionId || assignment.id, { silent: true, skipFirebaseSync: true });
     syncCompetitionToFirebase(assignment).catch(() => {});
 
     // Notify newly assigned judges
@@ -13534,7 +14165,7 @@ class FestivalStore {
         else if (a.status === 'Draft') status = 'Draft';
         else status = 'Upcoming';
 
-        const hasSchedule = Boolean(a.scheduleManuallyConfigured && (a.venue || a.date || a.time));
+        const win = this._resolveCompetitionScheduleWindow(a);
         const compCls = a.classification || (a.category === 'General' ? 'General' : (a.format === 'Off Stage' ? 'Off Stage' : 'Stage'));
 
         myComps.push({
@@ -13545,12 +14176,21 @@ class FestivalStore {
           classification: compCls,
           category: a.category,
           type: a.type || 'Individual',
-          venue: hasSchedule ? (a.venue || null) : null,
-          date: hasSchedule ? (a.date || null) : null,
-          time: hasSchedule ? (a.time || null) : null,
+          hasSchedule: win.hasSchedule,
+          scheduleSource: win.source,
+          venue: win.hasSchedule ? (win.venue || 'Pending Stage Allocation') : null,
+          stage: win.hasSchedule ? (win.stage || 'Pending Stage Allocation') : null,
+          date: win.hasSchedule ? (win.date || null) : null,
+          isoDate: win.hasSchedule ? (win.isoDate || '') : '',
+          reportingTime: win.hasSchedule ? win.reportingTime : '',
+          startingTime: win.hasSchedule ? win.startingTime : '',
+          endingTime: win.hasSchedule ? win.endingTime : '',
+          timeRange: win.hasSchedule ? win.timeRange : '',
+          time: win.hasSchedule ? (win.timeDisplay || win.timeRange || win.startingTime) : null,
+          timeDisplay: win.hasSchedule ? win.timeDisplay : '',
           status,
           isPublished,
-          instructions: a.instructions,
+          instructions: win.specialInstructions || a.instructions,
           rules: a.rules,
           totalParticipants: Array.isArray(a.participants) ? a.participants.length : (a.totalParticipants || 0)
         });
@@ -13568,14 +14208,38 @@ class FestivalStore {
     const result = [];
 
     competitions.forEach(p => {
-      const isEnrolled = (p.participants || []).some(pt =>
+      const ownParticipant = (p.participants || []).find(pt =>
         pt.studentId === student.id || pt.chestNo === student.chestNo
       );
-      if (isEnrolled && p.status !== 'Draft') {
+      if (ownParticipant && p.status !== 'Draft') {
+        const win = this._resolveCompetitionScheduleWindow(p);
+        const safeSelfOnly = { ...p };
+        // Privacy guard: do not expose other students' PII inside student competition object
+        delete safeSelfOnly.participants;
         result.push({
-          ...p,
+          ...safeSelfOnly,
           title: p.competitionTitle || p.title || p.name,
           code: p.competitionCode || p.code,
+          hasSchedule: win.hasSchedule,
+          scheduleSource: win.source,
+          date: win.date,
+          isoDate: win.isoDate,
+          reportingTime: win.reportingTime,
+          startingTime: win.startingTime,
+          endingTime: win.endingTime,
+          startTime: win.startingTime,
+          endTime: win.endingTime,
+          timeRange: win.timeRange,
+          time: win.timeDisplay || 'Schedule Pending',
+          timeDisplay: win.timeDisplay,
+          venue: win.venue || 'Pending Stage Allocation',
+          stage: win.stage || 'Pending Stage Allocation',
+          instructions: win.specialInstructions || p.instructions || '',
+          ownParticipation: {
+            studentId: ownParticipant.studentId || student.id,
+            chestNo: ownParticipant.chestNo || student.chestNo,
+            teamName: ownParticipant.teamName || student.teamName
+          },
           isExplicitlyRegistered: true,
           registrationRole: p.classification === 'General' ? 'General Programme Participant' : 'Official Competition Participant'
         });
@@ -13587,46 +14251,73 @@ class FestivalStore {
 
   getStudentSchedule(studentId, filterDate = null) {
     const student = (this.data.registeredStudents || []).find(s => s.id === studentId || s.chestNo === studentId);
-    const studentCategory = student?.classCategory;
 
-    // 1. All 7 Confirmed official festival events across the 3 days
+    // 1. Confirmed official festival events
     const festivalEvents = (this.data.programmeSchedules || []).filter(s => !s.isArchived && s.isPublished !== false).map(s => {
       const day = s.day || (String(s.date).includes('21') ? 'Day 01' : String(s.date).includes('22') ? 'Day 02' : 'Day 03');
+      const timeRange = s.timeRange || (s.startTime && s.endTime ? `${s.startTime} – ${s.endTime}` : (s.startTime || s.time || ''));
       return {
         id: `SCH-EVT-${s.id}`,
         title: s.programmeTitle || s.title,
+        code: s.programmeCode || s.code || '',
         subtitle: `${s.category || 'General'} • Official Festival Event`,
         kind: 'Festival Event',
         day,
         date: s.date,
-        time: s.timeRange || s.startTime || s.time,
-        venue: s.stage || s.venue || 'Main Stage',
+        isoDate: toOffStageIsoDate(s.date),
+        reportingTime: '',
+        startingTime: s.startTime || '',
+        endingTime: s.endTime || '',
+        time: timeRange,
+        timeDisplay: timeRange,
+        venue: s.stage || s.venue || 'Pending Stage Allocation',
+        instructions: s.notes || '',
         status: s.status || 'Confirmed',
         badgeColor: '#E6A916',
         isOfficialFestivalEvent: true
       };
     });
 
-    // 2. Student's specific competitions (configured and published only, without exposing others' records)
+    // 2. Student's own registered competitions ONLY (strict privacy isolation — never expose other students)
     const studentCompetitions = [];
     if (student) {
-      const assignments = (this.data.programmeAssignments || []).filter(c => c.isPublished);
+      const assignments = (this.data.programmeAssignments || []).filter(c => c && c.status !== 'Draft');
       assignments.forEach(c => {
         const isParticipant = (c.participants || []).some(p =>
-          p.studentId === student.id || p.chestNo === student.chestNo || (p.name && p.name.toLowerCase() === student.name.toLowerCase())
+          p.studentId === student.id ||
+          p.chestNo === student.chestNo ||
+          (p.name && student.name && p.name.trim().toLowerCase() === student.name.trim().toLowerCase())
         );
         if (isParticipant) {
-          const day = String(c.date).includes('21') ? 'Day 01' : String(c.date).includes('22') ? 'Day 02' : 'Day 03';
+          const win = this._resolveCompetitionScheduleWindow(c);
+          const day = String(win.date).includes('21')
+            ? 'Day 01'
+            : String(win.date).includes('22')
+              ? 'Day 02'
+              : String(win.date).includes('23')
+                ? 'Day 03'
+                : (win.date || 'Pre-Festival / Off Stage');
           studentCompetitions.push({
             id: `SCH-COMP-${c.id}`,
-            title: c.title || c.name,
-            subtitle: `${c.code} • ${c.category} (${c.classification || 'Stage'})`,
+            competitionId: c.competitionId || c.id,
+            code: c.competitionCode || c.code || '',
+            title: c.competitionTitle || c.title || c.name,
+            category: c.category || '',
+            classification: c.classification || c.format || 'Stage',
+            subtitle: `${c.competitionCode || c.code || ''} • ${c.category || ''} (${c.classification || 'Stage'})`,
             kind: 'Competition',
+            hasSchedule: win.hasSchedule,
             day,
-            date: c.date || 'Dec 21, 2026',
-            time: c.time || c.startTime || 'To Be Announced',
-            venue: c.stage || c.venue || 'To Be Announced',
-            status: c.status || 'Scheduled',
+            date: win.date || 'Schedule Pending',
+            isoDate: win.isoDate || '',
+            reportingTime: win.reportingTime,
+            startingTime: win.startingTime,
+            endingTime: win.endingTime,
+            time: win.timeDisplay || 'Schedule Pending',
+            timeDisplay: win.timeDisplay,
+            venue: win.venue || 'Pending Stage Allocation',
+            instructions: win.specialInstructions || c.instructions || '',
+            status: win.hasSchedule ? (win.status || 'Scheduled') : 'Schedule Pending',
             badgeColor: '#A91F35',
             isDirectParticipant: true
           });
@@ -13637,10 +14328,12 @@ class FestivalStore {
     let allItems = [...festivalEvents, ...studentCompetitions];
 
     if (filterDate && filterDate !== 'all') {
+      const normFilterIso = toOffStageIsoDate(filterDate);
       allItems = allItems.filter(item => {
         if (filterDate === 'day1') return String(item.date).includes('21') || item.day === 'Day 01';
         if (filterDate === 'day2') return String(item.date).includes('22') || item.day === 'Day 02';
         if (filterDate === 'day3') return String(item.date).includes('23') || item.day === 'Day 03';
+        if (normFilterIso && item.isoDate) return item.isoDate === normFilterIso;
         return String(item.date).includes(filterDate) || item.day === filterDate;
       });
     }
@@ -13648,67 +14341,173 @@ class FestivalStore {
     return allItems;
   }
 
-  getJudgeSchedule(judgeId) {
+  getJudgeAssignedCompetitionsEnriched(judgeId) {
     if (!judgeId) return [];
-    // Only competitions where this judge is assigned
     const assignments = this.data.programmeAssignments || [];
+    const evals = this.data.submittedEvaluations || [];
+    const offAttendance = this.data.offStageAttendance || [];
+
     const assigned = assignments.filter(c => {
-      const judges = c.assignedJudgeIds || [];
+      const judges = c?.assignedJudgeIds || [];
       return judges.includes(judgeId) || judges.some(j => String(j).toLowerCase() === String(judgeId).toLowerCase());
     });
 
-    return assigned.map(c => ({
-      id: c.id,
-      competitionCode: c.code || c.competitionCode,
-      programmeName: c.title || c.name || c.competitionTitle,
-      category: c.category,
-      classification: c.classification || c.format || 'Stage',
-      day: String(c.date).includes('21') ? 'Day 01' : String(c.date).includes('22') ? 'Day 02' : 'Day 03',
-      date: c.date || '21, 22, 23 DECEMBER 2026',
-      startTime: c.startTime || c.time || 'To Be Announced',
-      time: c.time || c.startTime || 'To Be Announced',
-      endTime: c.endTime || '',
-      stage: c.stage || c.venue || 'To Be Announced',
-      venue: c.venue || c.stage || 'To Be Announced',
-      status: c.status || 'Upcoming',
-      isAssigned: true
-    }));
+    return assigned.map(c => {
+      const win = this._resolveCompetitionScheduleWindow(c);
+      const compId = c.competitionId || c.id;
+      const myEval = evals.find(e => (e.competitionId === compId || e.assignmentId === c.id) && e.judgeId === judgeId);
+      const attRec = offAttendance.find(a =>
+        a && (a.programmeId === compId || a.scheduleId === win.scheduleId || a.programmeCode === (c.competitionCode || c.code))
+      );
+      const enrolledCount = Array.isArray(c.participants) ? c.participants.length : 0;
+      const presentCount = attRec?.summary?.totalPresent ?? (attRec?.participants || []).filter(p => p.attendanceStatus === 'Present').length;
+      const absentCount = attRec?.summary?.totalAbsent ?? (attRec?.participants || []).filter(p => p.attendanceStatus === 'Absent').length;
+      const dayLabel = !win.date
+        ? ''
+        : String(win.date).includes('21')
+          ? 'Day 01'
+          : String(win.date).includes('22')
+            ? 'Day 02'
+            : String(win.date).includes('23')
+              ? 'Day 03'
+              : 'Off Stage Date';
+
+      return {
+        ...c,
+        id: c.id,
+        competitionId: compId,
+        competitionCode: c.competitionCode || c.code,
+        competitionTitle: c.competitionTitle || c.title || c.name,
+        programmeName: c.competitionTitle || c.title || c.name,
+        category: c.category,
+        type: c.type || 'Individual',
+        classification: c.classification || c.format || 'Stage',
+        hasSchedule: win.hasSchedule,
+        scheduleSource: win.source,
+        day: dayLabel,
+        date: win.date || '',
+        isoDate: win.isoDate || '',
+        reportingTime: win.reportingTime,
+        startingTime: win.startingTime,
+        endingTime: win.endingTime,
+        startTime: win.startingTime,
+        endTime: win.endingTime,
+        timeRange: win.timeRange,
+        time: win.timeDisplay || 'Schedule Pending',
+        timeDisplay: win.timeDisplay,
+        stage: win.stage || '',
+        venue: win.venue || '',
+        instructions: win.specialInstructions || c.instructions || '',
+        participantsCount: enrolledCount,
+        attendanceSummary: attRec
+          ? {
+              hasRecord: true,
+              status: attRec.status || 'Draft',
+              totalRegistered: attRec.summary?.totalRegistered ?? enrolledCount,
+              totalPresent: presentCount,
+              totalAbsent: absentCount
+            }
+          : {
+              hasRecord: false,
+              status: 'Pending',
+              totalRegistered: enrolledCount,
+              totalPresent: 0,
+              totalAbsent: 0
+            },
+        mySubmissionStatus: myEval ? (myEval.status || 'Submitted') : 'Pending',
+        calculationStatus: c.calculationStatus || 'Pending Judge Marks',
+        isPublished: Boolean(c.isPublished),
+        status: win.hasSchedule ? (win.status || c.status || 'Scheduled') : (c.status || 'Assigned'),
+        isAssigned: true
+      };
+    });
+  }
+
+  getJudgeSchedule(judgeId) {
+    return this.getJudgeAssignedCompetitionsEnriched(judgeId);
+  }
+
+  getTeamLeaderNotifications(teamId) {
+    if (!teamId) return [];
+    const normTeam = String(teamId).trim();
+    return (this.data.notifications || []).filter(n =>
+      n && (
+        n.teamId === normTeam ||
+        (n.targetRole === 'team_leader' && (!n.targetUserId || n.targetUserId === normTeam))
+      )
+    );
   }
 
   getTeamLeaderSchedule(teamId) {
-    // 1. All confirmed festival events (Day 1, 2, 3)
-    const confirmedEvents = (this.data.programmeSchedules || []).filter(s => !s.isArchived && s.isPublished !== false).map(s => ({
-      id: s.id,
-      title: s.programmeTitle || s.title,
-      code: s.programmeCode || s.code || 'EVT',
-      category: s.category || 'General',
-      classification: 'Festival Event',
-      day: s.day || (String(s.date).includes('21') ? 'Day 01' : String(s.date).includes('22') ? 'Day 02' : 'Day 03'),
-      date: s.date,
-      time: s.timeRange || s.startTime || s.time,
-      venue: s.stage || s.venue || 'Main Stage',
-      status: s.status || 'Confirmed',
-      isFestivalEvent: true
-    }));
+    // 1. Confirmed Main Festival Programme Events
+    const confirmedEvents = (this.data.programmeSchedules || []).filter(s => !s.isArchived && s.isPublished !== false).map(s => {
+      const timeRange = s.timeRange || (s.startTime && s.endTime ? `${s.startTime} – ${s.endTime}` : (s.startTime || s.time || ''));
+      return {
+        id: s.id,
+        title: s.programmeTitle || s.title,
+        code: s.programmeCode || s.code || 'EVT',
+        category: s.category || 'General',
+        classification: 'Festival Event',
+        day: s.day || (String(s.date).includes('21') ? 'Day 01' : String(s.date).includes('22') ? 'Day 02' : 'Day 03'),
+        date: s.date,
+        isoDate: toOffStageIsoDate(s.date),
+        reportingTime: '',
+        startingTime: s.startTime || '',
+        endingTime: s.endTime || '',
+        time: timeRange,
+        timeDisplay: timeRange,
+        venue: s.stage || s.venue || 'Pending Stage Allocation',
+        coordinatorName: s.coordinatorName || '',
+        instructions: s.notes || '',
+        status: s.status || 'Confirmed',
+        isFestivalEvent: true
+      };
+    });
 
-    // 2. Team-specific configured and published competitions
+    // 2. Team-specific registered competitions ONLY (strictly scoped to teamId; includes scheduled pre-festival & upcoming items)
     const teamCompetitions = [];
     if (teamId) {
-      const assignments = (this.data.programmeAssignments || []).filter(c => c.isPublished);
+      const allJudges = Array.isArray(this.data.judges) ? this.data.judges : [];
+      const assignments = (this.data.programmeAssignments || []).filter(c => c && c.status !== 'Draft');
       assignments.forEach(comp => {
         const teamParticipants = (comp.participants || []).filter(p => p.teamId === teamId);
         if (teamParticipants.length > 0) {
+          const win = this._resolveCompetitionScheduleWindow(comp);
+          const assignedJudges = (comp.assignedJudgeIds || [])
+            .map(jId => allJudges.find(j => j && j.id === jId))
+            .filter(Boolean)
+            .map(j => ({ id: j.id, name: j.name, designation: j.designation || 'Judge' }));
+
+          const day = String(win.date).includes('21')
+            ? 'Day 01'
+            : String(win.date).includes('22')
+              ? 'Day 02'
+              : String(win.date).includes('23')
+                ? 'Day 03'
+                : (win.date || 'Pre-Festival / Off Stage');
+
           teamCompetitions.push({
             id: comp.id,
-            title: comp.title || comp.name,
-            code: comp.code,
+            competitionId: comp.competitionId || comp.id,
+            title: comp.competitionTitle || comp.title || comp.name,
+            code: comp.competitionCode || comp.code,
             category: comp.category,
-            classification: comp.classification || 'Stage',
-            day: String(comp.date).includes('21') ? 'Day 01' : String(comp.date).includes('22') ? 'Day 02' : 'Day 03',
-            date: comp.date,
-            time: comp.time || comp.startTime || 'To Be Announced',
-            venue: comp.stage || comp.venue || 'To Be Announced',
-            status: comp.status || 'Scheduled',
+            type: comp.type || 'Individual',
+            classification: comp.classification || comp.format || 'Stage',
+            hasSchedule: win.hasSchedule,
+            scheduleSource: win.source,
+            day,
+            date: win.date || 'Schedule Pending',
+            isoDate: win.isoDate || '',
+            reportingTime: win.reportingTime,
+            startingTime: win.startingTime,
+            endingTime: win.endingTime,
+            time: win.timeDisplay || 'Schedule Pending',
+            timeDisplay: win.timeDisplay,
+            venue: win.venue || 'Pending Stage Allocation',
+            instructions: win.specialInstructions || comp.instructions || '',
+            assignedJudges,
+            status: win.hasSchedule ? (win.status || 'Scheduled') : 'Schedule Pending',
             participantsCount: teamParticipants.length,
             isCompetition: true
           });
@@ -13716,9 +14515,14 @@ class FestivalStore {
       });
     }
 
+    const scheduleNotifications = teamId
+      ? this.getTeamLeaderNotifications(teamId).filter(n => n.type === 'Schedule' || String(n.title || '').toLowerCase().includes('schedule'))
+      : [];
+
     return {
       confirmedEvents,
-      teamCompetitions
+      teamCompetitions,
+      scheduleNotifications
     };
   }
 
@@ -17001,9 +17805,36 @@ class FestivalStore {
     if (!cleanDate) {
       throw new Error('Please choose a valid calendar date for the Off Stage competition.');
     }
-    const cleanStart = String(payload.startingTime || payload.startTime || '').trim();
-    const cleanReporting = String(payload.reportingTime || '').trim() || cleanStart;
-    if (!cleanStart) throw new Error('Starting Time is required.');
+    const rawStartInput = String(payload.startingTime || payload.startTime || '').trim();
+    const rawEndInput = String(payload.endingTime || payload.endTime || '').trim();
+    const rawReportingInput = String(payload.reportingTime || '').trim();
+
+    if (!rawStartInput) throw new Error('Starting Time is required.');
+    if (!rawEndInput) throw new Error('Ending Time is required.');
+
+    const cleanStart = formatTime24To12(rawStartInput);
+    const cleanEnd = formatTime24To12(rawEndInput);
+    const cleanReporting = formatTime24To12(rawReportingInput || rawStartInput);
+
+    const conflictCheck = this.detectOffStageScheduleConflicts({
+      programmeId: rawComp.competitionId || rawComp.id,
+      date: cleanDate,
+      reportingTime: cleanReporting,
+      startingTime: cleanStart,
+      endingTime: cleanEnd,
+      stageId: stage.id,
+      stageName: stage.name,
+      controllerId: controller.id
+    }, existingIdx !== -1 ? this.data.offStageSchedules[existingIdx].id : null);
+
+    if (conflictCheck.hasErrors) {
+      const errMsg = conflictCheck.conflicts.filter(c => c.severity === 'error').map(c => c.message).join(' | ');
+      throw new Error(errMsg);
+    }
+    if (conflictCheck.hasOverlapWarnings && payload.strictConflictCheck && !payload.overrideConflicts) {
+      const warnMsg = conflictCheck.conflicts.filter(c => c.severity === 'warning').map(c => c.message).join(' | ');
+      throw new Error(`Schedule Overlap Detected: ${warnMsg}`);
+    }
 
     // Check duplicate competition schedule if creating new
     const canonicalProgId = rawComp.competitionId || rawComp.id;
@@ -17037,7 +17868,16 @@ class FestivalStore {
       participationType: rawComp.type || 'Individual',
       date: cleanDate,
       startingTime: cleanStart,
+      endingTime: cleanEnd,
+      startTime: cleanStart,
+      endTime: cleanEnd,
       reportingTime: cleanReporting,
+      timeRange: `${cleanStart} – ${cleanEnd}`,
+      timeDisplay: formatOffStageTimeWindow({
+        reportingTime: cleanReporting,
+        startingTime: cleanStart,
+        endingTime: cleanEnd
+      }),
       stageId: stage.id,
       stageCode: stage.code || stage.id,
       stageNumber: stage.stageNumber || '01',
@@ -17077,22 +17917,32 @@ class FestivalStore {
 
     // Update competition's operational schedule display metadata without altering registrations or results
     rawComp.stageId = stage.id;
+    rawComp.stage = stage.name;
     rawComp.venue = stage.name;
     rawComp.date = cleanDate;
-    rawComp.time = cleanStart;
     rawComp.reportingTime = cleanReporting;
+    rawComp.startingTime = cleanStart;
+    rawComp.endingTime = cleanEnd;
+    rawComp.startTime = cleanStart;
+    rawComp.endTime = cleanEnd;
+    rawComp.time = `${cleanStart} – ${cleanEnd}`;
+    rawComp.timeRange = `${cleanStart} – ${cleanEnd}`;
+    if (savedSchedule.specialInstructions) {
+      rawComp.instructions = savedSchedule.specialInstructions;
+    }
     rawComp.scheduleManuallyConfigured = true;
     syncCompetitionToFirebase(rawComp).catch(() => {});
 
     syncOffStageScheduleToFirebase(savedSchedule).catch(() => {});
+    this._dispatchCompetitionScheduleNotifications(rawComp, savedSchedule, prevSchedule ? 'updated' : 'created');
     this.addAuditLog(
       prevSchedule ? 'OFF_STAGE_SCHEDULE_UPDATED' : 'OFF_STAGE_SCHEDULE_CREATED',
-      `${prevSchedule ? 'Updated' : 'Scheduled'} Off Stage programme ${savedSchedule.programmeName} (${savedSchedule.programmeCode}) on ${savedSchedule.stageName} [${savedSchedule.date} • ${savedSchedule.startingTime}, Reporting ${savedSchedule.reportingTime}] — Controller: ${savedSchedule.controllerName}`,
+      `${prevSchedule ? 'Updated' : 'Scheduled'} Off Stage programme ${savedSchedule.programmeName} (${savedSchedule.programmeCode}) on ${savedSchedule.stageName} [${savedSchedule.date} • ${savedSchedule.timeDisplay}] — Controller: ${savedSchedule.controllerName}`,
       actor.name
     );
     this.saveData();
     this._notify();
-    return { success: true, schedule: savedSchedule };
+    return { success: true, schedule: savedSchedule, conflicts: conflictCheck.conflicts };
   }
 
   deleteOffStageSchedule(scheduleId, actorSession = null) {
@@ -17109,6 +17959,21 @@ class FestivalStore {
     }
 
     this.data.offStageSchedules = this.data.offStageSchedules.filter(s => s.id !== target.id);
+    const linkedComp = (this.data.programmeAssignments || []).find(c =>
+      c && (c.competitionId === target.programmeId || c.id === target.programmeId || c.competitionCode === target.programmeCode)
+    );
+    if (linkedComp) {
+      delete linkedComp.date;
+      delete linkedComp.reportingTime;
+      delete linkedComp.startingTime;
+      delete linkedComp.endingTime;
+      delete linkedComp.startTime;
+      delete linkedComp.endTime;
+      delete linkedComp.time;
+      delete linkedComp.timeRange;
+      linkedComp.scheduleManuallyConfigured = false;
+      syncCompetitionToFirebase(linkedComp).catch(() => {});
+    }
     deleteOffStageScheduleFromFirebase(target.id).catch(() => {});
     this.addAuditLog(
       'OFF_STAGE_SCHEDULE_DELETED',

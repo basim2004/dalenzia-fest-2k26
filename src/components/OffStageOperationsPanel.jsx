@@ -26,7 +26,10 @@ import {
   festivalStore,
   parseOffStageCalendarDate,
   normalizeOffStageScheduleDate,
-  toOffStageIsoDate
+  toOffStageIsoDate,
+  formatTime24To12,
+  to24HourTimeInput,
+  formatOffStageTimeWindow
 } from '../admin/data/festivalStore';
 import { generateOffStageAttendancePdf } from '../services/offStageAttendancePdfService';
 import PdfPreviewModal from './PdfPreviewModal';
@@ -77,13 +80,15 @@ export default function OffStageOperationsPanel({
   const [scheduleForm, setScheduleForm] = useState({
     programmeId: '',
     date: '',
-    startingTime: '09:30 AM',
-    reportingTime: '09:00 AM',
+    reportingTime: '',
+    startingTime: '',
+    endingTime: '',
     stageId: '',
     controllerId: '',
     serialNumber: '1',
     specialInstructions: '',
-    reassignStageControllerToStage: false
+    reassignStageControllerToStage: false,
+    overrideConflicts: false
   });
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [calendarMonth, setCalendarMonth] = useState({ year: 2026, month: 11 }); // December 2026 (0-indexed)
@@ -182,13 +187,15 @@ export default function OffStageOperationsPanel({
     setScheduleForm({
       programmeId: unscheduledComp ? unscheduledComp.competitionId : '',
       date: '',
-      startingTime: '09:30 AM',
-      reportingTime: '09:00 AM',
+      reportingTime: '',
+      startingTime: '',
+      endingTime: '',
       stageId: firstStage?.id || '',
       controllerId: defaultCtrl?.id || '',
       serialNumber: String(allSchedulesUnfiltered.length + 1),
       specialInstructions: '',
-      reassignStageControllerToStage: false
+      reassignStageControllerToStage: false,
+      overrideConflicts: false
     });
     setCalendarMonth({ year: 2026, month: 11 });
     setCalendarOpen(false);
@@ -202,13 +209,15 @@ export default function OffStageOperationsPanel({
     setScheduleForm({
       programmeId: sch.programmeId,
       date: sch.date ? (normalizeOffStageScheduleDate(sch.date) || sch.date) : '',
-      startingTime: sch.startingTime || '09:30 AM',
-      reportingTime: sch.reportingTime || '09:00 AM',
+      reportingTime: sch.reportingTime || '',
+      startingTime: sch.startingTime || sch.startTime || '',
+      endingTime: sch.endingTime || sch.endTime || '',
       stageId: sch.stageId || '',
       controllerId: sch.controllerId || '',
       serialNumber: String(sch.serialNumber || 1),
       specialInstructions: sch.specialInstructions || '',
-      reassignStageControllerToStage: false
+      reassignStageControllerToStage: false,
+      overrideConflicts: false
     });
     setCalendarMonth(
       parsedExisting
@@ -262,6 +271,34 @@ export default function OffStageOperationsPanel({
     }));
   };
 
+  const liveScheduleConflicts = useMemo(() => {
+    if (!scheduleModalOpen || !scheduleForm.programmeId || !scheduleForm.date || !scheduleForm.startingTime) {
+      return { hasConflicts: false, hasErrors: false, hasOverlapWarnings: false, conflicts: [] };
+    }
+    const selStage = activeStages.find(s => s.id === scheduleForm.stageId);
+    return festivalStore.detectOffStageScheduleConflicts({
+      programmeId: scheduleForm.programmeId,
+      date: scheduleForm.date,
+      reportingTime: scheduleForm.reportingTime,
+      startingTime: scheduleForm.startingTime,
+      endingTime: scheduleForm.endingTime,
+      stageId: scheduleForm.stageId,
+      stageName: selStage?.name || '',
+      controllerId: scheduleForm.controllerId
+    }, editingScheduleId);
+  }, [
+    scheduleModalOpen,
+    scheduleForm.programmeId,
+    scheduleForm.date,
+    scheduleForm.reportingTime,
+    scheduleForm.startingTime,
+    scheduleForm.endingTime,
+    scheduleForm.stageId,
+    scheduleForm.controllerId,
+    editingScheduleId,
+    activeStages
+  ]);
+
   const handleSaveSchedule = (e) => {
     e.preventDefault();
     setErrorMsg('');
@@ -269,7 +306,8 @@ export default function OffStageOperationsPanel({
       const res = festivalStore.upsertOffStageSchedule(
         {
           id: editingScheduleId || undefined,
-          ...scheduleForm
+          ...scheduleForm,
+          strictConflictCheck: true
         },
         actorInfo
       );
@@ -714,8 +752,8 @@ export default function OffStageOperationsPanel({
                         </td>
                         <td className="py-3.5 px-4">
                           <div className="font-bold text-stone-800">{s.date}</div>
-                          <div className="text-[11px] text-stone-600">
-                            Start: <strong>{s.startingTime}</strong> | Report: <strong>{s.reportingTime}</strong>
+                          <div className="text-[11px] font-semibold text-stone-600 mt-0.5">
+                            {formatOffStageTimeWindow(s) || 'Time Not Configured'}
                           </div>
                         </td>
                         <td className="py-3.5 px-4">
@@ -984,7 +1022,7 @@ export default function OffStageOperationsPanel({
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="font-bold text-stone-700 block mb-1">Date *</label>
                     <div className="flex items-center gap-1.5">
@@ -1019,26 +1057,64 @@ export default function OffStageOperationsPanel({
                   <div>
                     <label className="font-bold text-stone-700 block mb-1">Reporting Time *</label>
                     <input
-                      type="text"
+                      type="time"
                       required
-                      value={scheduleForm.reportingTime}
-                      onChange={(e) => setScheduleForm({ ...scheduleForm, reportingTime: e.target.value })}
-                      placeholder="e.g. 09:00 AM"
-                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-[#FAF7F0]"
+                      aria-label="Off Stage Reporting Time"
+                      value={to24HourTimeInput(scheduleForm.reportingTime)}
+                      onChange={(e) => setScheduleForm({
+                        ...scheduleForm,
+                        reportingTime: e.target.value ? formatTime24To12(e.target.value) : ''
+                      })}
+                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-[#FAF7F0] font-semibold"
                     />
+                    {scheduleForm.reportingTime && (
+                      <div className="text-[10px] text-stone-500 mt-0.5">{scheduleForm.reportingTime}</div>
+                    )}
                   </div>
                   <div>
                     <label className="font-bold text-stone-700 block mb-1">Starting Time *</label>
                     <input
-                      type="text"
+                      type="time"
                       required
-                      value={scheduleForm.startingTime}
-                      onChange={(e) => setScheduleForm({ ...scheduleForm, startingTime: e.target.value })}
-                      placeholder="e.g. 09:30 AM"
-                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-[#FAF7F0]"
+                      aria-label="Off Stage Starting Time"
+                      value={to24HourTimeInput(scheduleForm.startingTime)}
+                      onChange={(e) => setScheduleForm({
+                        ...scheduleForm,
+                        startingTime: e.target.value ? formatTime24To12(e.target.value) : ''
+                      })}
+                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-[#FAF7F0] font-semibold"
                     />
+                    {scheduleForm.startingTime && (
+                      <div className="text-[10px] text-stone-500 mt-0.5">{scheduleForm.startingTime}</div>
+                    )}
+                  </div>
+                  <div>
+                    <label className="font-bold text-stone-700 block mb-1">Ending Time *</label>
+                    <input
+                      type="time"
+                      required
+                      aria-label="Off Stage Ending Time"
+                      value={to24HourTimeInput(scheduleForm.endingTime)}
+                      onChange={(e) => setScheduleForm({
+                        ...scheduleForm,
+                        endingTime: e.target.value ? formatTime24To12(e.target.value) : ''
+                      })}
+                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-[#FAF7F0] font-semibold"
+                    />
+                    {scheduleForm.endingTime && (
+                      <div className="text-[10px] text-stone-500 mt-0.5">{scheduleForm.endingTime}</div>
+                    )}
                   </div>
                 </div>
+
+                {(scheduleForm.reportingTime || scheduleForm.startingTime || scheduleForm.endingTime) && (
+                  <div className="px-3 py-2 rounded-xl bg-[#FAF7F0] border border-stone-200 text-[11px] text-stone-700 flex items-center justify-between">
+                    <span className="font-bold text-stone-500 uppercase text-[10px]">Formatted Display Preview</span>
+                    <strong className="font-mono text-[#A91F35]">
+                      {formatOffStageTimeWindow(scheduleForm) || 'Select Reporting, Starting & Ending times'}
+                    </strong>
+                  </div>
+                )}
 
                 {calendarOpen && (() => {
                   const firstDayOfWeek = new Date(calendarMonth.year, calendarMonth.month, 1).getDay();
@@ -1181,6 +1257,42 @@ export default function OffStageOperationsPanel({
                     />
                   </div>
                 </div>
+
+                {liveScheduleConflicts.hasConflicts && (
+                  <div
+                    className={`p-3 rounded-2xl border space-y-2 text-[11px] ${
+                      liveScheduleConflicts.hasErrors
+                        ? 'bg-rose-50 border-rose-200 text-rose-900'
+                        : 'bg-amber-50 border-amber-300 text-amber-900'
+                    }`}
+                  >
+                    <div className="font-black flex items-center gap-1.5">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>
+                        {liveScheduleConflicts.hasErrors
+                          ? 'Invalid Schedule Timing'
+                          : 'Automatic Conflict Detection Warning'}
+                      </span>
+                    </div>
+                    <ul className="space-y-1 pl-5 list-disc">
+                      {liveScheduleConflicts.conflicts.map((c, idx) => (
+                        <li key={idx}>{c.message}</li>
+                      ))}
+                    </ul>
+                    {!liveScheduleConflicts.hasErrors && liveScheduleConflicts.hasOverlapWarnings && (
+                      <label className="flex items-center gap-2 pt-1 font-bold cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(scheduleForm.overrideConflicts)}
+                          onChange={(e) =>
+                            setScheduleForm({ ...scheduleForm, overrideConflicts: e.target.checked })
+                          }
+                        />
+                        <span>Acknowledge overlap warnings and proceed with saving this schedule</span>
+                      </label>
+                    )}
+                  </div>
+                )}
 
                 <div className="flex justify-end gap-2 pt-3 border-t border-stone-100">
                   <button

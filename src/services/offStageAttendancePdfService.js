@@ -137,12 +137,15 @@ function drawEveryPageHeader(doc, logoDataUrl, programmeHeader, reportSubtitle) 
 
   const progName = pdfSafeText(programmeHeader.programmeName, 'Unscheduled Off Stage Programme');
   const progCode = pdfSafeText(programmeHeader.programmeCode, 'N/A');
-  const compDate = pdfSafeText(programmeHeader.date, 'December 21-23, 2026');
+  const compDate = pdfSafeText(programmeHeader.date, 'As Scheduled');
+  const startStr = programmeHeader.startingTime || programmeHeader.startTime || '';
+  const endStr = programmeHeader.endingTime || programmeHeader.endTime || '';
+  const timeRangeStr = startStr && endStr ? `${startStr} - ${endStr}` : startStr;
   const schedTime = pdfSafeText(
-    programmeHeader.startingTime
+    timeRangeStr
       ? (programmeHeader.reportingTime
-          ? `${programmeHeader.startingTime} (Reporting: ${programmeHeader.reportingTime})`
-          : programmeHeader.startingTime)
+          ? `${programmeHeader.reportingTime} | ${timeRangeStr}`
+          : timeRangeStr)
       : 'As Scheduled'
   );
   const stageVenue = pdfSafeText(
@@ -567,8 +570,9 @@ export async function generateOffStageAttendancePdf({
         competitionCategory: schedule.competitionCategory || 'STUDENTS',
         ageCategory: schedule.ageCategory || '',
         participationType: schedule.participationType || 'Individual',
-        date: schedule.date || 'Dec 21, 2026',
+        date: schedule.date || '',
         startingTime: schedule.startingTime || '',
+        endingTime: schedule.endingTime || schedule.endTime || '',
         reportingTime: schedule.reportingTime || '',
         stageName: schedule.stageName || '',
         venue: schedule.venue || schedule.stageName || '',

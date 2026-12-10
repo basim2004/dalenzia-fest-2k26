@@ -2,13 +2,14 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import {
   CalendarDays, Clock, MapPin, Trophy, Calendar,
-  CheckCircle2, Sparkles, Filter, ChevronRight, Download
+  CheckCircle2, Sparkles, Filter, ChevronRight, Download, Bell
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
 import { generateProgrammeSchedulePdf } from '../../services/dalenziaPdfReportService';
 
 export default function StudentSchedule({ studentSession }) {
   const [schedule, setSchedule] = useState([]);
+  const [scheduleAlerts, setScheduleAlerts] = useState([]);
   const [selectedDay, setSelectedDay] = useState('all');
 
   const studentId = studentSession?.id;
@@ -19,6 +20,10 @@ export default function StudentSchedule({ studentSession }) {
       try {
         const data = festivalStore.getStudentSchedule(studentId);
         setSchedule(data);
+        const alerts = (festivalStore.getStudentNotifications(studentId) || []).filter(
+          n => n.type === 'Schedule'
+        );
+        setScheduleAlerts(alerts);
       } catch (e) {
         console.error('Failed to load student schedule:', e);
       }
@@ -34,6 +39,12 @@ export default function StudentSchedule({ studentSession }) {
       if (selectedDay === 'day1') return String(item.date).includes('21') || item.day === 'Day 01';
       if (selectedDay === 'day2') return String(item.date).includes('22') || item.day === 'Day 02';
       if (selectedDay === 'day3') return String(item.date).includes('23') || item.day === 'Day 03';
+      if (selectedDay === 'pre') {
+        return !['Day 01', 'Day 02', 'Day 03'].includes(item.day) &&
+          !String(item.date).includes('21') &&
+          !String(item.date).includes('22') &&
+          !String(item.date).includes('23');
+      }
       return true;
     });
   }, [schedule, selectedDay]);
@@ -113,9 +124,34 @@ export default function StudentSchedule({ studentSession }) {
           >
             Day 03 (Dec 23)
           </button>
+          <button
+            onClick={() => setSelectedDay('pre')}
+            className={`px-3 py-1.5 rounded-lg transition-all ${
+              selectedDay === 'pre' ? 'bg-white text-[#A91F35] shadow-xs' : 'text-stone-600 hover:text-[#A91F35]'
+            }`}
+          >
+            Off Stage / Pre-Fest
+          </button>
           </div>
         </div>
       </div>
+
+      {/* Live Schedule Change Alerts */}
+      {scheduleAlerts.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-1.5">
+          <div className="flex items-center gap-2 text-xs font-black text-amber-900">
+            <Bell className="w-4 h-4 text-[#A91F35]" />
+            <span>Schedule Notifications</span>
+          </div>
+          <div className="space-y-1">
+            {scheduleAlerts.slice(0, 3).map((alertItem) => (
+              <div key={alertItem.id} className="text-[11px] text-amber-900/90">
+                • <strong>{alertItem.title}:</strong> {alertItem.message}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Timeline View */}
       {filteredItems.length === 0 ? (
@@ -155,10 +191,10 @@ export default function StudentSchedule({ studentSession }) {
 
                     <div className="flex items-center gap-3 text-xs font-bold text-stone-700">
                       <span className="flex items-center gap-1 text-[#A91F35]">
-                        <Clock className="w-3.5 h-3.5" /> {item.time}
+                        <Clock className="w-3.5 h-3.5" /> {item.timeDisplay || item.time || 'Schedule Pending'}
                       </span>
                       <span className="text-stone-300">•</span>
-                      <span>{item.date}</span>
+                      <span>{item.date || 'Schedule Pending'}</span>
                     </div>
                   </div>
 
@@ -171,6 +207,11 @@ export default function StudentSchedule({ studentSession }) {
                         <MapPin className="w-3.5 h-3.5 text-stone-400" />
                         <span>{item.venue}</span>
                       </div>
+                      {item.instructions && (
+                        <div className="text-[11px] text-stone-600 mt-1.5 bg-[#FAF7F0] px-2.5 py-1 rounded-lg border border-stone-200/70">
+                          <strong>Instructions:</strong> {item.instructions}
+                        </div>
+                      )}
                     </div>
 
                     <span className={`px-3 py-1 rounded-full text-xs font-bold shrink-0 self-start sm:self-auto ${

@@ -7,7 +7,7 @@ import {
   CalendarDays, LayoutGrid, ListFilter, SlidersHorizontal, ArrowUpRight,
   Info, Bell, Play, CheckCheck, Ban, CornerUpRight
 } from 'lucide-react';
-import { festivalStore } from '../data/festivalStore';
+import { festivalStore, formatTime24To12, to24HourTimeInput } from '../data/festivalStore';
 import { generateProgrammeSchedulePdf } from '../../services/dalenziaPdfReportService';
 import OffStageOperationsPanel from '../../components/OffStageOperationsPanel';
 
@@ -24,14 +24,6 @@ const FESTIVAL_DATES = [
   { value: 'Dec 21, 2026', label: 'Day 01 · Monday, Dec 21, 2026', short: 'Day 01 (Dec 21)' },
   { value: 'Dec 22, 2026', label: 'Day 02 · Tuesday, Dec 22, 2026', short: 'Day 02 (Dec 22)' },
   { value: 'Dec 23, 2026', label: 'Day 03 · Wednesday, Dec 23, 2026', short: 'Day 03 (Dec 23)' }
-];
-
-const STANDARD_TIMES = [
-  '08:00 AM', '08:30 AM', '09:00 AM', '09:30 AM', '10:00 AM', '10:30 AM',
-  '11:00 AM', '11:30 AM', '12:00 PM', '12:30 PM', '01:00 PM', '01:30 PM',
-  '02:00 PM', '02:30 PM', '03:00 PM', '03:30 PM', '04:00 PM', '04:30 PM',
-  '05:00 PM', '05:30 PM', '06:00 PM', '06:30 PM', '07:00 PM', '07:30 PM',
-  '08:00 PM', '08:30 PM', '09:00 PM', '09:30 PM', '10:00 PM'
 ];
 
 export default function ScheduleModule({ activeSection }) {
@@ -81,10 +73,10 @@ export default function ScheduleModule({ activeSection }) {
   const [formData, setFormData] = useState({
     programmeId: '',
     date: 'Dec 21, 2026',
-    startTime: '09:00 AM',
-    endTime: '11:00 AM',
+    startTime: '',
+    endTime: '',
     stage: '',
-    stageId: 'STG-01',
+    stageId: '',
     coordinatorName: '',
     coordinatorPhone: '',
     assignedGuestIds: [],
@@ -137,13 +129,16 @@ export default function ScheduleModule({ activeSection }) {
       ? defaultProg.assignedGuestIds
       : (defaultProg && defaultProg.guestId ? [defaultProg.guestId] : []);
 
+    const activeStageList = stages.filter(s => (s.status || 'Active') === 'Active');
+    const matchedStage = activeStageList.find(s => s.name === (defaultProg && defaultProg.venue)) || activeStageList[0];
+
     setFormData({
       programmeId: defaultProg ? defaultProg.id : '',
       date: (defaultProg && defaultProg.date) || 'Dec 21, 2026',
-      startTime: (defaultProg && defaultProg.startTime) || '09:00 AM',
-      endTime: (defaultProg && defaultProg.endTime) || '11:00 AM',
-      stage: (defaultProg && defaultProg.venue) || '',
-      stageId: 'STG-01',
+      startTime: (defaultProg && defaultProg.startTime) || '',
+      endTime: (defaultProg && defaultProg.endTime) || '',
+      stage: (defaultProg && defaultProg.venue) || matchedStage?.name || '',
+      stageId: matchedStage?.id || '',
       coordinatorName: (defaultProg && defaultProg.coordinatorName) || '',
       coordinatorPhone: (defaultProg && defaultProg.coordinatorPhone) || '',
       assignedGuestIds: defaultGuestIds,
@@ -1670,15 +1665,22 @@ export default function ScheduleModule({ activeSection }) {
                     <span>Start Time</span>
                     <span className="text-rose-600">*</span>
                   </label>
-                  <select
-                    value={formData.startTime}
-                    onChange={(e) => setFormData({ ...formData, startTime: e.target.value })}
+                  <input
+                    type="time"
+                    required
+                    aria-label="Main Programme Start Time"
+                    value={to24HourTimeInput(formData.startTime)}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        startTime: e.target.value ? formatTime24To12(e.target.value) : ''
+                      })
+                    }
                     className="w-full bg-[#FAF7F0] px-3.5 py-2.5 rounded-xl border border-stone-300 text-xs font-semibold text-stone-900 focus:outline-none focus:border-[#A91F35]"
-                  >
-                    {STANDARD_TIMES.map(t => (
-                      <option key={t} value={t}>{t}</option>
-                    ))}
-                  </select>
+                  />
+                  {formData.startTime && (
+                    <div className="text-[11px] font-semibold text-stone-500">{formData.startTime}</div>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">
@@ -1686,15 +1688,22 @@ export default function ScheduleModule({ activeSection }) {
                     <span>End Time</span>
                     <span className="text-rose-600">*</span>
                   </label>
-                  <select
-                    value={formData.endTime}
-                    onChange={(e) => setFormData({ ...formData, endTime: e.target.value })}
+                  <input
+                    type="time"
+                    required
+                    aria-label="Main Programme End Time"
+                    value={to24HourTimeInput(formData.endTime)}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        endTime: e.target.value ? formatTime24To12(e.target.value) : ''
+                      })
+                    }
                     className="w-full bg-[#FAF7F0] px-3.5 py-2.5 rounded-xl border border-stone-300 text-xs font-semibold text-stone-900 focus:outline-none focus:border-[#A91F35]"
-                  >
-                    {STANDARD_TIMES.map(t => (
-                      <option key={t} value={t}>{t}</option>
-                    ))}
-                  </select>
+                  />
+                  {formData.endTime && (
+                    <div className="text-[11px] font-semibold text-stone-500">{formData.endTime}</div>
+                  )}
                 </div>
               </div>
 

@@ -279,6 +279,7 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
         competitionId: targetCompId,
         judgeIds: safeJudgeIds,
         instructions: assignForm.instructions,
+        allowOverlap: Boolean(assignForm.allowOverlap),
         actorSession
       });
       refreshState();
@@ -1761,6 +1762,13 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
                         const safeFormJudgeIds = Array.isArray(assignForm?.judgeIds) ? assignForm.judgeIds : [];
                         const isSelected = safeFormJudgeIds.includes(judge.id);
                         const wasAlreadyAssigned = getSafeAssignedJudgeIds(selectedModalCompetition).includes(judge.id);
+                        const availRes = selectedModalCompetition
+                          ? festivalStore.getJudgeAssignmentConflicts(
+                              selectedModalCompetition.competitionId || selectedModalCompetition.id,
+                              [judge.id]
+                            )
+                          : { available: true, conflicts: [] };
+                        const firstConflict = availRes.conflicts[0] || null;
                         return (
                           <label
                             key={judge.id}
@@ -1796,6 +1804,24 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
                                   Assigned
                                 </span>
                               )}
+                              {firstConflict ? (
+                                <span
+                                  className={`px-1.5 py-0.2 rounded text-[9px] font-bold shrink-0 ${
+                                    isSelected ? 'bg-amber-300 text-stone-900' : 'bg-amber-100 text-amber-900 border border-amber-200'
+                                  }`}
+                                  title={`${firstConflict.competitionTitle} (${firstConflict.date} • ${firstConflict.timeWindow})`}
+                                >
+                                  Overlap: {firstConflict.competitionCode}
+                                </span>
+                              ) : (
+                                <span
+                                  className={`px-1.5 py-0.2 rounded text-[9px] font-bold shrink-0 ${
+                                    isSelected ? 'bg-white/20 text-white' : 'bg-emerald-50 text-emerald-700'
+                                  }`}
+                                >
+                                  Available
+                                </span>
+                              )}
                             </div>
                             <span className={`text-[10px] shrink-0 ml-2 ${isSelected ? 'text-white/80' : 'text-stone-400'}`}>
                               {judge.id}
@@ -1804,6 +1830,33 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
                         );
                       })}
                   </div>
+                  {selectedModalCompetition && (() => {
+                    const selectedOverlap = festivalStore.getJudgeAssignmentConflicts(
+                      selectedModalCompetition.competitionId || selectedModalCompetition.id,
+                      Array.isArray(assignForm?.judgeIds) ? assignForm.judgeIds : []
+                    );
+                    if (selectedOverlap.available) return null;
+                    return (
+                      <div className="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 space-y-1.5">
+                        <div className="font-black">Judge Schedule Overlap Detected:</div>
+                        <ul className="list-disc pl-4 space-y-0.5">
+                          {selectedOverlap.conflicts.map((c, idx) => (
+                            <li key={idx}>
+                              <strong>{c.judgeName}</strong> → {c.competitionTitle} ({c.competitionCode}) on {c.date} [{c.timeWindow}]
+                            </li>
+                          ))}
+                        </ul>
+                        <label className="flex items-center gap-2 font-bold cursor-pointer pt-0.5">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(assignForm.allowOverlap)}
+                            onChange={(e) => setAssignForm({ ...assignForm, allowOverlap: e.target.checked })}
+                          />
+                          <span>Confirm intentional overlapping judge assignment</span>
+                        </label>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div>
