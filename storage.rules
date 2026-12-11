@@ -91,6 +91,12 @@ service firebase.storage {
       allow read, write: if isConvener() && under25MB();
     }
 
+    // Stage Design & Architectural Documents (Admin-only write, Convener & Admin read/download)
+    match /stage_design/{allPaths=**} {
+      allow read: if isConvener();
+      allow write: if isMainAdmin() && (request.resource == null || request.resource.size < 50 * 1024 * 1024);
+    }
+
     // Default deny everything else
     match /{allPaths=**} {
       allow read, write: if false;

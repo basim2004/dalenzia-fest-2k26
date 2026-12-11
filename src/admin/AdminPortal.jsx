@@ -12,6 +12,7 @@ import JudgeManagementModule from './components/JudgeManagementModule';
 import StudentsModule from './components/StudentsModule';
 import CompetitionsModule from './components/CompetitionsModule';
 import StageManagementModule from '../components/StageManagementModule';
+import StageDesignManagementView from '../components/stageDesign/StageDesignManagementView';
 import ScoringCalculatorModule from './components/ScoringCalculatorModule';
 import ProgrammesModule from './components/ProgrammesModule';
 import GuestsModule from './components/GuestsModule';
@@ -46,6 +47,8 @@ export default function AdminPortal({ onNavigatePublic }) {
       if (hash.includes('competitions')) return 'competitions';
       if (hash.includes('results')) return 'results';
       if (hash.includes('guests')) return 'programme_guests';
+      if (hash.includes('stage_design')) return 'stage_design';
+      if (hash.includes('stage_management')) return 'stage_management';
       if (hash.includes('schedule')) return 'schedule';
       if (hash.includes('gallery')) return 'gallery';
       if (hash.includes('posters')) return 'posters';
@@ -75,6 +78,8 @@ export default function AdminPortal({ onNavigatePublic }) {
       if (hash.includes('registration')) setActiveModule('registration');
       else if (hash.includes('results')) setActiveModule('results');
       else if (hash.includes('guests')) setActiveModule('programme_guests');
+      else if (hash.includes('stage_design')) setActiveModule('stage_design');
+      else if (hash.includes('stage_management')) setActiveModule('stage_management');
       else if (hash.includes('schedule')) setActiveModule('schedule');
       else if (hash.includes('gallery')) setActiveModule('gallery');
       else if (hash.includes('posters')) setActiveModule('posters');
@@ -311,6 +316,8 @@ export default function AdminPortal({ onNavigatePublic }) {
         <GuestsModule activeSection={activeModule} />
       ) : activeModule === 'stage_management' || activeModule.startsWith('stage_management') ? (
         <StageManagementModule actorSession={userSession} portalRole="MAIN_ADMIN" />
+      ) : activeModule === 'stage_design' || activeModule.startsWith('stage_design') ? (
+        <StageDesignManagementView actorSession={userSession} portalRole="MAIN_ADMIN" canManage={true} />
       ) : activeModule === 'schedule' || activeModule.startsWith('schedule') ? (
         <ScheduleModule activeSection={activeModule} />
       ) : activeModule === 'gallery' || activeModule.startsWith('gallery') ? (

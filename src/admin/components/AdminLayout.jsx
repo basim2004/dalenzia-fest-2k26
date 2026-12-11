@@ -71,6 +71,7 @@ export default function AdminLayout({
     { id: 'results', name: 'Results & Scoring', icon: Award },
     { id: 'programme_guests', name: 'Programme Guests', icon: Users },
     { id: 'stage_management', name: 'Stage Management', icon: Shield },
+    { id: 'stage_design', name: 'Stage Design & Documents', icon: Layers },
     { id: 'schedule', name: 'Programme Schedule', icon: Calendar },
     { id: 'posters', name: 'Posters & Templates', icon: Image },
     { id: 'gallery', name: 'Gallery', icon: Image },
@@ -345,6 +346,8 @@ export default function AdminLayout({
                   ? 'Results & Scoring Control Centre'
                   : activeModule === 'programme_guests' || activeModule.startsWith('programme_guests')
                   ? 'Programme Guest Management Control Centre'
+                  : activeModule === 'stage_design' || activeModule.startsWith('stage_design')
+                  ? 'Stage Design & Documents'
                   : activeModule === 'schedule' || activeModule.startsWith('schedule')
                   ? 'Programme Schedule Control Centre'
                   : activeModule === 'gallery' || activeModule.startsWith('gallery')
@@ -372,6 +375,8 @@ export default function AdminLayout({
                   ? 'Multi-Judge Marksheet Aggregation, Verification, Team Points & Official Publishing'
                   : activeModule === 'programme_guests' || activeModule.startsWith('programme_guests')
                   ? 'Keynote Scholars, VIP Dignitaries, Invitation Workflows & Stage Alignments'
+                  : activeModule === 'stage_design' || activeModule.startsWith('stage_design')
+                  ? 'Official 2D/3D Stage Blueprints, Interactive Walkthrough & Versioned Architectural PDFs'
                   : activeModule === 'schedule' || activeModule.startsWith('schedule')
                   ? 'Master Session Timelines, Stage Allocations & Real-Time Conflict Detection'
                   : activeModule === 'gallery' || activeModule.startsWith('gallery')

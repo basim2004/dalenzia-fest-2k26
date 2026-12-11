@@ -63,6 +63,7 @@ export default function ConvenerLayout({
     { id: 'guests', name: 'Guests Management', icon: UserPlus },
     { id: 'judges', name: 'Judge Management', icon: Shield },
     { id: 'stage_management', name: 'Stage Management', icon: Compass },
+    { id: 'stage_design', name: 'Stage Design Viewer', icon: Layers },
     { id: 'venues', name: 'Venues & Stages', icon: Compass },
     { id: 'activities', name: 'Operational Activities', icon: ClipboardList },
     { id: 'reports', name: 'Operational Reports', icon: FileText },
@@ -288,6 +289,10 @@ export default function ConvenerLayout({
                   ? 'Programme Guests & Dignitaries'
                   : activeModule === 'judges'
                   ? 'Adjudicator Panel & Event Assignments'
+                  : activeModule === 'stage_design'
+                  ? 'Finalized Stage Design Viewer'
+                  : activeModule === 'stage_management'
+                  ? 'Stage Management Control'
                   : activeModule === 'venues'
                   ? 'Stage & Venue Configurations'
                   : activeModule === 'activities'

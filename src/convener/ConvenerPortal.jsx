@@ -12,6 +12,7 @@ import ConvenerGuests from './components/ConvenerGuests';
 import ConvenerJudges from './components/ConvenerJudges';
 import ConvenerVenues from './components/ConvenerVenues';
 import StageManagementModule from '../components/StageManagementModule';
+import StageDesignManagementView from '../components/stageDesign/StageDesignManagementView';
 import ConvenerActivities from './components/ConvenerActivities';
 import ConvenerReports from './components/ConvenerReports';
 import ConvenerAuditLogs from './components/ConvenerAuditLogs';
@@ -46,6 +47,8 @@ export default function ConvenerPortal({ onNavigatePublic }) {
       if (hash.includes('schedule')) return 'schedule';
       if (hash.includes('guests')) return 'guests';
       if (hash.includes('judges')) return 'judges';
+      if (hash.includes('stage_design')) return 'stage_design';
+      if (hash.includes('stage_management')) return 'stage_management';
       if (hash.includes('venues')) return 'venues';
       if (hash.includes('activities')) return 'activities';
       if (hash.includes('reports')) return 'reports';
@@ -80,6 +83,8 @@ export default function ConvenerPortal({ onNavigatePublic }) {
       else if (hash.includes('schedule')) setActiveModule('schedule');
       else if (hash.includes('guests')) setActiveModule('guests');
       else if (hash.includes('judges')) setActiveModule('judges');
+      else if (hash.includes('stage_design')) setActiveModule('stage_design');
+      else if (hash.includes('stage_management')) setActiveModule('stage_management');
       else if (hash.includes('venues')) setActiveModule('venues');
       else if (hash.includes('activities')) setActiveModule('activities');
       else if (hash.includes('reports')) setActiveModule('reports');
@@ -147,6 +152,8 @@ export default function ConvenerPortal({ onNavigatePublic }) {
         <ConvenerJudges convenerSession={convenerSession} />
       ) : activeModule === 'stage_management' ? (
         <StageManagementModule actorSession={convenerSession} portalRole="CONVENER" />
+      ) : activeModule === 'stage_design' ? (
+        <StageDesignManagementView actorSession={convenerSession} portalRole="CONVENER" canManage={false} />
       ) : activeModule === 'venues' ? (
         <ConvenerVenues />
       ) : activeModule === 'activities' ? (

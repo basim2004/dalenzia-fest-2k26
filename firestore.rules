@@ -396,8 +396,16 @@ service cloud.firestore {
 
     match /system_config/{cfgId} {
       allow read: if cfgId in ['connectivity_status', 'scoring_engine', 'allocation_reset_status', 'student_programme_registration_lock'] || isConvener();
-      allow create, update: if (cfgId == 'student_programme_registration_lock' ? isMainAdmin() : isConvener()) && hasNoPlaintextPassword();
+      allow create, update: if (cfgId in ['student_programme_registration_lock', 'stage_design_registry'] ? isMainAdmin() : isConvener()) && hasNoPlaintextPassword();
       allow delete: if isMainAdmin();
+    }
+
+    // =========================================================================
+    // STAGE DESIGN & OFFICIAL DOCUMENTS (Admin Upload/Manage, Convener View/Download)
+    // =========================================================================
+    match /stage_design_documents/{docId} {
+      allow read: if isConvener();
+      allow create, update, delete: if isMainAdmin() && hasNoPlaintextPassword();
     }
 
     // =========================================================================
