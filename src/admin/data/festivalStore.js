@@ -85,7 +85,9 @@ import {
   syncOffStageAttendanceToFirebase,
   fetchOffStageAttendanceFromFirebase,
   subscribeToOffStageAttendance,
-  fetchSchedulesFromFirebase
+  fetchSchedulesFromFirebase,
+  syncStagesAndOffStageRegistryToConfig,
+  fetchStagesAndOffStageRegistryFromConfig
 } from '../../firebase/firebaseService.js';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from '../../firebase/config.js';
@@ -809,6 +811,121 @@ class FestivalStore {
     this._protectedCloudUnsubs = [];
   }
 
+  _reconcileStagesAndOffStageSchedulesFromAssignments(targetData = this.data) {
+    if (!targetData) return false;
+    if (!Array.isArray(targetData.programmeStages)) targetData.programmeStages = [];
+    if (!Array.isArray(targetData.offStageSchedules)) targetData.offStageSchedules = [];
+    if (!Array.isArray(targetData.stageControllers)) targetData.stageControllers = [];
+
+    let changed = false;
+    const assignments = Array.isArray(targetData.programmeAssignments) ? targetData.programmeAssignments : [];
+    assignments.forEach(c => {
+      if (!c) return;
+      const taxCls = normalizeClassification(c.classification || c.format, c.category);
+      const isOffStage = taxCls === 'Off Stage' || String(c.competitionCode || c.code || '').toUpperCase().includes('-OFF-');
+      if (!isOffStage) return;
+
+      const cleanDate = String(c.date || '').trim();
+      const cleanStart = String(c.startingTime || c.startTime || '').trim();
+      const venueName = String(c.venue || c.stage || '').trim();
+      if (!c.scheduleManuallyConfigured || !cleanDate || !cleanStart || !venueName) return;
+      if (DEMO_STAGE_CLEANUP_RE.test(venueName)) return;
+
+      const stageId = String(c.stageId || 'STG-01').trim();
+      let stageObj = targetData.programmeStages.find(
+        s => s && (s.id === stageId || String(s.name || '').trim().toLowerCase() === venueName.toLowerCase())
+      );
+      if (!stageObj) {
+        const ctrlMatch = targetData.stageControllers.find(sc => sc && sc.stageId === stageId) || targetData.stageControllers[0] || null;
+        stageObj = {
+          id: stageId,
+          code: stageId,
+          stageNumber: stageId.replace(/\D/g, '') || '01',
+          name: venueName,
+          shortName: venueName,
+          venue: venueName,
+          type: 'Main Stage',
+          capacity: 300,
+          color: stageId === 'STG-02' ? '#E6A916' : '#A91F35',
+          badgeBg: 'bg-rose-50 text-rose-700 border-rose-200',
+          status: 'Active',
+          assignedControllerId: ctrlMatch?.id || '',
+          createdBy: 'Firebase Recovery',
+          createdAt: c.updatedAt || new Date().toISOString(),
+          updatedAt: c.updatedAt || new Date().toISOString(),
+          syncedToFirebase: true
+        };
+        targetData.programmeStages.push(stageObj);
+        changed = true;
+      }
+
+      const compId = c.competitionId || c.id;
+      const compCode = c.competitionCode || c.code;
+      const existingSch = targetData.offStageSchedules.find(
+        s => s && (s.programmeId === compId || s.assignmentId === c.id || (compCode && s.programmeCode === compCode))
+      );
+      if (!existingSch) {
+        const ctrlObj = targetData.stageControllers.find(
+          sc => sc && (sc.id === stageObj.assignedControllerId || sc.stageId === stageObj.id)
+        ) || targetData.stageControllers[0] || null;
+        const cleanRep = String(c.reportingTime || cleanStart).trim();
+        const cleanEnd = String(c.endingTime || c.endTime || '').trim();
+        const scheduleId = `OSSCH-${String(compCode || compId).replace(/[^A-Za-z0-9_-]/g, '_')}`;
+        targetData.offStageSchedules.push({
+          id: scheduleId,
+          programmeId: compId,
+          assignmentId: c.id,
+          programmeName: c.competitionTitle || c.title || c.name,
+          programmeCode: compCode,
+          competitionCategory: c.competitionCategory || 'STUDENTS',
+          ageCategory: c.studentAgeCategory || c.category || 'Students',
+          competitionType: 'OFF STAGE',
+          participationType: c.type || 'Individual',
+          date: normalizeOffStageScheduleDate(cleanDate) || cleanDate,
+          reportingTime: cleanRep,
+          startingTime: cleanStart,
+          endingTime: cleanEnd,
+          startTime: cleanStart,
+          endTime: cleanEnd,
+          timeRange: cleanEnd ? `${cleanStart} – ${cleanEnd}` : cleanStart,
+          timeDisplay: formatOffStageTimeWindow({ reportingTime: cleanRep, startingTime: cleanStart, endingTime: cleanEnd }),
+          stageId: stageObj.id,
+          stageCode: stageObj.code || stageObj.id,
+          stageNumber: stageObj.stageNumber || '01',
+          stageName: stageObj.name,
+          venue: stageObj.venue || stageObj.name,
+          controllerId: ctrlObj?.id || '',
+          controllerName: ctrlObj?.name || 'Stage Controller',
+          controllerUsername: ctrlObj?.loginUsername || '',
+          serialNumber: targetData.offStageSchedules.length + 1,
+          specialInstructions: c.instructions || '',
+          status: c.status === 'Draft' ? 'Scheduled' : (c.status || 'Scheduled'),
+          createdBy: 'Firebase Recovery',
+          createdAt: c.updatedAt || new Date().toISOString(),
+          updatedAt: c.updatedAt || new Date().toISOString(),
+          syncedToFirebase: true
+        });
+        changed = true;
+      }
+    });
+
+    return changed;
+  }
+
+  _mirrorOperationalStagesAndSchedulesToConfig() {
+    if (typeof globalThis !== 'undefined' && globalThis.__DALENZIA_ISOLATED_TEST__) return;
+    syncStagesAndOffStageRegistryToConfig({
+      stages: this.data.programmeStages || [],
+      stageControllers: this.data.stageControllers || [],
+      offStageSchedules: this.data.offStageSchedules || [],
+      offStageAttendance: this.data.offStageAttendance || []
+    }).then((res) => {
+      if (res?.success) {
+        this._lastCloudSyncError = '';
+      }
+    }).catch(() => {});
+  }
+
   _mergeCloudStages(cloudStages = []) {
     if (!Array.isArray(cloudStages) || cloudStages.length === 0) return false;
     const map = new Map((this.data.programmeStages || []).map(s => [s.id, s]));
@@ -970,10 +1087,13 @@ class FestivalStore {
         : Promise.resolve({ success: false, schedules: [] }),
       (isAdminOrConv || isStageCtrl)
         ? fetchOffStageAttendanceFromFirebase(scope)
-        : Promise.resolve({ success: false, attendance: [] })
+        : Promise.resolve({ success: false, attendance: [] }),
+      (isAdminOrConv)
+        ? fetchStagesAndOffStageRegistryFromConfig()
+        : Promise.resolve({ success: false, data: null })
     ]);
 
-    const [compRes, mainSchRes, stageRes, ctrlRes, offSchRes, offAttRes] = results.map(r => r.status === 'fulfilled' ? r.value : null);
+    const [compRes, mainSchRes, stageRes, ctrlRes, offSchRes, offAttRes, cfgMirrorRes] = results.map(r => r.status === 'fulfilled' ? r.value : null);
 
     if (Array.isArray(compRes) && compRes.length > 0) {
       this._mergeCloudCompetitionsIntoData(this.data, compRes, { allowRemoteDeletion: false });
@@ -1009,6 +1129,17 @@ class FestivalStore {
     if (offAttRes?.success && Array.isArray(offAttRes.attendance)) {
       this._mergeCloudOffStageAttendance(offAttRes.attendance, role, stageId);
     }
+    if (cfgMirrorRes?.success && cfgMirrorRes.data) {
+      const m = cfgMirrorRes.data;
+      if (Array.isArray(m.stages)) this._mergeCloudStages(m.stages);
+      if (Array.isArray(m.stageControllers)) this._mergeCloudStageControllers(m.stageControllers);
+      if (Array.isArray(m.offStageSchedules)) this._mergeCloudOffStageSchedules(m.offStageSchedules, role, stageId);
+      if (Array.isArray(m.offStageAttendance)) this._mergeCloudOffStageAttendance(m.offStageAttendance, role, stageId);
+    }
+
+    if (this._reconcileStagesAndOffStageSchedulesFromAssignments(this.data)) {
+      this.saveData();
+    }
 
     if (isAdminOrConv) {
       await this._pushPendingLocalStageAndOffStageWrites(role);
@@ -1020,10 +1151,10 @@ class FestivalStore {
       lastCloudSyncError: this._lastCloudSyncError,
       counts: {
         competitions: Array.isArray(compRes) ? compRes.length : 0,
-        stages: stageRes?.stages?.length || 0,
-        controllers: ctrlRes?.controllers?.length || 0,
-        offStageSchedules: offSchRes?.schedules?.length || 0,
-        offStageAttendance: offAttRes?.attendance?.length || 0
+        stages: (this.data.programmeStages || []).length,
+        controllers: (this.data.stageControllers || []).length,
+        offStageSchedules: (this.data.offStageSchedules || []).length,
+        offStageAttendance: (this.data.offStageAttendance || []).length
       }
     };
   }
@@ -2023,6 +2154,8 @@ class FestivalStore {
         if (!acc.initialPassword) acc.initialPassword = s.id;
       }
     });
+
+    this._reconcileStagesAndOffStageSchedulesFromAssignments(currentData);
 
     // Immediately persist reconciled store to localStorage to eliminate stale client state
     if (typeof window !== 'undefined') {
@@ -8415,9 +8548,11 @@ class FestivalStore {
 
     if (changed) {
       targetData.programmeAssignments = Array.from(map.values());
+      this._reconcileStagesAndOffStageSchedulesFromAssignments(targetData);
       this._rebuildProgrammeParticipantsFromAllocations(targetData);
       this._syncJudgeAssignedCompIdsFromAssignments(targetData);
       this.saveData();
+      this._notify();
     }
     return changed;
   }
@@ -12888,6 +13023,7 @@ class FestivalStore {
         this._notify();
       }
     }).catch(() => {});
+    this._mirrorOperationalStagesAndSchedulesToConfig();
     this.addAuditLog('STAGE_CREATED', `Created festival stage ${newStage.name} (${newStage.code})`, actorName);
     this.saveData();
     this._notify();
@@ -12928,6 +13064,7 @@ class FestivalStore {
         this._notify();
       }
     }).catch(() => {});
+    this._mirrorOperationalStagesAndSchedulesToConfig();
     this.addAuditLog('STAGE_UPDATED', `Updated stage details & instructions for ${updated.name} (${updated.code})`, actorName);
     this.saveData();
     this._notify();
@@ -12949,6 +13086,7 @@ class FestivalStore {
 
     this.data.programmeStages = this.data.programmeStages.filter(s => s.id !== id);
     deleteStageFromFirebase(id).catch(() => {});
+    this._mirrorOperationalStagesAndSchedulesToConfig();
     this.addAuditLog('STAGE_DELETED', `Deleted festival stage ${stage.name}`, actorName);
     this.saveData();
     this._notify();
@@ -12964,6 +13102,7 @@ class FestivalStore {
     stage.status = stage.status === 'Active' ? 'Inactive' : 'Active';
     stage.updatedAt = new Date().toISOString();
     syncStageToFirebase(stage).catch(() => {});
+    this._mirrorOperationalStagesAndSchedulesToConfig();
     this.addAuditLog('STAGE_STATUS_TOGGLED', `Toggled status of stage ${stage.name} to ${stage.status}`, actorName);
     this.saveData();
     this._notify();
@@ -13057,6 +13196,7 @@ class FestivalStore {
       syncStageToFirebase(assignedStage).catch(() => {});
     }
     syncStageControllerToFirebase(saved).catch(() => {});
+    this._mirrorOperationalStagesAndSchedulesToConfig();
 
     this.saveData();
     this._notify();
@@ -13071,6 +13211,7 @@ class FestivalStore {
     ctrl.status = ctrl.status === 'Active' ? 'Inactive' : 'Active';
     ctrl.updatedAt = new Date().toISOString();
     syncStageControllerToFirebase(ctrl).catch(() => {});
+    this._mirrorOperationalStagesAndSchedulesToConfig();
     this.addAuditLog('STAGE_CONTROLLER_STATUS', `Marked Stage Controller ${ctrl.loginUsername} as ${ctrl.status}`, actorName);
     this.saveData();
     this._notify();
@@ -13105,6 +13246,7 @@ class FestivalStore {
 
     this.data.stageControllers = this.data.stageControllers.filter(c => c.id !== controllerId);
     deleteStageControllerFromFirebase(controllerId).catch(() => {});
+    this._mirrorOperationalStagesAndSchedulesToConfig();
     (this.data.programmeStages || []).forEach(st => {
       if (st && st.assignedControllerId === controllerId) {
         st.assignedControllerId = '';
@@ -18348,6 +18490,7 @@ class FestivalStore {
         this._notify();
       }
     }).catch(() => {});
+    this._mirrorOperationalStagesAndSchedulesToConfig();
     this._dispatchCompetitionScheduleNotifications(rawComp, savedSchedule, prevSchedule ? 'updated' : 'created');
     this.addAuditLog(
       prevSchedule ? 'OFF_STAGE_SCHEDULE_UPDATED' : 'OFF_STAGE_SCHEDULE_CREATED',
@@ -18389,6 +18532,7 @@ class FestivalStore {
       syncCompetitionToFirebase(linkedComp).catch(() => {});
     }
     deleteOffStageScheduleFromFirebase(target.id).catch(() => {});
+    this._mirrorOperationalStagesAndSchedulesToConfig();
     this.addAuditLog(
       'OFF_STAGE_SCHEDULE_DELETED',
       `Removed Off Stage schedule for ${target.programmeName} (${target.programmeCode}) from ${target.stageName}`,

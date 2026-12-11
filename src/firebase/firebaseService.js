@@ -1444,6 +1444,62 @@ export function subscribeToOffStageSchedules(onUpdate, onError, scope = {}) {
   }
 }
 
+/**
+ * Resilient cloud mirror for Stages, Stage Controllers (without passwords), and Off Stage Schedules
+ * inside existing system_config/stages_offstage_registry so desktop & mobile syncs cleanly even before console rules updates.
+ */
+export async function syncStagesAndOffStageRegistryToConfig({
+  stages = [],
+  stageControllers = [],
+  offStageSchedules = [],
+  offStageAttendance = []
+} = {}) {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.syncStagesRegistryConfig) {
+    return mock.syncStagesRegistryConfig({ stages, stageControllers, offStageSchedules, offStageAttendance });
+  }
+  try {
+    if (isIsolatedTestEnv() || !db) return { success: false };
+    const cleanStages = (Array.isArray(stages) ? stages : []).map(({ password: _p, initialPassword: _ip, ...rest }) => rest);
+    const cleanCtrls = (Array.isArray(stageControllers) ? stageControllers : []).map(({
+      password: _p,
+      initialPassword: _ip,
+      plaintextPassword: _pp,
+      rawPassword: _rp,
+      pass: _ps,
+      ...rest
+    }) => rest);
+    const cleanSchedules = Array.isArray(offStageSchedules) ? offStageSchedules : [];
+    const cleanAttendance = Array.isArray(offStageAttendance) ? offStageAttendance : [];
+    await setDoc(doc(db, COLLECTIONS.CONFIG, 'stages_offstage_registry'), {
+      stages: cleanStages,
+      stageControllers: cleanCtrls,
+      offStageSchedules: cleanSchedules,
+      offStageAttendance: cleanAttendance,
+      updatedAt: new Date().toISOString(),
+      syncedAt: serverTimestamp()
+    }, { merge: true });
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+}
+
+export async function fetchStagesAndOffStageRegistryFromConfig() {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.fetchStagesRegistryConfig) {
+    return mock.fetchStagesRegistryConfig();
+  }
+  try {
+    if (isIsolatedTestEnv() || !db) return { success: false, data: null };
+    const snap = await getDoc(doc(db, COLLECTIONS.CONFIG, 'stages_offstage_registry'));
+    if (!snap || !snap.exists()) return { success: true, data: null };
+    return { success: true, data: snap.data() || null };
+  } catch (error) {
+    return { success: false, data: null, error: error.message };
+  }
+}
+
 export async function syncOffStageAttendanceToFirebase(attendanceRecord) {
   const mock = getMockFirestoreAdapter();
   if (mock?.syncOffStageAttendance) {

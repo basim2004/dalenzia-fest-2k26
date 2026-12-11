@@ -472,23 +472,36 @@ async function runTests() {
     assert.equal(updatedStats.total, baseStats.total + 1, 'getCharterStats().total must reflect live merged competition additions');
   });
 
-  await step('14. refreshOperationalCloudData merges stages, controllers, and offStageSchedules (refresh/mobile recovery)', () => {
+  await step('14. Auto-recovery reconstructs FAJR stage and Off Stage schedules from cloud competitions', () => {
     // Simulate a fresh mobile browser boot with empty stages & offStageSchedules
     festivalStore.data.programmeStages = [];
     festivalStore.data.offStageSchedules = [];
-    festivalStore._mergeCloudStages([
-      { id: 'STG-MOBILE-1', code: 'STG-01', name: 'FAJR', status: 'Active', assignedControllerId: 'SC-99', updatedAt: new Date().toISOString() }
-    ]);
-    festivalStore._mergeCloudStageControllers([
-      { id: 'SC-99', controllerId: 'SC-99', name: 'Stage 1 Controller', username: 'stage1', loginUsername: 'stage1@stagecontroller', stageId: 'STG-MOBILE-1', stageName: 'FAJR', status: 'Active', updatedAt: new Date().toISOString() }
-    ]);
-    festivalStore._mergeCloudOffStageSchedules([
-      { id: 'OSSCH-SUB-OFF-06', programmeId: 'CMP-OFF-1', programmeCode: 'SUB-OFF-06', programmeName: 'Handwriting English', date: 'Dec 11, 2026', reportingTime: '09:00 PM', startingTime: '09:00 PM', endingTime: '09:30 PM', stageId: 'STG-MOBILE-1', stageName: 'FAJR', controllerId: 'SC-99', controllerName: 'stage1', status: 'Scheduled', updatedAt: new Date().toISOString() }
-    ], 'MAIN_ADMIN', '');
+    festivalStore._mergeCloudCompetitionsIntoData(festivalStore.data, [
+      {
+        id: 'PRG-SUB-OFF-06',
+        competitionId: 'PRG-SUB-OFF-06',
+        competitionCode: 'SUB-OFF-06',
+        code: 'SUB-OFF-06',
+        competitionTitle: 'Handwriting English',
+        title: 'Handwriting English',
+        category: 'Sub Junior',
+        classification: 'Off Stage',
+        type: 'Individual',
+        scheduleManuallyConfigured: true,
+        stageId: 'STG-01',
+        venue: 'FAJR',
+        date: 'Dec 11, 2026',
+        reportingTime: '09:00 PM',
+        startingTime: '09:00 PM',
+        endingTime: '09:30 PM',
+        status: 'Scheduled',
+        updatedAt: new Date().toISOString()
+      }
+    ], { allowRemoteDeletion: false });
 
-    assert.equal(festivalStore.getProgrammeStages().length, 1);
-    assert.equal(festivalStore.getStageControllers().some(c => c.username === 'stage1'), true);
-    assert.equal(festivalStore.getOffStageSchedules({}, ADMIN_ACTOR).length, 1);
+    assert.equal(festivalStore.getProgrammeStages().some(s => s.name === 'FAJR'), true);
+    const recoveredSchedules = festivalStore.getOffStageSchedules({}, ADMIN_ACTOR);
+    assert.equal(recoveredSchedules.some(s => s.programmeCode === 'SUB-OFF-06' && s.endingTime === '09:30 PM'), true);
   });
 
   console.log(`\nALL ${passed}/14 MASTER SCHEDULE INTEGRATION CHECKS PASSED!\n`);
