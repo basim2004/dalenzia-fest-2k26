@@ -7,6 +7,7 @@ import {
   History, RotateCcw, Edit2, CheckCheck
 } from 'lucide-react';
 import { festivalStore } from '../data/festivalStore';
+import { generateChampionsReportPdf } from '../../services/dalenziaPdfReportService';
 import MarksConfigurationTab from './MarksConfigurationTab';
 import DemoResultCleanupModal from '../../components/DemoResultCleanupModal';
 
@@ -34,6 +35,8 @@ export default function ScoringCalculatorModule({ activeSection }) {
   const [evaluations, setEvaluations] = useState(() => festivalStore.getAllSubmittedEvaluations());
   const [posters, setPosters] = useState(() => festivalStore.getPublishedResultPosters());
   const [correctionHistory, setCorrectionHistory] = useState(() => festivalStore.getResultCorrectionHistory());
+  const [categoryChampions, setCategoryChampions] = useState(() => festivalStore.getCategoryChampions());
+  const [isExportingChampionsPdf, setIsExportingChampionsPdf] = useState(false);
 
   // Calculator State
   const [selectedCompId, setSelectedCompId] = useState(() => {
@@ -68,7 +71,127 @@ export default function ScoringCalculatorModule({ activeSection }) {
     setEvaluations(festivalStore.getAllSubmittedEvaluations());
     setPosters(festivalStore.getPublishedResultPosters());
     setCorrectionHistory(festivalStore.getResultCorrectionHistory());
+    setCategoryChampions(festivalStore.getCategoryChampions());
   };
+
+  useEffect(() => {
+    refreshData();
+    return festivalStore.subscribe(refreshData);
+  }, []);
+
+  const handleExportChampionsPdf = async () => {
+    if (isExportingChampionsPdf) return;
+    setIsExportingChampionsPdf(true);
+    try {
+      await generateChampionsReportPdf({
+        champions: categoryChampions,
+        generatedBy: 'ADMIN RESULTS & SCORING CONTROL CENTRE',
+        download: true,
+      });
+      showToast('Official Category Champions PDF downloaded.');
+    } finally {
+      setIsExportingChampionsPdf(false);
+    }
+  };
+
+  const renderCategoryChampionsCards = () => (
+    <div className="bg-white rounded-3xl p-6 border border-stone-200/80 shadow-sm space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-stone-100">
+        <div>
+          <div className="flex items-center gap-2">
+            <Crown className="w-4 h-4 text-[#E6A916]" />
+            <h3 className="text-sm font-bold text-stone-900 uppercase tracking-wide">
+              Official Category Champions (Individual Items Only · 5 / 3 / 1)
+            </h3>
+          </div>
+          <p className="text-xs text-stone-600 mt-0.5">
+            Calculated exclusively from published Individual Students On Stage &amp; Off Stage events (Group &amp; General excluded).
+          </p>
+        </div>
+        <button
+          onClick={handleExportChampionsPdf}
+          disabled={isExportingChampionsPdf}
+          className="px-4 py-2 rounded-xl bg-[#A91F35] hover:bg-[#851627] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-2 shadow-sm transition-all cursor-pointer"
+        >
+          <Download className="w-3.5 h-3.5 text-[#E6A916]" />
+          <span>{isExportingChampionsPdf ? 'Exporting PDF...' : 'Download Champions PDF'}</span>
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {categoryChampions.map((item) => {
+          const champ = item.champion;
+          const isTied = Boolean(item.isTied);
+          return (
+            <div
+              key={item.category}
+              className={`p-4 rounded-2xl border space-y-3 ${
+                isTied
+                  ? 'border-amber-300 bg-amber-50/40'
+                  : champ
+                    ? 'border-[#A91F35]/25 bg-gradient-to-br from-[#FFFDF9] to-rose-50/30'
+                    : 'border-stone-200 bg-stone-50/60'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#A91F35]/10 text-[#A91F35]">
+                  {item.title}
+                </span>
+                <span className="text-[11px] font-mono text-stone-500">
+                  {item.eligibleCompetitionsCount || 0} Pub. Event(s)
+                </span>
+              </div>
+
+              {isTied ? (
+                <div className="space-y-2">
+                  <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-900 bg-amber-100 px-2.5 py-0.5 rounded-full">
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    <span>Tied at {item.tiedPoints || 0} pts — Review Required</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {(item.tiedCandidates || []).map((tc) => (
+                      <div key={tc.id} className="text-xs bg-white p-2 rounded-xl border border-amber-200 flex items-center justify-between">
+                        <div>
+                          <div className="font-bold text-stone-900">{tc.name}</div>
+                          <div className="text-[11px] text-stone-500">
+                            Chest: {tc.chestNo} • {tc.teamName === 'HIKMORA' ? 'HIKMORA (حكمة)' : 'NAJMOVA (نجم)'}
+                          </div>
+                        </div>
+                        <span className="font-mono font-bold text-[#A91F35]">{tc.points} pts</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : champ ? (
+                <div className="space-y-1.5">
+                  <div className="text-base font-black text-stone-900">{champ.name}</div>
+                  <div className="text-xs text-stone-600 font-medium">
+                    Chest: <span className="font-mono font-bold text-stone-800">{champ.chestNo}</span> •{' '}
+                    <span className="font-bold text-[#A91F35]">
+                      {champ.teamName === 'HIKMORA' ? 'HIKMORA (حكمة)' : champ.teamName === 'NAJMOVA' ? 'NAJMOVA (نجم)' : champ.teamName}
+                    </span>
+                  </div>
+                  <div className="pt-2 border-t border-stone-200/70 flex items-center justify-between text-xs">
+                    <span className="text-stone-500">
+                      {champ.firstPlaces}🥇 · {champ.secondPlaces}🥈 · {champ.thirdPlaces}🥉
+                    </span>
+                    <span className="font-mono font-black text-base text-[#A91F35]">{champ.points} pts</span>
+                  </div>
+                </div>
+              ) : (
+                <div className="py-2 space-y-1">
+                  <div className="text-xs font-bold text-stone-700">Awaiting Eligible Published Results</div>
+                  <p className="text-[11px] text-stone-500">
+                    No published Individual Students On Stage / Off Stage winners yet in {item.category}.
+                  </p>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
 
   const showToast = (msg) => {
     setSuccessToast(msg);
@@ -415,6 +538,8 @@ export default function ScoringCalculatorModule({ activeSection }) {
               </div>
             </div>
           </div>
+
+          {renderCategoryChampionsCards()}
         </div>
       )}
 
@@ -885,6 +1010,8 @@ export default function ScoringCalculatorModule({ activeSection }) {
               </div>
             ))}
           </div>
+
+          {renderCategoryChampionsCards()}
         </div>
       )}
 
@@ -942,6 +1069,8 @@ export default function ScoringCalculatorModule({ activeSection }) {
               </div>
             ))}
           </div>
+
+          {renderCategoryChampionsCards()}
         </div>
       )}
 
@@ -1019,6 +1148,12 @@ export default function ScoringCalculatorModule({ activeSection }) {
                 desc: 'Aggregate team standings with points allocated from individual and group competitions.',
                 action: () => setActiveTab('standings'),
                 btnLabel: 'View Standings'
+              },
+              {
+                title: 'Official Category Champions PDF',
+                desc: 'Sub Junior, Junior & Senior Individual Champions computed exclusively from published Students On Stage & Off Stage items (5/3/1).',
+                action: handleExportChampionsPdf,
+                btnLabel: isExportingChampionsPdf ? 'Exporting Vector PDF...' : 'Download Champions PDF'
               }
             ].map((rep, idx) => (
               <div key={idx} className="p-5 rounded-2xl border border-stone-200 bg-stone-50/50 flex flex-col justify-between">
@@ -1035,6 +1170,8 @@ export default function ScoringCalculatorModule({ activeSection }) {
               </div>
             ))}
           </div>
+
+          {renderCategoryChampionsCards()}
         </div>
       )}
 
