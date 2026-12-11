@@ -1,9 +1,19 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { ArrowRight, Play, Sparkles } from 'lucide-react';
-import OfficialFestivalDateVenue from './OfficialFestivalDateVenue';
+import {
+  ArrowRight,
+  Play,
+  Sparkles,
+  Calendar,
+  MapPin,
+  Trophy,
+  Users,
+  Layers,
+  Clock
+} from 'lucide-react';
+import { festivalStore } from '../admin/data/festivalStore';
 
-// Responsive & Lightweight Golden Sand Particles Canvas
+// Lightweight Golden Ambient Dust Canvas for the NUEVA ERA Hero Atmosphere
 function GoldenSandCanvas() {
   const canvasRef = useRef(null);
 
@@ -24,14 +34,14 @@ function GoldenSandCanvas() {
     window.addEventListener('resize', handleResize);
 
     const isMobile = width < 768;
-    const count = isMobile ? 32 : 64;
+    const count = isMobile ? 28 : 56;
     const particles = Array.from({ length: count }, () => ({
       x: Math.random() * width,
       y: Math.random() * height,
-      size: Math.random() * 2 + 0.8,
-      speedY: Math.random() * 0.55 + 0.18,
-      speedX: (Math.random() - 0.5) * 0.22,
-      opacity: Math.random() * 0.5 + 0.18,
+      size: Math.random() * 1.9 + 0.7,
+      speedY: Math.random() * 0.45 + 0.15,
+      speedX: (Math.random() - 0.5) * 0.2,
+      opacity: Math.random() * 0.55 + 0.15,
       driftAngle: Math.random() * Math.PI * 2,
     }));
 
@@ -39,9 +49,9 @@ function GoldenSandCanvas() {
       ctx.clearRect(0, 0, width, height);
 
       particles.forEach((p) => {
-        p.driftAngle += 0.014;
+        p.driftAngle += 0.013;
         p.y += p.speedY;
-        p.x += p.speedX + Math.sin(p.driftAngle) * 0.3;
+        p.x += p.speedX + Math.sin(p.driftAngle) * 0.28;
 
         if (p.y > height) {
           p.y = -5;
@@ -78,8 +88,15 @@ export default function CinematicHero({ onOpenTeaser }) {
     typeof document !== 'undefined' ? document.hidden : false
   );
   const [heroFrameLoaded, setHeroFrameLoaded] = useState(false);
+  const [highlights, setHighlights] = useState(() => festivalStore.getFestivalHighlights());
 
-  // Pause animated canvas rendering visibility when scrolled off-screen or tab is backgrounded
+  useEffect(() => {
+    const unsubscribe = festivalStore.subscribe(() => {
+      setHighlights(festivalStore.getFestivalHighlights());
+    });
+    return () => unsubscribe();
+  }, []);
+
   useEffect(() => {
     const el = sectionRef.current;
     if (!el || typeof IntersectionObserver === 'undefined') return;
@@ -116,7 +133,7 @@ export default function CinematicHero({ onOpenTeaser }) {
   };
 
   const fadeInUp = {
-    hidden: { opacity: 0, y: 20 },
+    hidden: { opacity: 0, y: 18 },
     show: {
       opacity: 1,
       y: 0,
@@ -128,23 +145,27 @@ export default function CinematicHero({ onOpenTeaser }) {
     <section
       id="hero"
       ref={sectionRef}
-      className="relative min-h-[calc(100svh-72px)] flex items-center bg-[#F7F3E9] overflow-hidden py-8 sm:py-10 lg:py-12"
+      className="relative flex flex-col justify-between overflow-hidden text-white pt-4 sm:pt-6 lg:pt-8 pb-0"
+      style={{
+        background:
+          'radial-gradient(circle at 18% 72%, rgba(230, 169, 22, 0.24) 0%, rgba(169, 31, 53, 0.35) 32%, transparent 62%), radial-gradient(circle at 86% 18%, rgba(230, 169, 22, 0.26) 0%, rgba(169, 31, 53, 0.28) 30%, transparent 56%), linear-gradient(135deg, #460914 0%, #6A1020 38%, #881529 68%, #4A0A15 100%)',
+      }}
     >
-      {/* Subtle Editorial Heritage Background Layers */}
+      {/* Background Atmospheric Texture, Mandala Watermarks & Golden Sand */}
       <div className="absolute inset-0 pointer-events-none z-0 overflow-hidden">
-        <div className="absolute -top-24 -left-24 w-[420px] sm:w-[620px] h-[420px] sm:h-[620px] bg-[#E6A916]/10 rounded-full blur-3xl" />
-        <div className="absolute bottom-0 right-0 w-[440px] sm:w-[680px] h-[440px] sm:h-[680px] bg-[#A91F35]/8 rounded-full blur-3xl" />
-
-        {/* Soft geometric rings behind artwork card */}
-        <div className="hidden lg:block absolute right-[6%] top-1/2 -translate-y-1/2 w-[560px] h-[560px] rounded-full border border-[#E6A916]/20" />
-        <div className="hidden lg:block absolute right-[6%] top-1/2 -translate-y-1/2 w-[450px] h-[450px] rounded-full border border-dashed border-[#A91F35]/15" />
-
-        {/* Subtle mandala watermark on left background */}
         <img
           src="/assets/mandala.png"
           alt=""
           aria-hidden="true"
-          className="hidden md:block absolute -left-36 bottom-0 w-[440px] h-[440px] opacity-[0.06] object-contain"
+          className={`hidden sm:block absolute -left-32 top-1/2 -translate-y-1/2 w-[520px] h-[520px] opacity-[0.12] object-contain ${
+            shouldReduceMotion ? '' : 'animate-spin-slow'
+          }`}
+        />
+        <img
+          src="/assets/mandala.png"
+          alt=""
+          aria-hidden="true"
+          className="hidden lg:block absolute -right-40 -bottom-24 w-[480px] h-[480px] opacity-[0.08] object-contain"
         />
 
         {!shouldReduceMotion && (
@@ -154,94 +175,126 @@ export default function CinematicHero({ onOpenTeaser }) {
         )}
       </div>
 
-      {/* Main Responsive Grid: Left Editorial Intro & Actions | Right Original NUEVA ERA Artwork */}
-      <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-        {/* Left Column: Editorial Headline, Dates, Venue & Buttons */}
-        <motion.div
-          variants={staggerContainer}
-          initial="hidden"
-          animate="show"
-          className="lg:col-span-6 xl:col-span-7 flex flex-col items-start text-left space-y-5 sm:space-y-6"
-        >
-          {/* Official Eyebrow Badge */}
+      {/* Main Panoramic Composition: Integrated NUEVA ERA Artwork (Left on Desktop) + Editorial Headline & Info (Right) */}
+      <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full flex-1 flex flex-col justify-center">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center py-4 sm:py-6">
+          {/* Editorial Column (Shows first cleanly on mobile, Right on Desktop) */}
           <motion.div
-            variants={fadeInUp}
-            className="inline-flex items-center gap-2 px-3.5 sm:px-4 py-1.5 rounded-full bg-white/90 border border-[#A91F35]/20 text-[#A91F35] text-[10px] sm:text-xs font-black tracking-[0.14em] uppercase shadow-2xs"
+            variants={staggerContainer}
+            initial="hidden"
+            animate="show"
+            className="order-1 lg:order-2 lg:col-span-7 flex flex-col items-center lg:items-start text-center lg:text-left space-y-5 sm:space-y-6"
           >
-            <Sparkles className="w-3.5 h-3.5 text-[#E6A916] shrink-0" />
-            <span>DALAILUSSUNNA DARS PRESENTS · 2K26 EDITION</span>
-          </motion.div>
+            {/* Eyebrow Pill */}
+            <motion.div
+              variants={fadeInUp}
+              className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-black/25 border border-[#E6A916]/45 text-[#F7F3E9] text-[10px] sm:text-xs font-extrabold tracking-[0.18em] uppercase backdrop-blur-xs shadow-sm"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#E6A916] shrink-0" />
+              <span>DALAILUSSUNNA DARS PRESENTS · 2K26 EDITION</span>
+            </motion.div>
 
-          {/* Main Editorial Headline & Subtitle */}
-          <motion.div variants={fadeInUp} className="space-y-3">
-            <h1 className="text-3xl sm:text-4xl md:text-5xl xl:text-[54px] font-serif font-black tracking-tight text-[#1c1917] leading-[1.08] max-w-2xl">
-              A New Era of Ideas, Learning and Creative Expression
-            </h1>
-            <div className="flex items-center gap-3 pt-0.5">
-              <span className="h-[2px] w-9 bg-[#E6A916] rounded-full" />
-              <p className="text-sm sm:text-lg font-serif font-bold text-[#A91F35] tracking-wide">
+            {/* Official White NUEVA ERA Theme Wordmark */}
+            <motion.div variants={fadeInUp} className="space-y-1.5 flex flex-col items-center lg:items-start">
+              <img
+                src="/assets/brand/official_nueva_era_reverse_white.png"
+                alt="NUEVA ERA — Theme Festival"
+                className="h-14 sm:h-16 md:h-20 w-auto object-contain drop-shadow-[0_10px_28px_rgba(230,169,22,0.22)] select-none"
+              />
+              <span className="text-[10px] sm:text-xs font-bold tracking-[0.42em] text-[#E6A916]/90 uppercase">
+                THEME FESTIVAL
+              </span>
+            </motion.div>
+
+            {/* Main Headline & Subtitle */}
+            <motion.div variants={fadeInUp} className="space-y-2.5">
+              <h1 className="text-2xl sm:text-4xl md:text-5xl font-serif font-black tracking-tight text-white leading-[1.1] max-w-2xl">
+                A New Era of Ideas, Learning and Creative Expression
+              </h1>
+              <p className="text-sm sm:text-lg font-serif font-bold text-[#E6A916] tracking-wide">
                 Three Days, One Era
               </p>
-            </div>
-          </motion.div>
+            </motion.div>
 
-          {/* Official Date & Venue Card */}
-          <motion.div
-            variants={fadeInUp}
-            className="w-full max-w-lg rounded-2xl bg-white/85 backdrop-blur-xs border border-[#A91F35]/15 px-4 sm:px-5 py-3.5 sm:py-4 shadow-xs"
-          >
-            <OfficialFestivalDateVenue align="left" size="md" />
-          </motion.div>
-
-          {/* Primary Action Buttons */}
-          <motion.div
-            variants={fadeInUp}
-            className="flex flex-wrap items-center gap-3 pt-1 w-full sm:w-auto"
-          >
-            <a
-              href="#about"
-              className="flex-1 sm:flex-initial min-w-[165px] inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-[#A91F35] hover:bg-[#8d182b] text-white text-xs sm:text-sm font-bold tracking-wide shadow-md hover:shadow-lg active:scale-[0.98] transition-all group text-center"
+            {/* Split Official Dates & Venue Row (matching NUEVA ERA editorial aesthetic) */}
+            <motion.div
+              variants={fadeInUp}
+              className="w-full max-w-2xl pt-2 pb-1 flex flex-col sm:flex-row items-center lg:items-start justify-center lg:justify-start gap-4 sm:gap-6 text-left border-t border-b border-[#E6A916]/25 py-3.5"
             >
-              <span>Explore Festival</span>
-              <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-            </a>
+              <div className="flex items-start gap-2.5 text-center sm:text-left">
+                <Calendar className="w-4 h-4 text-[#E6A916] shrink-0 mt-0.5 hidden sm:block" />
+                <div>
+                  <div className="text-xs sm:text-sm font-black uppercase tracking-[0.14em] text-white">
+                    2026 DECEMBER 21, 22, 23
+                  </div>
+                  <div className="text-[11px] sm:text-xs font-semibold text-[#F7F3E9]/80">
+                    Thaqwa Juma Masjid Ayiroor
+                  </div>
+                </div>
+              </div>
 
-            <button
-              type="button"
-              onClick={onOpenTeaser}
-              className="flex-1 sm:flex-initial min-w-[165px] inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-full bg-white hover:bg-[#FAF6EE] border border-[#A91F35]/25 text-[#A91F35] text-xs sm:text-sm font-bold tracking-wide shadow-xs hover:shadow-sm active:scale-[0.98] transition-all group cursor-pointer text-center"
+              <span className="hidden sm:block w-[1px] h-9 bg-[#E6A916]/35 shrink-0" />
+
+              <div className="flex items-start gap-2.5 text-center sm:text-left">
+                <MapPin className="w-4 h-4 text-[#E6A916] shrink-0 mt-0.5 hidden sm:block" />
+                <div>
+                  <div className="text-[11px] sm:text-xs font-bold text-[#E6A916] uppercase tracking-wider">
+                    Official Venue
+                  </div>
+                  <div className="text-xs sm:text-sm font-medium text-[#F7F3E9]/90 leading-snug">
+                    Venue : Masjidul Liwah, Kandu Bazaar, Puthanpalli, Ayiroor.
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+
+            {/* Existing Action Buttons */}
+            <motion.div
+              variants={fadeInUp}
+              className="flex flex-wrap items-center justify-center lg:justify-start gap-3 pt-1 w-full sm:w-auto"
             >
-              <span className="w-5 h-5 rounded-full bg-[#A91F35] text-white flex items-center justify-center shadow-2xs group-hover:scale-105 transition-transform">
-                <Play className="w-2.5 h-2.5 fill-current ml-0.5" />
-              </span>
-              <span>Watch Teaser</span>
-            </button>
+              <a
+                href="#about"
+                className="flex-1 sm:flex-initial min-w-[170px] inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-full bg-[#E6A916] hover:bg-[#ffd166] text-[#4B0B16] text-xs sm:text-sm font-black tracking-wide shadow-[0_12px_30px_rgba(230,169,22,0.3)] active:scale-[0.98] transition-all group text-center"
+              >
+                <span>Explore Festival</span>
+                <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+              </a>
+
+              <button
+                type="button"
+                onClick={onOpenTeaser}
+                className="flex-1 sm:flex-initial min-w-[170px] inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-full bg-black/25 hover:bg-black/40 border border-[#E6A916]/55 text-white text-xs sm:text-sm font-bold tracking-wide shadow-md active:scale-[0.98] transition-all group cursor-pointer text-center backdrop-blur-xs"
+              >
+                <span className="w-5 h-5 rounded-full bg-white text-[#6A1020] flex items-center justify-center shadow-2xs group-hover:scale-105 transition-transform">
+                  <Play className="w-2.5 h-2.5 fill-current ml-0.5" />
+                </span>
+                <span>Watch Teaser</span>
+              </button>
+            </motion.div>
           </motion.div>
 
-          {/* Subtle Editorial Theme Footnote */}
-          <motion.p
-            variants={fadeInUp}
-            className="text-[11px] sm:text-xs font-semibold text-stone-500 tracking-wide"
+          {/* Visual Showcase: Original Uncropped 9:16 NUEVA ERA Interactive Artwork Integrated Seamlessly into Background */}
+          <motion.div
+            initial={{ opacity: 0, scale: 0.97 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.8, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
+            className="order-2 lg:order-1 lg:col-span-5 flex items-center justify-center w-full"
           >
-            DALENZIA FEST 2K26 · Second Edition · Interactive NUEVA ERA Art Edition
-          </motion.p>
-        </motion.div>
+            <div className="relative w-full max-w-[300px] sm:max-w-[340px] lg:max-w-[350px] xl:max-w-[375px]">
+              {/* Warm Golden Backlight Halo behind Original Artwork */}
+              <div className="absolute inset-6 rounded-full bg-[#E6A916]/25 blur-3xl pointer-events-none" />
 
-        {/* Right Column: Original 9:16 NUEVA ERA Theme Artwork Card (Uncropped, Unaltered) */}
-        <motion.div
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.75, delay: 0.15, ease: [0.16, 1, 0.3, 1] }}
-          className="lg:col-span-6 xl:col-span-5 flex items-center justify-center w-full"
-        >
-          <div className="relative w-full max-w-[320px] sm:max-w-[360px] lg:max-w-[370px] xl:max-w-[395px]">
-            {/* Warm Golden Halo behind Card */}
-            <div className="absolute -inset-3 rounded-[36px] bg-gradient-to-br from-[#E6A916]/25 via-transparent to-[#A91F35]/20 blur-xl pointer-events-none" />
-
-            {/* Clean Light Editorial Frame around Unaltered 9:16 Theme Artwork */}
-            <div className="relative bg-white p-2 sm:p-2.5 rounded-[28px] sm:rounded-[32px] border border-[#A91F35]/15 shadow-[0_24px_60px_rgba(169,31,53,0.18)]">
-              <div className="relative w-full aspect-[9/16] rounded-[20px] sm:rounded-[24px] overflow-hidden bg-[#4a0f18]">
-                {/* High-Priority Official Fallback / Reduced-Motion Artwork */}
+              {/* Feather-Blended Uncropped 9:16 Viewport (No White Rectangular Card Border) */}
+              <div
+                className="relative w-full aspect-[9/16] overflow-hidden"
+                style={{
+                  WebkitMaskImage:
+                    'radial-gradient(ellipse 96% 96% at 50% 50%, #000000 76%, transparent 100%)',
+                  maskImage:
+                    'radial-gradient(ellipse 96% 96% at 50% 50%, #000000 76%, transparent 100%)',
+                }}
+              >
                 <img
                   src="/assets/home-hero/nueva_era_poster.jpg"
                   alt="DALENZIA FEST 2K26 – NUEVA ERA Official Theme Artwork"
@@ -249,7 +302,6 @@ export default function CinematicHero({ onOpenTeaser }) {
                   className="absolute inset-0 w-full h-full object-contain block select-none"
                 />
 
-                {/* Original Self-Contained Interactive Animated NUEVA ERA Artwork */}
                 {!shouldReduceMotion && (
                   <iframe
                     src="/assets/home-hero/nueva_era_hero.html"
@@ -258,14 +310,80 @@ export default function CinematicHero({ onOpenTeaser }) {
                     allow="autoplay"
                     onLoad={() => setHeroFrameLoaded(true)}
                     className={`relative z-10 w-full h-full border-0 transition-opacity duration-500 ${
-                      heroFrameLoaded && isInView && !isTabHidden ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                      heroFrameLoaded && isInView && !isTabHidden
+                        ? 'opacity-100'
+                        : 'opacity-0 pointer-events-none'
                     }`}
                   />
                 )}
               </div>
             </div>
+          </motion.div>
+        </div>
+
+        {/* Bottom Hero Highlights Bar (Live Firebase / Store Metrics) */}
+        <div className="border-t border-[#E6A916]/25 py-4 sm:py-5 mt-2">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6 items-center">
+            <div className="flex items-center justify-center lg:justify-start gap-3">
+              <div className="w-9 h-9 rounded-full bg-[#E6A916]/15 border border-[#E6A916]/35 flex items-center justify-center text-[#E6A916] shrink-0">
+                <Trophy className="w-4 h-4" />
+              </div>
+              <div className="text-left min-w-0">
+                <div className="text-sm sm:text-base font-black text-white leading-tight truncate">
+                  {highlights.competitionsDisplay}
+                </div>
+                <div className="text-[11px] font-semibold text-[#F7F3E9]/75">Competitions</div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-center lg:justify-start gap-3">
+              <div className="w-9 h-9 rounded-full bg-[#E6A916]/15 border border-[#E6A916]/35 flex items-center justify-center text-[#E6A916] shrink-0">
+                <Users className="w-4 h-4" />
+              </div>
+              <div className="text-left min-w-0">
+                <div className="text-xs sm:text-sm font-black text-white leading-tight truncate">
+                  {highlights.guestsDisplay}
+                </div>
+                <div className="text-[11px] font-semibold text-[#F7F3E9]/75">Guests of Honour</div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-center lg:justify-start gap-3">
+              <div className="w-9 h-9 rounded-full bg-[#E6A916]/15 border border-[#E6A916]/35 flex items-center justify-center text-[#E6A916] shrink-0">
+                <Layers className="w-4 h-4" />
+              </div>
+              <div className="text-left min-w-0">
+                <div className="text-xs sm:text-sm font-black text-white leading-tight truncate">
+                  {highlights.sessionsDisplay}
+                </div>
+                <div className="text-[11px] font-semibold text-[#F7F3E9]/75">Academic Sessions</div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-center lg:justify-start gap-3">
+              <div className="w-9 h-9 rounded-full bg-[#E6A916]/15 border border-[#E6A916]/35 flex items-center justify-center text-[#E6A916] shrink-0">
+                <Clock className="w-4 h-4" />
+              </div>
+              <div className="text-left min-w-0">
+                <div className="text-sm sm:text-base font-black text-white leading-tight truncate">
+                  {highlights.vibrantDaysDisplay}
+                </div>
+                <div className="text-[11px] font-semibold text-[#F7F3E9]/75">Vibrant Days</div>
+              </div>
+            </div>
           </div>
-        </motion.div>
+        </div>
+      </div>
+
+      {/* Golden Sinusoidal Wave-Line Motif Transition along Hero Base */}
+      <div className="relative z-10 w-full h-5 sm:h-7 overflow-hidden opacity-45 pointer-events-none select-none">
+        <div className="w-full h-full bg-gradient-to-b from-transparent via-[#E6A916]/15 to-[#F7F3E9]/10" />
+        <img
+          src="/assets/wave_lines.png"
+          alt=""
+          aria-hidden="true"
+          className="w-full h-full object-cover opacity-80 brightness-200 contrast-125"
+        />
       </div>
     </section>
   );

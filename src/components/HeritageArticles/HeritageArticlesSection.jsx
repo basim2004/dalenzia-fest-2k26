@@ -111,7 +111,7 @@ export default function HeritageArticlesSection() {
               viewport={{ once: true, margin: '-50px' }}
               transition={{ duration: 0.65, delay: idx * 0.1, ease: [0.16, 1, 0.3, 1] }}
               whileHover={shouldReduceMotion ? {} : { y: -6 }}
-              className={`group flex flex-col justify-between bg-white rounded-3xl border border-stone-200/90 shadow-sm hover:shadow-xl hover:border-[#A91F35]/35 transition-all duration-300 overflow-hidden ${
+              className={`group flex flex-col justify-between bg-[#FFFDF9] rounded-3xl border border-[#A91F35]/15 shadow-xs hover:shadow-xl hover:border-[#E6A916]/60 transition-all duration-300 overflow-hidden ${
                 isLargeFeatured && idx === 0 ? 'md:col-span-2 lg:col-span-2' : ''
               }`}
             >
@@ -178,7 +178,7 @@ export default function HeritageArticlesSection() {
               <div className="p-6 pt-0 mt-auto">
                 <button
                   onClick={() => handleOpenArticle(article)}
-                  className="w-full py-3 px-4 rounded-2xl bg-stone-50 hover:bg-[#A91F35] text-stone-800 hover:text-white font-bold text-xs flex items-center justify-between transition-all duration-200 border border-stone-200/80 hover:border-[#A91F35] cursor-pointer group/btn"
+                  className="w-full py-3 px-4 rounded-2xl bg-[#F7F3E9] hover:bg-[#A91F35] text-[#A91F35] hover:text-white font-bold text-xs flex items-center justify-between transition-all duration-200 border border-[#A91F35]/20 hover:border-[#A91F35] cursor-pointer group/btn"
                 >
                   <span className="flex items-center gap-2">
                     <BookOpen className="w-4 h-4 text-[#A91F35] group-hover/btn:text-white transition-colors" />

@@ -126,13 +126,13 @@ export default function WhatsAppCommunitySection({
               </div>
             </div>
 
-            {/* Feature Highlights Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            {/* Feature Highlights Grid (Clean Hairline Architecture) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:gap-px rounded-2xl overflow-hidden border border-[#A91F35]/15 bg-[#A91F35]/10">
               <div
-                className={`p-4 rounded-2xl border transition-all ${
+                className={`p-4 transition-all ${
                   isArchival
-                    ? 'bg-stone-900/80 border-white/10 text-stone-200'
-                    : 'bg-white border-stone-200/80 text-stone-800 shadow-sm'
+                    ? 'bg-stone-900/90 text-stone-200'
+                    : 'bg-[#FFFDF9] text-stone-800'
                 }`}
               >
                 <div className="flex items-center gap-2.5 mb-1.5">
@@ -141,16 +141,16 @@ export default function WhatsAppCommunitySection({
                   </div>
                   <h4 className="font-serif font-black text-sm">Instant Announcements</h4>
                 </div>
-                <p className="text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
+                <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
                   Real-time schedule releases, stage calling, category results, and official circulars.
                 </p>
               </div>
 
               <div
-                className={`p-4 rounded-2xl border transition-all ${
+                className={`p-4 transition-all ${
                   isArchival
-                    ? 'bg-stone-900/80 border-white/10 text-stone-200'
-                    : 'bg-white border-stone-200/80 text-stone-800 shadow-sm'
+                    ? 'bg-stone-900/90 text-stone-200'
+                    : 'bg-[#FFFDF9] text-stone-800'
                 }`}
               >
                 <div className="flex items-center gap-2.5 mb-1.5">
@@ -159,16 +159,16 @@ export default function WhatsAppCommunitySection({
                   </div>
                   <h4 className="font-serif font-black text-sm">Festival Memories</h4>
                 </div>
-                <p className="text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
+                <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
                   High-resolution photo galleries, teaser videos, media bulletins, and theme releases.
                 </p>
               </div>
 
               <div
-                className={`p-4 rounded-2xl border transition-all ${
+                className={`p-4 transition-all ${
                   isArchival
-                    ? 'bg-stone-900/80 border-white/10 text-stone-200'
-                    : 'bg-white border-stone-200/80 text-stone-800 shadow-sm'
+                    ? 'bg-stone-900/90 text-stone-200'
+                    : 'bg-[#FFFDF9] text-stone-800'
                 }`}
               >
                 <div className="flex items-center gap-2.5 mb-1.5">
@@ -177,16 +177,16 @@ export default function WhatsAppCommunitySection({
                   </div>
                   <h4 className="font-serif font-black text-sm">Scholars &amp; Alumni</h4>
                 </div>
-                <p className="text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
+                <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
                   Uniting teachers, dars scholars, alumni in the Gulf, and well-wishers worldwide.
                 </p>
               </div>
 
               <div
-                className={`p-4 rounded-2xl border transition-all ${
+                className={`p-4 transition-all ${
                   isArchival
-                    ? 'bg-stone-900/80 border-white/10 text-stone-200'
-                    : 'bg-white border-stone-200/80 text-stone-800 shadow-sm'
+                    ? 'bg-stone-900/90 text-stone-200'
+                    : 'bg-[#FFFDF9] text-stone-800'
                 }`}
               >
                 <div className="flex items-center gap-2.5 mb-1.5">
@@ -195,7 +195,7 @@ export default function WhatsAppCommunitySection({
                   </div>
                   <h4 className="font-serif font-black text-sm">Verified &amp; Moderated</h4>
                 </div>
-                <p className="text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
+                <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
                   Supervised by the official Dalailussunna Dars media secretariat.
                 </p>
               </div>
@@ -254,8 +254,8 @@ export default function WhatsAppCommunitySection({
             <div
               className={`w-full max-w-sm rounded-[32px] p-6 sm:p-8 text-center space-y-6 relative border-2 shadow-2xl transition-all ${
                 isArchival
-                  ? 'bg-stone-950/95 border-amber-500/40 text-white'
-                  : 'bg-stone-950 text-white border-[#E6A916]/40'
+                  ? 'bg-[#460914] border-[#E6A916]/45 text-white'
+                  : 'bg-gradient-to-b from-[#640E1D] to-[#4A0A15] text-white border-[#E6A916]/45'
               }`}
             >
               {/* Top Verified Identity Halo */}
@@ -271,7 +271,7 @@ export default function WhatsAppCommunitySection({
                   <h4 className="font-serif font-black text-lg text-white">
                     Official WhatsApp Group
                   </h4>
-                  <p className="text-[11px] text-stone-400 font-mono">
+                  <p className="text-[11px] text-[#F7F3E9]/75 font-mono">
                     Scan with camera to join instantly
                   </p>
                 </div>
@@ -302,8 +302,8 @@ export default function WhatsAppCommunitySection({
               </div>
 
               {/* Disclaimer / Mobile Guidance */}
-              <div className="pt-2 border-t border-white/10 space-y-2">
-                <p className="text-[11px] text-stone-400 leading-relaxed font-sans">
+              <div className="pt-2 border-t border-white/15 space-y-2">
+                <p className="text-[11px] text-[#F7F3E9]/80 leading-relaxed font-sans">
                   Use your phone camera or the WhatsApp in-app scanner to join the official group.
                 </p>
 

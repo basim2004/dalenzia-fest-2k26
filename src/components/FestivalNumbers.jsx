@@ -50,27 +50,20 @@ function StatCard({ icon: Icon, targetValue, suffix, label, delay }) {
   return (
     <motion.div
       ref={ref}
-      initial={{ opacity: 0, y: 30 }}
+      initial={{ opacity: 0, y: 24 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: '-40px' }}
       transition={{ duration: 0.65, delay, ease: [0.16, 1, 0.3, 1] }}
-      whileHover={shouldReduceMotion ? {} : { y: -6, scale: 1.015 }}
-      className="relative bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 md:p-8 border border-[#A91F35]/15 shadow-md flex flex-col items-center text-center group hover:shadow-2xl hover:border-[#A91F35]/35 transition-all duration-300 overflow-hidden"
+      className="relative px-4 sm:px-6 py-7 sm:py-8 flex flex-col items-center text-center group transition-colors duration-300"
     >
-      {/* Decorative Gold & Crimson Top Accent Strip */}
-      <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-[#A91F35] via-[#E6A916] to-[#A91F35] group-hover:h-2 transition-all duration-300" />
-
-      {/* Subtle Background Radial Aura on Hover */}
-      <div className="absolute inset-0 bg-gradient-to-b from-[#FAF6EE]/50 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none" />
-
       {/* Icon Capsule with Hover Scale */}
-      <div className="relative z-10 w-14 h-14 rounded-2xl bg-[#F7F3E9] flex items-center justify-center text-[#A91F35] mb-4 group-hover:scale-110 group-hover:bg-[#A91F35]/10 transition-all duration-300 border border-[#A91F35]/10">
-        <Icon className="w-7 h-7 text-[#A91F35]" />
+      <div className="relative z-10 w-12 h-12 rounded-full bg-white/10 border border-[#E6A916]/40 flex items-center justify-center text-[#E6A916] mb-4 group-hover:scale-110 group-hover:bg-[#E6A916]/20 transition-all duration-300 shadow-inner">
+        <Icon className="w-5 h-5 text-[#E6A916]" />
       </div>
 
       {/* Counter Digits */}
       <div className="relative z-10 flex items-baseline justify-center gap-0.5">
-        <span className="font-mono text-3xl md:text-5xl font-black text-[#A91F35] tracking-tight">
+        <span className="font-mono text-3xl sm:text-4xl md:text-5xl font-black text-white tracking-tight">
           {val.toLocaleString()}
         </span>
         {suffix && (
@@ -81,7 +74,7 @@ function StatCard({ icon: Icon, targetValue, suffix, label, delay }) {
       </div>
 
       {/* Label */}
-      <span className="relative z-10 text-[10px] sm:text-xs md:text-sm font-bold uppercase tracking-wider text-[#1c1917]/75 mt-2 line-clamp-1">
+      <span className="relative z-10 text-[10px] sm:text-xs font-extrabold uppercase tracking-[0.2em] text-[#F7F3E9]/85 mt-2.5 line-clamp-1">
         {label}
       </span>
     </motion.div>
@@ -245,10 +238,10 @@ export default function FestivalNumbers() {
   ];
 
   return (
-    <section className="relative bg-[#F7F3E9] py-16 md:py-24 border-t border-[#A91F35]/15 select-none overflow-hidden">
-      {/* Ambient background glows */}
-      <div className="absolute top-1/2 left-1/4 -translate-y-1/2 w-80 h-80 bg-[#E6A916]/10 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute top-1/2 right-1/4 -translate-y-1/2 w-80 h-80 bg-[#A91F35]/8 rounded-full blur-3xl pointer-events-none" />
+    <section className="relative bg-gradient-to-br from-[#560B18] via-[#8E182B] to-[#4A0914] text-white py-16 md:py-24 border-y border-[#E6A916]/30 select-none overflow-hidden">
+      {/* Ambient Golden Illumination & Mandala */}
+      <div className="absolute top-1/2 left-1/4 -translate-y-1/2 w-96 h-96 bg-[#E6A916]/15 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute top-1/2 right-1/4 -translate-y-1/2 w-96 h-96 bg-[#E6A916]/10 rounded-full blur-3xl pointer-events-none" />
 
       <div className="max-w-7xl mx-auto px-4 md:px-8 space-y-12 relative z-10">
         <motion.div
@@ -258,22 +251,22 @@ export default function FestivalNumbers() {
           transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1] }}
           className="text-center max-w-xl mx-auto space-y-3"
         >
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-[#A91F35]/20 shadow-2xs">
+          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/10 border border-[#E6A916]/40 backdrop-blur-xs">
             <Sparkles className="w-3.5 h-3.5 text-[#E6A916]" />
-            <span className="text-[11px] font-extrabold uppercase tracking-[0.25em] text-[#A91F35]">
+            <span className="text-[11px] font-extrabold uppercase tracking-[0.25em] text-[#E6A916]">
               FESTIVAL DIMENSIONS
             </span>
           </div>
 
-          <h2 className="text-3xl md:text-4xl font-serif font-bold text-[#1c1917]">
+          <h2 className="text-3xl md:text-4xl font-serif font-bold text-white">
             Scale of Dalenzia 2K26
           </h2>
-          <p className="text-xs md:text-sm text-[#1c1917]/75 leading-relaxed">
+          <p className="text-xs md:text-sm text-[#F7F3E9]/85 leading-relaxed">
             A grand convergence of talent, intellect and culture across three historic days in Ayiroor.
           </p>
         </motion.div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
+        <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#E6A916]/25 rounded-3xl bg-black/20 border border-[#E6A916]/25 backdrop-blur-xs">
           {stats.map((s) => (
             <StatCard key={s.id} {...s} />
           ))}

@@ -92,11 +92,11 @@ export default function InstagramShowcaseSection() {
   return (
     <section
       id="instagram"
-      className="py-16 md:py-24 px-4 md:px-8 bg-gradient-to-b from-stone-950 via-stone-900 to-stone-950 text-white relative overflow-hidden select-none border-t border-amber-500/20"
+      className="py-16 md:py-24 px-4 md:px-8 bg-gradient-to-b from-[#5A0C19] via-[#480914] to-[#650F1E] text-white relative overflow-hidden select-none border-t border-[#E6A916]/25"
     >
-      {/* Ambient Instagram Brand Aura */}
-      <div className="absolute top-0 right-1/4 w-[500px] h-[500px] bg-gradient-to-br from-rose-600/10 via-purple-600/10 to-amber-500/10 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute bottom-0 left-1/4 w-[500px] h-[500px] bg-gradient-to-tr from-amber-500/10 via-rose-600/10 to-transparent rounded-full blur-3xl pointer-events-none" />
+      {/* Ambient NUEVA ERA Golden & Crimson Lighting */}
+      <div className="absolute top-0 right-1/4 w-[500px] h-[500px] bg-gradient-to-br from-[#E6A916]/15 via-[#A91F35]/20 to-transparent rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute bottom-0 left-1/4 w-[500px] h-[500px] bg-gradient-to-tr from-[#E6A916]/15 via-[#A91F35]/15 to-transparent rounded-full blur-3xl pointer-events-none" />
 
       <div className="max-w-7xl mx-auto relative z-10 space-y-14">
         
@@ -108,8 +108,8 @@ export default function InstagramShowcaseSection() {
           transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1] }}
           className="text-center space-y-3.5 max-w-3xl mx-auto"
         >
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-gradient-to-r from-purple-500/15 via-rose-500/15 to-amber-500/15 border border-rose-500/30 text-rose-300 text-xs font-black tracking-widest uppercase">
-            <InstagramIcon className="w-4 h-4 text-rose-400" />
+          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/10 border border-[#E6A916]/35 text-[#F7F3E9] text-xs font-black tracking-widest uppercase">
+            <InstagramIcon className="w-4 h-4 text-[#E6A916]" />
             <span>OFFICIAL SOCIAL CHANNELS</span>
           </div>
 
@@ -121,7 +121,7 @@ export default function InstagramShowcaseSection() {
             DALENZIA ON INSTAGRAM
           </p>
 
-          <p className="text-sm md:text-base text-stone-300 font-medium leading-relaxed max-w-2xl mx-auto">
+          <p className="text-sm md:text-base text-[#F7F3E9]/85 font-medium leading-relaxed max-w-2xl mx-auto">
             Connect with our December 21–23, 2026 visual stories, live updates, candidate performances, and scholastic heritage across both official Instagram profiles.
           </p>
         </motion.div>
@@ -139,7 +139,7 @@ export default function InstagramShowcaseSection() {
                 viewport={{ once: true, margin: '-50px' }}
                 transition={{ duration: 0.65, delay: idx * 0.15, ease: [0.16, 1, 0.3, 1] }}
                 whileHover={{ y: -6 }}
-                className="bg-stone-900/90 rounded-[32px] p-6 sm:p-8 border-2 border-white/10 hover:border-amber-500/40 shadow-2xl transition-all duration-300 flex flex-col justify-between space-y-6 text-left group relative overflow-hidden"
+                className="bg-black/25 backdrop-blur-md rounded-[32px] p-6 sm:p-8 border border-[#E6A916]/30 hover:border-[#E6A916]/60 shadow-2xl transition-all duration-300 flex flex-col justify-between space-y-6 text-left group relative overflow-hidden"
               >
                 {/* Subtle Glow Accent */}
                 <div
@@ -244,13 +244,13 @@ export default function InstagramShowcaseSection() {
                       <ExternalLink className="w-3.5 h-3.5 text-white/80" />
                     </a>
 
-                    <div className="flex items-center gap-1 bg-stone-800 p-1 rounded-xl border border-white/10">
+                    <div className="flex items-center gap-1 bg-black/30 p-1 rounded-xl border border-[#E6A916]/25">
                       <button
                         onClick={() => toggleTab(acc.id, 'qr')}
                         className={`px-3 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
                           activeTab === 'qr'
-                            ? 'bg-[#E6A916] text-stone-950 shadow-sm'
-                            : 'text-stone-300 hover:text-white'
+                            ? 'bg-[#E6A916] text-[#4B0B16] shadow-sm'
+                            : 'text-[#F7F3E9]/80 hover:text-white'
                         }`}
                         title="Show Scannable QR Code"
                       >
@@ -262,8 +262,8 @@ export default function InstagramShowcaseSection() {
                         onClick={() => toggleTab(acc.id, 'grid')}
                         className={`px-3 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
                           activeTab === 'grid'
-                            ? 'bg-[#E6A916] text-stone-950 shadow-sm'
-                            : 'text-stone-300 hover:text-white'
+                            ? 'bg-[#E6A916] text-[#4B0B16] shadow-sm'
+                            : 'text-[#F7F3E9]/80 hover:text-white'
                         }`}
                         title="Show Feed Preview"
                       >
@@ -279,7 +279,7 @@ export default function InstagramShowcaseSection() {
                 <div className="pt-2">
                   {activeTab === 'qr' ? (
                     /* QR Code Showcase Card */
-                    <div className="bg-stone-950 rounded-2xl p-5 border border-white/10 flex flex-col sm:flex-row items-center justify-between gap-5 relative group/qr">
+                    <div className="bg-[#3B0711]/85 rounded-2xl p-5 border border-[#E6A916]/25 flex flex-col sm:flex-row items-center justify-between gap-5 relative group/qr">
                       
                       {/* Scannable High-Res QR Image with Click to Enlarge */}
                       <div
@@ -340,7 +340,7 @@ export default function InstagramShowcaseSection() {
                     </div>
                   ) : (
                     /* Grid / Feed Snapshot Preview */
-                    <div className="bg-stone-950 rounded-2xl p-4 border border-white/10 space-y-3">
+                    <div className="bg-[#3B0711]/85 rounded-2xl p-4 border border-[#E6A916]/25 space-y-3">
                       <div className="flex items-center justify-between text-xs text-stone-400 border-b border-white/10 pb-2">
                         <span className="font-bold text-white flex items-center gap-1.5">
                           <Grid className="w-3.5 h-3.5 text-[#E6A916]" />
@@ -357,7 +357,7 @@ export default function InstagramShowcaseSection() {
                         </a>
                       </div>
 
-                      <div className="w-full h-44 sm:h-52 rounded-xl overflow-hidden bg-black flex items-center justify-center relative group">
+                      <div className="w-full h-44 sm:h-52 rounded-xl overflow-hidden bg-[#2E050D] flex items-center justify-center relative group">
                         <img
                           src={acc.gridImage}
                           alt={`${acc.displayName} feed`}
@@ -399,7 +399,7 @@ export default function InstagramShowcaseSection() {
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="max-w-md w-full bg-stone-900 rounded-3xl p-6 sm:p-8 border-2 border-amber-500/40 text-center space-y-6 shadow-2xl relative"
+              className="max-w-md w-full bg-[#4A0A15] rounded-3xl p-6 sm:p-8 border-2 border-[#E6A916]/50 text-center space-y-6 shadow-2xl relative"
             >
               <div className="flex flex-col items-center space-y-2">
                 <div className="w-16 h-16 rounded-full p-[2.5px] bg-gradient-to-tr from-[#f09433] via-[#dc2743] to-[#bc1888] flex items-center justify-center shadow-lg">

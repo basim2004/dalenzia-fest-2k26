@@ -52,10 +52,10 @@ export default function FooterCinematic() {
   };
 
   return (
-    <footer className="relative bg-[#A91F35] text-white pt-6 pb-4 sm:pt-8 sm:pb-5 overflow-hidden select-none border-t border-[#E6A916]/30">
+    <footer className="relative bg-gradient-to-b from-[#8A1527] via-[#6B0F1E] to-[#4A0914] text-white pt-8 pb-5 sm:pt-10 sm:pb-6 overflow-hidden select-none border-t border-[#E6A916]/35">
       {/* Subtle Decorative Wave Texture */}
-      <div className="absolute top-0 left-0 right-0 w-full overflow-hidden leading-none opacity-15 pointer-events-none">
-        <img src="/assets/wave_lines.png" alt="" className="w-full h-auto object-cover" />
+      <div className="absolute top-0 left-0 right-0 w-full overflow-hidden leading-none opacity-20 pointer-events-none">
+        <img src="/assets/wave_lines.png" alt="" className="w-full h-auto object-cover brightness-150" />
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10 space-y-6">

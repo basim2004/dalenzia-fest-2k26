@@ -157,43 +157,60 @@ export default function Navbar({ lang, setLang, currentPage = 'home', setCurrent
     }
   };
 
+  const isHomeHero = currentPage === 'home';
+
   return (
     <>
       <header
         className={`sticky top-0 z-50 transition-all duration-300 ${
-          scrolled
+          isHomeHero
+            ? scrolled
+              ? 'bg-[#4A0A15]/95 backdrop-blur-md shadow-lg py-2.5 border-b border-[#E6A916]/25'
+              : 'bg-gradient-to-b from-[#460914] to-[#510B17]/95 py-3 border-b border-[#E6A916]/15'
+            : scrolled
             ? 'bg-[#F7F3E9]/95 backdrop-blur-md shadow-md py-2.5 border-b border-[#A91F35]/15'
             : 'bg-[#F7F3E9] py-3 border-b border-[#A91F35]/10'
         }`}
       >
-        <div className="max-w-7xl mx-auto px-4 md:px-8 flex items-center justify-between">
+        <div className="max-w-7xl mx-auto px-4 md:px-8 flex items-center justify-between gap-2">
           {/* Left: Festival Identity Only (DALENZIA FEST) - strictly constrained */}
           <button
             onClick={handleLogoClick}
-            className="flex items-center group focus:outline-none cursor-pointer text-left shrink-0"
+            className="flex flex-col items-start group focus:outline-none cursor-pointer text-left shrink-0"
             title="Dalenzia Fest 2K26"
-            style={{ maxWidth: '145px', maxHeight: '36px' }}
+            style={{ maxWidth: '148px' }}
           >
             {/* Official Dalenzia Fest Logo - strictly bounded dimensions */}
             <div className="flex items-center justify-start overflow-hidden" style={{ maxHeight: '32px', maxWidth: '140px' }}>
               <img
-                src="/assets/dalenzia_fest_logo.png"
+                src={isHomeHero ? '/assets/brand/official_dalenzia_fest_gold.png' : '/assets/dalenzia_fest_logo.png'}
                 alt="Dalenzia Fest 2K26"
                 className="w-auto object-contain transition-transform group-hover:scale-105"
                 style={{
-                  maxHeight: '28px',
-                  maxWidth: '135px',
+                  maxHeight: '26px',
+                  maxWidth: '132px',
                   width: 'auto',
-                  height: '28px',
+                  height: '26px',
                   objectFit: 'contain',
                   display: 'block'
                 }}
               />
             </div>
+            {isHomeHero && (
+              <span className="text-[8px] font-black tracking-[0.28em] text-[#E6A916]/85 uppercase pl-0.5 leading-none mt-0.5">
+                FEST 2K26
+              </span>
+            )}
           </button>
 
           {/* Desktop Nav Links */}
-          <nav className="hidden lg:flex items-center gap-1 bg-white/70 backdrop-blur-sm px-4 py-1.5 rounded-full border border-[#A91F35]/15 shadow-sm">
+          <nav
+            className={`hidden lg:flex items-center gap-0.5 px-2.5 py-1.5 rounded-full backdrop-blur-md border transition-colors ${
+              isHomeHero
+                ? 'bg-white/10 border-[#E6A916]/25 shadow-inner'
+                : 'bg-white/75 border-[#A91F35]/15 shadow-sm'
+            }`}
+          >
             {navLinks.map((link) => {
               const isActive = currentPage === link.id;
               return (
@@ -203,8 +220,12 @@ export default function Navbar({ lang, setLang, currentPage = 'home', setCurrent
                     e.preventDefault();
                     handleLinkClick(link);
                   }}
-                  className={`px-3.5 py-1 text-xs font-semibold rounded-full transition-all cursor-pointer ${
-                    isActive
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-full transition-all cursor-pointer whitespace-nowrap ${
+                    isHomeHero
+                      ? isActive
+                        ? 'bg-white text-[#6A0F1F] font-bold shadow-sm'
+                        : 'text-[#F7F3E9]/90 hover:text-[#E6A916] hover:bg-white/10'
+                      : isActive
                       ? 'bg-[#A91F35] text-white shadow-sm'
                       : 'text-[#1c1917]/80 hover:text-[#A91F35] hover:bg-[#A91F35]/10'
                   }`}
@@ -222,7 +243,7 @@ export default function Navbar({ lang, setLang, currentPage = 'home', setCurrent
             <button
               type="button"
               onClick={handleRegisterClick}
-              className="hidden sm:inline-flex items-center gap-1.5 px-4 sm:px-5 py-2 rounded-full bg-[#E6A916] text-[#A91F35] hover:bg-[#ffd166] text-xs font-extrabold tracking-wide shadow-md transition-all active:scale-95 group cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-1.5 px-4 sm:px-5 py-2 rounded-full bg-[#E6A916] text-[#4B0B16] hover:bg-[#ffd166] text-xs font-extrabold tracking-wide shadow-md transition-all active:scale-95 group cursor-pointer whitespace-nowrap"
             >
               <span>Register Now</span>
               <ArrowUpRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
@@ -231,7 +252,11 @@ export default function Navbar({ lang, setLang, currentPage = 'home', setCurrent
             {/* Mobile Menu Button - aligned and compact */}
             <button
               onClick={() => setIsOpen(!isOpen)}
-              className="lg:hidden w-8 h-8 rounded-full bg-[#A91F35]/10 flex items-center justify-center text-[#A91F35] hover:bg-[#A91F35]/20 transition-colors focus:outline-none"
+              className={`lg:hidden w-8 h-8 rounded-full flex items-center justify-center transition-colors focus:outline-none ${
+                isHomeHero
+                  ? 'bg-white/10 border border-[#E6A916]/35 text-[#E6A916] hover:bg-white/20'
+                  : 'bg-[#A91F35]/10 text-[#A91F35] hover:bg-[#A91F35]/20'
+              }`}
               aria-label="Toggle Navigation"
             >
               {isOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
