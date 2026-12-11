@@ -52,7 +52,7 @@ export default function OffStageOperationsPanel({
   const [stages, setStages] = useState(() => festivalStore.getProgrammeStages());
   const [controllers, setControllers] = useState(() => festivalStore.getStageControllers());
   const [eligibleComps, setEligibleComps] = useState(() =>
-    festivalStore.getEligibleOffStageCompetitions({ categoryFilter: 'STUDENTS' })
+    festivalStore.getEligibleOffStageCompetitions({ categoryFilter: 'ALL' })
   );
 
   // Filters shared for scheduling & attendance reports
@@ -113,7 +113,7 @@ export default function OffStageOperationsPanel({
   const refreshAll = () => {
     setStages([...festivalStore.getProgrammeStages()]);
     setControllers([...festivalStore.getStageControllers()]);
-    setEligibleComps(festivalStore.getEligibleOffStageCompetitions({ categoryFilter: 'STUDENTS' }));
+    setEligibleComps(festivalStore.getEligibleOffStageCompetitions({ categoryFilter: 'ALL' }));
     try {
       const ov = festivalStore.getOffStageAttendanceOverview(filters, actorInfo);
       setOverview(ov);
@@ -700,6 +700,7 @@ export default function OffStageOperationsPanel({
             <option value="Sub Junior">Sub Junior</option>
             <option value="Junior">Junior</option>
             <option value="Senior">Senior</option>
+            <option value="General">General</option>
           </select>
 
           <select
@@ -991,7 +992,7 @@ export default function OffStageOperationsPanel({
                   {editingScheduleId ? 'Edit Off Stage Programme Schedule' : 'Schedule Existing Off Stage Competition'}
                 </h3>
                 <p className="text-[11px] text-stone-500">
-                  Category: STUDENTS • Type: OFF STAGE • Genuine Stage Management Integration
+                  Category: STUDENTS &amp; GENERAL • Type: OFF STAGE • Genuine Stage Management Integration
                 </p>
               </div>
               <button
@@ -1014,7 +1015,7 @@ export default function OffStageOperationsPanel({
               <form onSubmit={handleSaveSchedule} className="space-y-3 text-xs">
                 <div>
                   <label className="font-bold text-stone-700 block mb-1">
-                    Off Stage Competition (STUDENTS / OFF STAGE) *
+                    Off Stage Competition (STUDENTS / GENERAL — OFF STAGE) *
                   </label>
                   <select
                     required
@@ -1026,7 +1027,7 @@ export default function OffStageOperationsPanel({
                     <option value="">Select Existing Off Stage Competition</option>
                     {eligibleComps.map(c => (
                       <option key={c.competitionId} value={c.competitionId}>
-                        {c.code} — {c.name} ({c.ageCategory} • {c.participationType} • {c.registeredCount} Enrolled)
+                        {c.code} — {c.name} ({c.competitionCategory === 'GENERAL' ? 'General' : c.ageCategory} • {c.participationType} • {c.registeredCount} Enrolled)
                       </option>
                     ))}
                   </select>
@@ -1040,7 +1041,11 @@ export default function OffStageOperationsPanel({
                     </div>
                     <div>
                       <span className="text-stone-500 block">Competition Category</span>
-                      <strong>{selectedProgMeta.competitionCategory} ({selectedProgMeta.ageCategory})</strong>
+                      <strong>
+                        {selectedProgMeta.competitionCategory === 'GENERAL'
+                          ? 'GENERAL (Open)'
+                          : `${selectedProgMeta.competitionCategory} (${selectedProgMeta.ageCategory})`}
+                      </strong>
                     </div>
                     <div>
                       <span className="text-stone-500 block">Competition Type</span>

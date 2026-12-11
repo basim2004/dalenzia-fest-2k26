@@ -18097,17 +18097,21 @@ class FestivalStore {
         return String(c.competitionCategory || '').toUpperCase() === 'STUDENTS' ||
           ['Sub Junior', 'Junior', 'Senior'].includes(c.category);
       })
-      .map(c => ({
-        id: c.id,
-        competitionId: c.competitionId || c.id,
-        code: c.competitionCode || c.code,
-        name: c.competitionTitle || c.title,
-        competitionCategory: String(c.competitionCategory || 'STUDENTS').toUpperCase(),
-        ageCategory: c.studentAgeCategory || c.category || 'Students',
-        competitionType: 'OFF STAGE',
-        participationType: c.type || 'Individual',
-        registeredCount: this._resolveOffStageEnrolledParticipants(c).length
-      }));
+      .map(c => {
+        const tax = resolveCompetitionTaxonomy(c);
+        const isGeneral = tax.competitionCategory === 'GENERAL';
+        return {
+          id: c.id,
+          competitionId: c.competitionId || c.id,
+          code: c.competitionCode || c.code,
+          name: c.competitionTitle || c.title,
+          competitionCategory: isGeneral ? 'GENERAL' : 'STUDENTS',
+          ageCategory: isGeneral ? 'General' : (tax.studentAgeCategory || c.studentAgeCategory || c.category || 'Students'),
+          competitionType: 'OFF STAGE',
+          participationType: c.type || (isGeneral ? 'Group' : 'Individual'),
+          registeredCount: this._resolveOffStageEnrolledParticipants(c).length
+        };
+      });
   }
 
   _resolveOffStageEnrolledParticipants(compOrId) {
@@ -18151,7 +18155,9 @@ class FestivalStore {
         const leaderId = p.leaderStudentId || p.studentId || '';
         const stu = studentsById.get(leaderId) || studentsByChest.get(String(p.leaderChestNo || p.chestNo || '')) || null;
         const teamId = this._normalizeOfficialTeamId(p.teamId || stu?.teamId, p.teamName || stu?.teamName);
-        const dedupKey = teamId ? `GROUP::${teamId}` : `GROUP::${leaderId || p.id || idx}`;
+        const dedupKey = leaderId
+          ? `GROUP::${teamId || ''}::${leaderId}`
+          : (p.id ? `GROUP::${p.id}` : `GROUP::${teamId || idx}`);
         if (seenTeams.has(dedupKey)) return;
         seenTeams.add(dedupKey);
 
