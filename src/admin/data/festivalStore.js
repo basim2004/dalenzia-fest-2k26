@@ -395,7 +395,7 @@ export const INITIAL_STAGE_CONTROLLERS = [
     id: 'SC-01',
     stageId: 'STG-01',
     stageNumber: '01',
-    stageName: 'FAJR (فجر)',
+    stageName: 'Giza (الجيزة)',
     name: 'Usthad Salman Farisi',
     email: 'controller1@dalenziafest.in',
     username: 'stage01',
@@ -412,7 +412,7 @@ export const INITIAL_STAGE_CONTROLLERS = [
     id: 'SC-02',
     stageId: 'STG-02',
     stageNumber: '02',
-    stageName: 'UFUQ (أفق)',
+    stageName: 'Saqqara (سقارة)',
     name: 'Prof. Zakariyya Hudawi',
     email: 'controller2@dalenziafest.in',
     username: 'stage02',
@@ -428,6 +428,21 @@ export const INITIAL_STAGE_CONTROLLERS = [
 ];
 
 const DEMO_STAGE_CLEANUP_RE = /cordova grand stage|al-farabi heritage hall|ibn khaldun academic hall|media studio preview room|open amphitheatre/i;
+
+function normalizeOfficialStageName(rawName, stageId = '') {
+  const s = String(rawName || '').trim();
+  const low = s.toLowerCase();
+  const idUp = String(stageId || '').trim().toUpperCase();
+  if (low === 'fajr' || low === 'fajr (فجر)' || low === 'فجر' || low === 'giza' || low === 'giza (الجيزة)') {
+    return 'Giza';
+  }
+  if (low === 'ufuq' || low === 'ufuq (أفق)' || low === 'أفق' || low === 'saqqara' || low === 'saqqara (سقارة)') {
+    return 'Saqqara';
+  }
+  if (!s && idUp === 'STG-01') return 'Giza';
+  if (!s && idUp === 'STG-02') return 'Saqqara';
+  return s;
+}
 const CONFIRMED_DEMO_CONTROLLER_USERNAMES = new Set(['stage03', 'stage04', 'stage05']);
 const CONFIRMED_DEMO_CONTROLLER_LOGINS = new Set(['stage03@stagecontroller', 'stage04@stagecontroller', 'stage05@stagecontroller']);
 const CONFIRMED_DEMO_CONTROLLER_EMAILS = new Set(['controller3@dalenziafest.in', 'controller4@dalenziafest.in', 'controller5@dalenziafest.in']);
@@ -828,7 +843,7 @@ class FestivalStore {
 
       const cleanDate = String(c.date || '').trim();
       const cleanStart = String(c.startingTime || c.startTime || '').trim();
-      const venueName = String(c.venue || c.stage || '').trim();
+      const venueName = normalizeOfficialStageName(String(c.venue || c.stage || '').trim(), c.stageId);
       if (!c.scheduleManuallyConfigured || !cleanDate || !cleanStart || !venueName) return;
       if (DEMO_STAGE_CLEANUP_RE.test(venueName)) return;
 
@@ -845,6 +860,7 @@ class FestivalStore {
           name: venueName,
           shortName: venueName,
           venue: venueName,
+          arabicName: stageId === 'STG-02' ? 'سقارة' : 'الجيزة',
           type: 'Main Stage',
           capacity: 300,
           color: stageId === 'STG-02' ? '#E6A916' : '#A91F35',
@@ -935,11 +951,20 @@ class FestivalStore {
     let changed = false;
     cloudStages.forEach(cs => {
       if (!cs?.id) return;
+      const codeUp = String(cs.code || cs.id || '').trim().toUpperCase();
+      const normName = normalizeOfficialStageName(cs.name, codeUp);
+      const normalizedStage = {
+        ...cs,
+        name: normName,
+        shortName: normalizeOfficialStageName(cs.shortName || normName, codeUp),
+        venue: normalizeOfficialStageName(cs.venue || normName, codeUp),
+        arabicName: codeUp === 'STG-01' ? 'الجيزة' : (codeUp === 'STG-02' ? 'سقارة' : cs.arabicName || '')
+      };
       const prev = map.get(cs.id);
       const remoteTs = new Date(cs.updatedAt || cs.createdAt || 0).getTime();
       const localTs = prev ? new Date(prev.updatedAt || prev.createdAt || 0).getTime() : -1;
-      if (!prev || remoteTs >= localTs || JSON.stringify(prev) !== JSON.stringify({ ...prev, ...cs, syncedToFirebase: true })) {
-        map.set(cs.id, { ...(prev || {}), ...cs, syncedToFirebase: true });
+      if (!prev || remoteTs >= localTs || JSON.stringify(prev) !== JSON.stringify({ ...prev, ...normalizedStage, syncedToFirebase: true })) {
+        map.set(cs.id, { ...(prev || {}), ...normalizedStage, syncedToFirebase: true });
         changed = true;
       }
     });
@@ -959,13 +984,17 @@ class FestivalStore {
       const id = cc?.controllerId || cc?.id;
       if (!id) return;
       const prev = map.get(id);
+      const normStageLabel = cc.stageId === 'STG-01'
+        ? 'Giza (الجيزة)'
+        : (cc.stageId === 'STG-02' ? 'Saqqara (سقارة)' : normalizeOfficialStageName(cc.stageName, cc.stageId));
       const remoteTs = new Date(cc.updatedAt || cc.createdAt || 0).getTime();
       const localTs = prev ? new Date(prev.updatedAt || prev.createdAt || 0).getTime() : -1;
-      if (!prev || remoteTs >= localTs || prev.stageId !== cc.stageId || prev.name !== cc.name || prev.status !== cc.status) {
+      if (!prev || remoteTs >= localTs || prev.stageId !== cc.stageId || prev.name !== cc.name || prev.status !== cc.status || prev.stageName !== normStageLabel) {
         map.set(id, {
           ...(prev || {}),
           ...cc,
           id,
+          stageName: normStageLabel,
           password: prev?.password || cc.phone || '',
           initialPassword: prev?.initialPassword || cc.phone || '',
           syncedToFirebase: true
@@ -990,10 +1019,25 @@ class FestivalStore {
       if (!cs?.id) return;
       if (role === 'STAGE_CONTROLLER' && stageId && cs.stageId !== stageId) return;
       const prev = map.get(cs.id);
+      const mappedStageName = normalizeOfficialStageName(cs.stageName, cs.stageId);
+      const mappedVenue = normalizeOfficialStageName(cs.venue || mappedStageName, cs.stageId);
+      const stageCtrl = (this.data.stageControllers || []).find(
+        sc => sc && ((cs.stageId && sc.stageId === cs.stageId) || (cs.controllerId && sc.id === cs.controllerId))
+      );
+      const nextItem = {
+        ...(prev || {}),
+        ...cs,
+        stageName: mappedStageName || cs.stageName,
+        venue: mappedVenue || cs.venue,
+        controllerId: stageCtrl?.id || cs.controllerId || '',
+        controllerName: stageCtrl?.name || cs.controllerName || '',
+        controllerUsername: stageCtrl?.loginUsername || cs.controllerUsername || '',
+        syncedToFirebase: true
+      };
       const remoteTs = new Date(cs.updatedAt || cs.createdAt || 0).getTime();
       const localTs = prev ? new Date(prev.updatedAt || prev.createdAt || 0).getTime() : -1;
-      if (!prev || remoteTs >= localTs || JSON.stringify(prev) !== JSON.stringify({ ...prev, ...cs, syncedToFirebase: true })) {
-        map.set(cs.id, { ...(prev || {}), ...cs, syncedToFirebase: true });
+      if (!prev || remoteTs >= localTs || JSON.stringify(prev) !== JSON.stringify(nextItem)) {
+        map.set(cs.id, nextItem);
         changed = true;
       }
     });
@@ -1508,13 +1552,14 @@ class FestivalStore {
         })
         .map(sc => {
           const cleanStageName = DEMO_STAGE_CLEANUP_RE.test(String(sc.stageName || ''))
-            ? (sc.stageId === 'STG-01' ? 'FAJR (فجر)' : (sc.stageId === 'STG-02' ? 'UFUQ (أفق)' : 'Unassigned Stage'))
+            ? (sc.stageId === 'STG-01' ? 'Giza (الجيزة)' : (sc.stageId === 'STG-02' ? 'Saqqara (سقارة)' : 'Unassigned Stage'))
             : sc.stageName;
-          if (sc.stageId === 'STG-01' && /^stage\s*0?1$/i.test(String(cleanStageName || '').trim())) {
-            return { ...sc, stageName: 'FAJR (فجر)' };
+          const stLow = String(cleanStageName || '').trim().toLowerCase();
+          if (sc.stageId === 'STG-01' && (/^stage\s*0?1$/i.test(stLow) || stLow.includes('fajr') || stLow.includes('giza'))) {
+            return { ...sc, stageName: 'Giza (الجيزة)' };
           }
-          if (sc.stageId === 'STG-02' && /^stage\s*0?2$/i.test(String(cleanStageName || '').trim())) {
-            return { ...sc, stageName: 'UFUQ (أفق)' };
+          if (sc.stageId === 'STG-02' && (/^stage\s*0?2$/i.test(stLow) || stLow.includes('ufuq') || stLow.includes('saqqara'))) {
+            return { ...sc, stageName: 'Saqqara (سقارة)' };
           }
           return cleanStageName !== sc.stageName ? { ...sc, stageName: cleanStageName } : sc;
         });
@@ -1539,16 +1584,18 @@ class FestivalStore {
           const nameLower = String(s.name || '').trim().toLowerCase();
           const nextCtrlId = removedDemoControllerIds.has(String(s.assignedControllerId || '')) ? '' : s.assignedControllerId;
           let updated = nextCtrlId !== s.assignedControllerId ? { ...s, assignedControllerId: nextCtrlId } : s;
-          if (codeUpper === 'STG-01' && (nameLower === 'stage 01' || nameLower === 'stage 1' || nameLower === 'fajr')) {
-            updated = { ...updated, name: 'FAJR', arabicName: updated.arabicName || 'فجر', color: updated.color || '#A91F35' };
+          if (codeUpper === 'STG-01' && (nameLower === 'stage 01' || nameLower === 'stage 1' || nameLower === 'fajr' || nameLower === 'fajr (فجر)' || nameLower === 'giza')) {
+            updated = { ...updated, name: 'Giza', shortName: 'Giza', venue: 'Giza', arabicName: 'الجيزة', color: updated.color || '#A91F35' };
           }
-          if (codeUpper === 'STG-02' && (nameLower === 'stage 02' || nameLower === 'stage 2' || nameLower === 'ufuq')) {
-            updated = { ...updated, name: 'UFUQ', arabicName: updated.arabicName || 'أفق', color: updated.color || '#E6A916' };
+          if (codeUpper === 'STG-02' && (nameLower === 'stage 02' || nameLower === 'stage 2' || nameLower === 'ufuq' || nameLower === 'ufuq (أفق)' || nameLower === 'saqqara')) {
+            updated = { ...updated, name: 'Saqqara', shortName: 'Saqqara', venue: 'Saqqara', arabicName: 'سقارة', color: updated.color || '#E6A916' };
           }
           return updated;
         });
     }
     const remainingStageIds = new Set((currentData.programmeStages || []).map(s => s.id));
+    const ctrlByStageId = new Map((currentData.stageControllers || []).filter(c => c?.stageId).map(c => [c.stageId, c]));
+    const stageById = new Map((currentData.programmeStages || []).map(s => [s.id, s]));
     const scrubOrphanDemoStageLinks = (arr) => {
       if (!Array.isArray(arr)) return;
       arr.forEach(item => {
@@ -1556,6 +1603,9 @@ class FestivalStore {
         if (DEMO_STAGE_CLEANUP_RE.test(String(item.stage || ''))) item.stage = '';
         if (DEMO_STAGE_CLEANUP_RE.test(String(item.venue || ''))) item.venue = '';
         if (DEMO_STAGE_CLEANUP_RE.test(String(item.stageName || ''))) item.stageName = '';
+        if (item.stage) item.stage = normalizeOfficialStageName(item.stage, item.stageId);
+        if (item.venue) item.venue = normalizeOfficialStageName(item.venue, item.stageId);
+        if (item.stageName) item.stageName = normalizeOfficialStageName(item.stageName, item.stageId);
         if (['STG-03', 'STG-04', 'STG-05'].includes(String(item.stageId || '').toUpperCase()) && !remainingStageIds.has(item.stageId)) {
           item.stageId = '';
         }
@@ -1566,12 +1616,24 @@ class FestivalStore {
           item.controllerId = '';
           item.controllerName = '';
         }
+        // Keep stage controller aligned to whoever actively controls that stage
+        if (item.stageId && ('controllerId' in item || 'stageName' in item)) {
+          const stRef = stageById.get(item.stageId);
+          const ctrlRef = (stRef?.assignedControllerId ? currentData.stageControllers.find(c => c.id === stRef.assignedControllerId) : null) || ctrlByStageId.get(item.stageId);
+          if (ctrlRef) {
+            item.controllerId = ctrlRef.id;
+            item.controllerName = ctrlRef.name;
+            if ('controllerUsername' in item) item.controllerUsername = ctrlRef.loginUsername || item.controllerUsername;
+          }
+        }
       });
     };
     scrubOrphanDemoStageLinks(currentData.competitions);
     scrubOrphanDemoStageLinks(currentData.programmeAssignments);
     scrubOrphanDemoStageLinks(currentData.programmeSchedules);
     scrubOrphanDemoStageLinks(currentData.offStageSchedules);
+    scrubOrphanDemoStageLinks(currentData.onStageSchedules);
+    scrubOrphanDemoStageLinks(currentData.offStageAttendance);
     scrubOrphanDemoStageLinks(currentData.operationalActivities);
 
     if (!currentData.galleryCategories || !Array.isArray(currentData.galleryCategories) || currentData.galleryCategories.length === 0) {

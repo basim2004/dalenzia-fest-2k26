@@ -1254,11 +1254,14 @@ export default function OffStageOperationsPanel({
                       className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-[#FAF7F0]"
                     >
                       <option value="">Select Configured Stage</option>
-                      {activeStages.map(st => (
-                        <option key={st.id} value={st.id}>
-                          {st.code || st.id} — {st.name}
-                        </option>
-                      ))}
+                      {activeStages.map(st => {
+                        const stCtrl = activeControllers.find(c => c.id === st.assignedControllerId || c.stageId === st.id);
+                        return (
+                          <option key={st.id} value={st.id}>
+                            {st.code || st.id} — {st.name}{stCtrl ? ` (Controller: ${stCtrl.name})` : ''}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
 
@@ -1271,11 +1274,14 @@ export default function OffStageOperationsPanel({
                       className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-[#FAF7F0]"
                     >
                       <option value="">Select Active Stage Controller</option>
-                      {activeControllers.map(c => (
-                        <option key={c.id} value={c.id}>
-                          {c.name} ({c.loginUsername}){c.stageId ? ` • ${c.stageId}` : ''}
-                        </option>
-                      ))}
+                      {activeControllers.map(c => {
+                        const ctrlStage = activeStages.find(s => s.id === c.stageId || s.assignedControllerId === c.id);
+                        return (
+                          <option key={c.id} value={c.id}>
+                            {c.name} ({c.loginUsername}){ctrlStage ? ` • ${ctrlStage.name}` : c.stageId ? ` • ${c.stageId}` : ''}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
                 </div>

@@ -110,9 +110,9 @@ export const OFFICIAL_STAGES = [
     id: 'STG-01',
     code: 'STG-01',
     stageNumber: '01',
-    name: 'FAJR',
-    arabicName: 'فجر',
-    displayName: 'FAJR (فجر)',
+    name: 'Giza',
+    arabicName: 'الجيزة',
+    displayName: 'Giza (الجيزة)',
     color: '#A91F35',
     colorName: 'Deep Crimson'
   },
@@ -120,9 +120,9 @@ export const OFFICIAL_STAGES = [
     id: 'STG-02',
     code: 'STG-02',
     stageNumber: '02',
-    name: 'UFUQ',
-    arabicName: 'أفق',
-    displayName: 'UFUQ (أفق)',
+    name: 'Saqqara',
+    arabicName: 'سقارة',
+    displayName: 'Saqqara (سقارة)',
     color: '#E6A916',
     colorName: 'Golden Yellow'
   }

@@ -65,18 +65,18 @@ assert(!controllers.some((c) => /zainul abid|munir thangal|basheer hudawi/i.test
 assert.equal(controllers[0].name, 'Usthad Salman Farisi');
 assert.equal(controllers[1].name, 'Prof. Zakariyya Hudawi');
 
-// 2. Placeholder stage names removed, genuine FAJR & UFUQ + existing competitions/schedules preserved
+// 2. Placeholder stage names removed, legacy FAJR & UFUQ auto-migrated to Giza & Saqqara + existing competitions/schedules preserved
 const stages = festivalStore.getProgrammeStages();
-assert.equal(stages.length, 2, 'Only FAJR and UFUQ genuine stages should remain');
-assert(stages.some((s) => s.name === 'FAJR' && s.assignedControllerId === 'SC-01'));
-assert(stages.some((s) => s.name === 'UFUQ' && s.assignedControllerId === 'SC-02'));
+assert.equal(stages.length, 2, 'Only Giza and Saqqara genuine stages should remain');
+assert(stages.some((s) => s.name === 'Giza' && s.assignedControllerId === 'SC-01'));
+assert(stages.some((s) => s.name === 'Saqqara' && s.assignedControllerId === 'SC-02'));
 assert(!stages.some((s) => /cordova|al-farabi|ibn khaldun|media studio|open amphitheatre/i.test(`${s.name} ${s.venue}`)));
 
 // Competitions & schedules preserved while orphaned demo stage/venue references cleared
 const comps = festivalStore.getCompetitions();
 const tarteel = comps.find((c) => c.id === 'PRG-SUB-STG-01');
 const elocution = comps.find((c) => c.id === 'PRG-SUB-STG-02');
-assert(tarteel && tarteel.venue === 'FAJR', 'Genuine FAJR competition preserved');
+assert(tarteel && tarteel.venue === 'Giza', 'Genuine Giza competition preserved and migrated cleanly');
 assert(elocution && !elocution.venue, 'Competition master preserved while demo venue cleared');
 
 // 3. Deleted demo controllers cannot log in; genuine controllers still log in cleanly

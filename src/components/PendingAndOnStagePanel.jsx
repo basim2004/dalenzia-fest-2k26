@@ -744,9 +744,14 @@ export function OnStageSchedulingPanel({
                       className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-[#FAF7F0] font-semibold"
                     >
                       <option value="">Select Genuine Stage</option>
-                      {activeStages.map(s => (
-                        <option key={s.id} value={s.id}>{s.code || s.id} — {s.name}</option>
-                      ))}
+                      {activeStages.map(s => {
+                        const stCtrl = activeControllers.find(c => c.id === s.assignedControllerId || c.stageId === s.id);
+                        return (
+                          <option key={s.id} value={s.id}>
+                            {s.code || s.id} — {s.name}{stCtrl ? ` (Controller: ${stCtrl.name})` : ''}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
                   <div>
@@ -758,9 +763,14 @@ export function OnStageSchedulingPanel({
                       className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-[#FAF7F0] font-semibold"
                     >
                       <option value="">Select Active Stage Controller</option>
-                      {activeControllers.map(c => (
-                        <option key={c.id} value={c.id}>{c.name} ({c.stageName || c.stageId})</option>
-                      ))}
+                      {activeControllers.map(c => {
+                        const ctrlStage = activeStages.find(s => s.id === c.stageId || s.assignedControllerId === c.id);
+                        return (
+                          <option key={c.id} value={c.id}>
+                            {c.name} ({c.loginUsername}){ctrlStage ? ` • ${ctrlStage.name}` : ''}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
                 </div>

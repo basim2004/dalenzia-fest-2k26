@@ -23,10 +23,10 @@ const { festivalStore } = await import('../src/admin/data/festivalStore.js');
 const adminActor = { role: 'MAIN_ADMIN', name: 'Main Admin', id: 'ADMIN-01' };
 
 // Seed 2 genuine stages + 2 controllers
-const stFajr = { id: 'STG-01', code: 'STG-01', stageNumber: '01', name: 'FAJR', status: 'Active', assignedControllerId: 'SC-01' };
-const stUfuq = { id: 'STG-02', code: 'STG-02', stageNumber: '02', name: 'UFUQ', status: 'Active', assignedControllerId: 'SC-02' };
-const ctrl1 = { id: 'SC-01', name: 'Controller One', username: 'stage01', loginUsername: 'stage01@stagecontroller', stageId: 'STG-01', stageName: 'FAJR', status: 'Active' };
-const ctrl2 = { id: 'SC-02', name: 'Controller Two', username: 'stage02', loginUsername: 'stage02@stagecontroller', stageId: 'STG-02', stageName: 'UFUQ', status: 'Active' };
+const stFajr = { id: 'STG-01', code: 'STG-01', stageNumber: '01', name: 'Giza', status: 'Active', assignedControllerId: 'SC-01' };
+const stUfuq = { id: 'STG-02', code: 'STG-02', stageNumber: '02', name: 'Saqqara', status: 'Active', assignedControllerId: 'SC-02' };
+const ctrl1 = { id: 'SC-01', name: 'basim', username: 'stage01', loginUsername: 'stage01@stagecontroller', stageId: 'STG-01', stageName: 'Giza', status: 'Active' };
+const ctrl2 = { id: 'SC-02', name: 'aslam', username: 'stage02', loginUsername: 'stage02@stagecontroller', stageId: 'STG-02', stageName: 'Saqqara', status: 'Active' };
 festivalStore.data.programmeStages = [stFajr, stUfuq];
 festivalStore.data.stageControllers = [ctrl1, ctrl2];
 

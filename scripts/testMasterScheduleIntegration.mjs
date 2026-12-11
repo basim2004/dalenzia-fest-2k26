@@ -499,9 +499,9 @@ async function runTests() {
       }
     ], { allowRemoteDeletion: false });
 
-    assert.equal(festivalStore.getProgrammeStages().some(s => s.name === 'FAJR'), true);
+    assert.equal(festivalStore.getProgrammeStages().some(s => s.name === 'Giza'), true);
     const recoveredSchedules = festivalStore.getOffStageSchedules({}, ADMIN_ACTOR);
-    assert.equal(recoveredSchedules.some(s => s.programmeCode === 'SUB-OFF-06' && s.endingTime === '09:30 PM'), true);
+    assert.equal(recoveredSchedules.some(s => s.programmeCode === 'SUB-OFF-06' && s.endingTime === '09:30 PM' && s.stageName === 'Giza'), true);
   });
 
   console.log(`\nALL ${passed}/14 MASTER SCHEDULE INTEGRATION CHECKS PASSED!\n`);
