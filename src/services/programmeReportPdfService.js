@@ -1,5 +1,6 @@
 // Printable PDF & CSV Export Service for Central Programme Management & Allocations
 import { jsPDF } from 'jspdf';
+import { normalizeOfficialPdfTeamName, pdfSafeText } from './dalenziaPdfReportService.js';
 
 function addHeader(doc, title, subtitle) {
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -16,11 +17,11 @@ function addHeader(doc, title, subtitle) {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(253, 230, 138);
-  doc.text(title, 14, 18);
+  doc.text(pdfSafeText(title), 14, 18);
 
   doc.setFontSize(7.5);
   doc.setTextColor(100, 95, 90);
-  doc.text(`${subtitle} | Generated: ${new Date().toLocaleString()}`, 14, 31);
+  doc.text(`${pdfSafeText(subtitle)} | Generated: ${new Date().toLocaleString()}`, 14, 31);
   return 37;
 }
 
@@ -46,9 +47,10 @@ export function exportStudentProgrammesPdf({
   let currentCat = '';
 
   studentRows.forEach((row) => {
-    if (row.teamName !== currentTeam) {
+    const cleanRowTeam = normalizeOfficialPdfTeamName(row.teamName, row.teamId) || row.teamName || '';
+    if (cleanRowTeam !== currentTeam) {
       y = checkPageBreak(doc, y, 16);
-      currentTeam = row.teamName;
+      currentTeam = cleanRowTeam;
       currentCat = '';
       doc.setFillColor(169, 31, 53);
       doc.roundedRect(14, y, 182, 7, 1.5, 1.5, 'F');
@@ -125,7 +127,7 @@ export function exportProgrammeDirectoryPdf({
   programmes.forEach((p, idx) => {
     const typeLabel = p.programmeType === 'ON_STAGE' ? 'ON STAGE' : p.programmeType === 'OFF_STAGE' ? 'OFF STAGE' : 'GENERAL';
     const studentText = (p.assignedStudents || []).length > 0
-      ? p.assignedStudents.map((s) => `${s.studentName} (${s.teamName}, ${s.chestNo})`).join(', ')
+      ? p.assignedStudents.map((s) => `${s.studentName} (${normalizeOfficialPdfTeamName(s.teamName, s.teamId) || '-'}, ${s.chestNo})`).join(', ')
       : 'No students assigned yet';
 
     const lines = doc.splitTextToSize(studentText, 174);
@@ -164,8 +166,9 @@ export function exportGeneralRosterPdf({
   rosterRows = [],
   filename = 'Dalenzia_2K26_General_Programmes_Roster.pdf'
 }) {
+  const cleanTeam = normalizeOfficialPdfTeamName(teamName) || teamName;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  let y = addHeader(doc, `${teamName} — General Programmes Roster (${rosterRows.length} Members)`, 'Official Serial Order');
+  let y = addHeader(doc, `${cleanTeam} — General Programmes Roster (${rosterRows.length} Members)`, 'Official Serial Order');
 
   rosterRows.forEach((r) => {
     const text = r.assignedGeneralProgrammes?.length

@@ -37,11 +37,48 @@ let cachedLogoDataUrl = null;
  * Strip non-WinAnsi glyphs (e.g. Malayalam parentheticals) so jsPDF built-in fonts
  * render crisp, selectable typography without encoding artifacts.
  */
+export function normalizeOfficialPdfTeamName(rawName, teamId = '') {
+  const s = String(rawName || '').trim().toLowerCase();
+  const idLow = String(teamId || '').trim().toLowerCase();
+  if (idLow === 'team-1' || s.includes('dazzler') || s.includes('victoria') || s.includes('najmova') || s === 'team 1') {
+    return 'NAJMOVA';
+  }
+  if (idLow === 'team-2' || s.includes('dynamo') || s.includes('phoenix') || s.includes('hikmora') || s === 'team 2') {
+    return 'HIKMORA';
+  }
+  return String(rawName || '')
+    .replace(/\b(dazzlers|victoria)\b/gi, 'NAJMOVA')
+    .replace(/\b(dynamos|phoenix)\b/gi, 'HIKMORA')
+    .trim();
+}
+
+export function normalizeOfficialPdfStageName(rawVenue, stageId = '') {
+  const s = String(rawVenue || '').trim();
+  const low = s.toLowerCase();
+  const idUp = String(stageId || '').trim().toUpperCase();
+  if (low === 'fajr' || low === 'fajr (فجر)' || low === 'فجر' || low === 'giza' || low === 'giza (الجيزة)') {
+    return 'Giza';
+  }
+  if (low === 'ufuq' || low === 'ufuq (أفق)' || low === 'أفق' || low === 'saqqara' || low === 'saqqara (سقارة)') {
+    return 'Saqqara';
+  }
+  if (!s && idUp === 'STG-01') return 'Giza';
+  if (!s && idUp === 'STG-02') return 'Saqqara';
+  return s
+    .replace(/\bfajr\b/gi, 'Giza')
+    .replace(/\bufuq\b/gi, 'Saqqara')
+    .trim();
+}
+
 export function pdfSafeText(val, fallback = '') {
   if (val === null || val === undefined) return fallback;
   let str = String(val)
     .replace(/\([^)]*[\u0D00-\u0D7F][^)]*\)/g, '')
     .replace(/[\u0D00-\u0D7F]+/g, '')
+    .replace(/\b(dazzlers|victoria)\b/gi, 'NAJMOVA')
+    .replace(/\b(dynamos|phoenix)\b/gi, 'HIKMORA')
+    .replace(/\bfajr\b/gi, 'Giza')
+    .replace(/\bufuq\b/gi, 'Saqqara')
     .replace(/[–—]/g, '-')
     .replace(/[‘’]/g, "'")
     .replace(/[“”]/g, '"')
@@ -1271,9 +1308,18 @@ export async function generateDalenziaPortalReportPdf({
 
 const normalizeTeamScope = (participants = [], teamId = null) => {
   const list = Array.isArray(participants) ? participants : [];
-  if (!teamId) return list;
+  const mapped = list.map((p) => ({
+    ...p,
+    teamName: normalizeOfficialPdfTeamName(p?.teamName, p?.teamId) || p?.teamName || ''
+  }));
+  if (!teamId) return mapped;
   const target = String(teamId).trim().toLowerCase();
-  return list.filter((p) => String(p.teamId || '').trim().toLowerCase() === target);
+  const targetTeamName = normalizeOfficialPdfTeamName('', target);
+  return mapped.filter((p) => {
+    const pTeamId = String(p.teamId || '').trim().toLowerCase();
+    if (pTeamId === target) return true;
+    return targetTeamName && normalizeOfficialPdfTeamName(p.teamName, p.teamId) === targetTeamName;
+  });
 };
 
 const formatClassLabel = (comp = {}) => {
@@ -1382,8 +1428,9 @@ export async function generateCompetitionParticipationPdf({
         : { label: 'Squad Split', value: `${dazzlersCnt} / ${dynamosCnt}`, sub: 'NAJMOVA / HIKMORA', accent: 'gold' }
     ]);
 
-    const venueInfo = comp.venue || comp.date
-      ? `${comp.venue || 'Venue TBA'}${comp.date ? ` • ${comp.date}${comp.time ? ` (${comp.time})` : ''}` : ''}`
+    const cleanVenue = normalizeOfficialPdfStageName(comp.venue || comp.stage, comp.stageId);
+    const venueInfo = cleanVenue || comp.date
+      ? `${cleanVenue || 'Venue TBA'}${comp.date ? ` • ${comp.date}${comp.time ? ` (${comp.time})` : ''}` : ''}`
       : 'Schedule Pending';
     drawSectionHeader(ctx, `${comp._title} (${comp._code})`, `${pts.length} Participant(s)  |  ${venueInfo}`);
 
@@ -1400,7 +1447,7 @@ export async function generateCompetitionParticipationPdf({
         sl: `${idx + 1}`,
         chest: pt.chestNo || pt.studentId || '-',
         name: pt.name || '-',
-        team: pt.teamName || teamName || '-',
+        team: normalizeOfficialPdfTeamName(pt.teamName || teamName, pt.teamId) || '-',
         category: pt.category || pt.classCategory || comp._category || '-',
         status: pt.status || 'Enrolled'
       })),
@@ -1433,15 +1480,15 @@ export async function generateCompetitionParticipationPdf({
         ],
         rows: [
           ...scopedComps.map((c) => {
-            const dz = c._scopedParticipants.filter((p) => p.teamId === 'team-1').length;
-            const dy = c._scopedParticipants.filter((p) => p.teamId === 'team-2').length;
+            const dz = c._scopedParticipants.filter((p) => p.teamId === 'team-1' || normalizeOfficialPdfTeamName(p.teamName, p.teamId) === 'NAJMOVA').length;
+            const dy = c._scopedParticipants.filter((p) => p.teamId === 'team-2' || normalizeOfficialPdfTeamName(p.teamName, p.teamId) === 'HIKMORA').length;
             return {
               code: c._code,
               title: c._title,
               cls: c._cls,
               category: c._category,
               total: `${c._scopedParticipants.length}`,
-              split: teamId ? `${c._scopedParticipants.length}` : `${dz} Dz / ${dy} Dy`
+              split: teamId ? `${c._scopedParticipants.length}` : `${dz} NAJ / ${dy} HIK`
             };
           }),
           {
@@ -1493,7 +1540,7 @@ export async function generateCompetitionParticipationPdf({
               sl: `${idx + 1}`,
               chest: pt.chestNo || pt.studentId || '-',
               name: pt.name || '-',
-              team: pt.teamName || teamName || '-',
+              team: normalizeOfficialPdfTeamName(pt.teamName || teamName, pt.teamId) || '-',
               category: pt.category || pt.classCategory || comp._category || '-'
             })),
             repeatSectionTitle: `${comp._code} - ${comp._title}`,
@@ -1563,7 +1610,10 @@ export async function generateTeamWiseParticipationPdf({
   });
 
   const teamRows = (teams || []).map((team) => {
-    const tStudents = (students || []).filter((s) => s.teamId === team.id);
+    const canonTeamName = normalizeOfficialPdfTeamName(team.name || team.teamName, team.id);
+    const tStudents = (students || []).filter(
+      (s) => s.teamId === team.id || normalizeOfficialPdfTeamName(s.teamName, s.teamId) === canonTeamName
+    );
     let entries = 0;
     let stage = 0;
     let offStage = 0;
@@ -1576,7 +1626,7 @@ export async function generateTeamWiseParticipationPdf({
       else if (cls === 'GENERAL') general += pts.length;
       else stage += pts.length;
     });
-    return { team, tStudents, entries, stage, offStage, general };
+    return { team: { ...team, name: canonTeamName, displayName: canonTeamName }, tStudents, entries, stage, offStage, general };
   });
 
   const grandStudents = teamRows.reduce((s, r) => s + r.tStudents.length, 0);
@@ -1711,8 +1761,8 @@ export async function generateCategoryWiseParticipationPdf({
     const catComps = (competitions || []).filter((c) => String(c.category || '').toLowerCase() === cat.toLowerCase());
     const catStudents = (students || []).filter((s) => String(s.classCategory || s.category || '').toLowerCase() === cat.toLowerCase());
     const pts = catComps.flatMap((c) => c.participants || []);
-    const dz = pts.filter((p) => p.teamId === 'team-1').length;
-    const dy = pts.filter((p) => p.teamId === 'team-2').length;
+    const dz = pts.filter((p) => p.teamId === 'team-1' || normalizeOfficialPdfTeamName(p.teamName, p.teamId) === 'NAJMOVA').length;
+    const dy = pts.filter((p) => p.teamId === 'team-2' || normalizeOfficialPdfTeamName(p.teamName, p.teamId) === 'HIKMORA').length;
     return { cat, catComps, catStudents, totalEntries: pts.length, dz, dy };
   });
 
@@ -1777,7 +1827,7 @@ export async function generateCategoryWiseParticipationPdf({
           title: c.title || c.competitionTitle || '-',
           cls: formatClassLabel(c),
           cnt: `${pts.length}`,
-          roster: pts.length > 0 ? pts.map((p) => `${p.chestNo} ${p.name} (${p.teamName || '-'})`).join(', ') : 'None Enrolled'
+          roster: pts.length > 0 ? pts.map((p) => `${p.chestNo} ${p.name} (${normalizeOfficialPdfTeamName(p.teamName, p.teamId) || '-'})`).join(', ') : 'None Enrolled'
         };
       }),
       repeatSectionTitle: `${group.cat} Competitions`,
@@ -1885,7 +1935,7 @@ export async function generateStudentWiseParticipationPdf({
           title: c.title || c.competitionTitle || '-',
           cls: formatClassLabel(c),
           category: c.category || '-',
-          venue: c.venue || c.date || 'TBA',
+          venue: normalizeOfficialPdfStageName(c.venue || c.stage, c.stageId) || c.date || 'TBA',
           status: resultLabel
         };
       }),
@@ -1901,7 +1951,7 @@ export async function generateStudentWiseParticipationPdf({
         sl: `${idx + 1}`,
         chest: stu.chestNo || '-',
         name: stu.name || '-',
-        team: stu.teamName || teamName || '-',
+        team: normalizeOfficialPdfTeamName(stu.teamName || teamName, stu.teamId) || '-',
         cat: stu.classCategory || stu.category || '-',
         cnt: `${stuComps.length}`,
         items: stuComps.length > 0

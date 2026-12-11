@@ -442,7 +442,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
       `"${c.title}"`,
       `"${c.category}"`,
       `"${c.type}"`,
-      `"${c.venue || 'Not Configured'}"`,
+      `"${String(c.venue || c.stage || 'Not Configured').replace(/\bfajr\b/gi, 'Giza').replace(/\bufuq\b/gi, 'Saqqara')}"`,
       `"${c.date || 'Not Scheduled'}"`,
       `"${c.time || 'Not Scheduled'}"`,
       c.registeredCount,
@@ -512,7 +512,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
           {[
             { id: 'registration', label: 'Registration Monitoring', icon: UserCheck },
             { id: 'overview', label: 'Dashboard & Classification Metrics', icon: Trophy },
-            { id: 'charter', label: 'Programme Chart & Charter (77)', icon: BookOpen },
+            { id: 'charter', label: `Programme Chart & Charter (${charterStats?.total || competitions.length || 78})`, icon: BookOpen },
             { id: 'judges', label: 'Adjudicator & Rubric Sync', icon: Shield },
             { id: 'reports', label: 'Official Reports', icon: FileText }
           ].map(tab => {
@@ -662,7 +662,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                   <span className="text-xs text-stone-500 font-medium">Pages 5–8</span>
                 </div>
                 <h2 className="text-lg font-bold text-stone-900 mt-1 font-serif">
-                  Programme Master Definitions (77 Items)
+                  Programme Master Definitions ({charterStats?.total || competitions.length || 78} Items)
                 </h2>
                 <p className="text-xs text-stone-600 mt-0.5">
                   Standardized festival programmes available to be activated into live competitions by Main Admin and Festival Convener.
@@ -691,7 +691,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                 }`}
               >
                 <div className="text-[10px] uppercase font-bold text-stone-500 tracking-wider">All Definitions</div>
-                <div className="text-xl font-black text-stone-900 font-mono mt-1">77</div>
+                <div className="text-xl font-black text-stone-900 font-mono mt-1">{charterStats?.total || competitions.length || 78}</div>
                 <div className="text-[10px] text-stone-500 mt-0.5">Updated Charter Master</div>
               </div>
 
