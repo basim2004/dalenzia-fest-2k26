@@ -1452,11 +1452,12 @@ export async function syncStagesAndOffStageRegistryToConfig({
   stages = [],
   stageControllers = [],
   offStageSchedules = [],
+  onStageSchedules = [],
   offStageAttendance = []
 } = {}) {
   const mock = getMockFirestoreAdapter();
   if (mock?.syncStagesRegistryConfig) {
-    return mock.syncStagesRegistryConfig({ stages, stageControllers, offStageSchedules, offStageAttendance });
+    return mock.syncStagesRegistryConfig({ stages, stageControllers, offStageSchedules, onStageSchedules, offStageAttendance });
   }
   try {
     if (isIsolatedTestEnv() || !db) return { success: false };
@@ -1470,11 +1471,13 @@ export async function syncStagesAndOffStageRegistryToConfig({
       ...rest
     }) => rest);
     const cleanSchedules = Array.isArray(offStageSchedules) ? offStageSchedules : [];
+    const cleanOnStageSchedules = Array.isArray(onStageSchedules) ? onStageSchedules : [];
     const cleanAttendance = Array.isArray(offStageAttendance) ? offStageAttendance : [];
     await setDoc(doc(db, COLLECTIONS.CONFIG, 'stages_offstage_registry'), {
       stages: cleanStages,
       stageControllers: cleanCtrls,
       offStageSchedules: cleanSchedules,
+      onStageSchedules: cleanOnStageSchedules,
       offStageAttendance: cleanAttendance,
       updatedAt: new Date().toISOString(),
       syncedAt: serverTimestamp()

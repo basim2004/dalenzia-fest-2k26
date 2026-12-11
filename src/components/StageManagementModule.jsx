@@ -23,11 +23,15 @@ import {
 import { festivalStore } from '../admin/data/festivalStore';
 import { OFFICIAL_STAGES } from '../admin/data/officialCharterData';
 import OffStageOperationsPanel from './OffStageOperationsPanel';
+import { PendingStageProgrammesPanel, OnStageSchedulingPanel } from './PendingAndOnStagePanel';
 
 export default function StageManagementModule({ actorSession = null, portalRole = 'MAIN_ADMIN' }) {
   const [stages, setStages] = useState(() => festivalStore.getProgrammeStages());
   const [controllers, setControllers] = useState(() => festivalStore.getStageControllers());
-  const [activeSection, setActiveSection] = useState('stages'); // 'stages' | 'controllers' | 'rules'
+  const [pendingSummary, setPendingSummary] = useState(() => festivalStore.getPendingStageProgrammes());
+  const [preselectedOffStageCompId, setPreselectedOffStageCompId] = useState('');
+  const [preselectedOnStageCompId, setPreselectedOnStageCompId] = useState('');
+  const [activeSection, setActiveSection] = useState('stages'); // 'stages' | 'controllers' | 'rules' | 'pending_programmes' | 'offstage_scheduling' | 'onstage_scheduling' | 'offstage_attendance'
   const [toast, setToast] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -85,6 +89,7 @@ export default function StageManagementModule({ actorSession = null, portalRole 
     const nextCtrls = [...festivalStore.getStageControllers()];
     setStages(nextStages);
     setControllers(nextCtrls);
+    setPendingSummary(festivalStore.getPendingStageProgrammes());
   };
 
   useEffect(() => {
@@ -398,7 +403,9 @@ export default function StageManagementModule({ actorSession = null, portalRole 
           { id: 'stages', label: `Stage Configuration (${stages.length})`, icon: Layers },
           { id: 'controllers', label: `Controller Accounts (${controllers.length})`, icon: Shield },
           { id: 'rules', label: 'Stage Rules & Instructions', icon: FileText },
-          { id: 'offstage_scheduling', label: 'Off Stage Programme Scheduling', icon: Calendar },
+          { id: 'offstage_scheduling', label: `Off Stage Scheduling (${pendingSummary.offStageScheduledCount}/${pendingSummary.offStageTotal})`, icon: Calendar },
+          { id: 'onstage_scheduling', label: `On Stage Scheduling (${pendingSummary.onStageScheduledCount}/${pendingSummary.onStageTotal})`, icon: Mic2 },
+          { id: 'pending_programmes', label: `Pending Programmes (${pendingSummary.totalPending})`, icon: AlertCircle },
           { id: 'offstage_attendance', label: 'Stage Attendance Reports & PDFs', icon: ClipboardCheck }
         ].map(tab => {
           const Icon = tab.icon;
@@ -676,11 +683,40 @@ export default function StageManagementModule({ actorSession = null, portalRole 
         </div>
       )}
 
-      {/* TAB 4 & 5: OFF STAGE PROGRAMME SCHEDULING & STAGE ATTENDANCE REPORTS */}
+      {/* TAB 4 & 7: OFF STAGE PROGRAMME SCHEDULING & STAGE ATTENDANCE REPORTS */}
       {(activeSection === 'offstage_scheduling' || activeSection === 'offstage_attendance') && (
         <OffStageOperationsPanel
           actorInfo={actorInfo}
           initialSubView={activeSection === 'offstage_attendance' ? 'attendance' : 'scheduling'}
+          initialScheduleCompId={preselectedOffStageCompId}
+          onClearInitialScheduleCompId={() => setPreselectedOffStageCompId('')}
+          onNavigatePending={() => setActiveSection('pending_programmes')}
+        />
+      )}
+
+      {/* TAB 5: ON STAGE PROGRAMME SCHEDULING */}
+      {activeSection === 'onstage_scheduling' && (
+        <OnStageSchedulingPanel
+          actorInfo={actorInfo}
+          initialScheduleCompId={preselectedOnStageCompId}
+          onClearInitialScheduleCompId={() => setPreselectedOnStageCompId('')}
+          onNavigatePending={() => setActiveSection('pending_programmes')}
+        />
+      )}
+
+      {/* TAB 6: PENDING PROGRAMMES (OFF STAGE & ON STAGE) */}
+      {activeSection === 'pending_programmes' && (
+        <PendingStageProgrammesPanel
+          onScheduleProgramme={(item) => {
+            const targetId = item?.competitionId || item?.id || '';
+            if (item?.competitionType === 'OFF STAGE') {
+              setPreselectedOffStageCompId(targetId);
+              setActiveSection('offstage_scheduling');
+            } else {
+              setPreselectedOnStageCompId(targetId);
+              setActiveSection('onstage_scheduling');
+            }
+          }}
         />
       )}
 

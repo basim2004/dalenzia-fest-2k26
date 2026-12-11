@@ -49,7 +49,8 @@ export default function CompetitionJudgeControlPanel({
   onDataChanged,
   showToast,
   defaultExpandedId = null,
-  filterFocus = 'all'
+  filterFocus = 'all',
+  emptyMessage = ''
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
@@ -107,6 +108,7 @@ export default function CompetitionJudgeControlPanel({
           aggregationMode: comp.aggregationMode || 'average'
         });
         const poster = safePosters.find(p => p.competitionId === compId || p.competitionCode === comp.competitionCode);
+        const scheduleRecord = festivalStore.getCompetitionScheduleRecord(comp);
 
         return {
           comp,
@@ -122,7 +124,8 @@ export default function CompetitionJudgeControlPanel({
           wfStatus,
           calcStatus,
           agg,
-          poster
+          poster,
+          scheduleRecord
         };
       });
   }, [assignments, safeJudges, safeEvaluations, safePosters]);
@@ -288,7 +291,7 @@ export default function CompetitionJudgeControlPanel({
       {/* Competition List */}
       {filteredCompetitions.length === 0 ? (
         <div className="p-8 rounded-2xl bg-stone-50 border border-stone-200 text-center text-xs text-stone-500">
-          No competitions match the selected filters.
+          {emptyMessage || 'No competitions match the selected filters.'}
         </div>
       ) : (
         <div className="space-y-3.5">
@@ -306,7 +309,8 @@ export default function CompetitionJudgeControlPanel({
               wfStatus,
               calcStatus,
               agg,
-              poster
+              poster,
+              scheduleRecord
             } = item;
 
             const isExpanded = Boolean(expandedIds[compId]);
@@ -354,6 +358,15 @@ export default function CompetitionJudgeControlPanel({
                       <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-stone-100 text-stone-700 border border-stone-200">
                         {participationLabel} ({isGroup ? '15/10/5 pts' : '5/3/1 pts'})
                       </span>
+                      {scheduleRecord ? (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                          {scheduleRecord.stageName} • {scheduleRecord.date} • {scheduleRecord.timeDisplay}
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                          Not Scheduled Yet
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-stone-600">

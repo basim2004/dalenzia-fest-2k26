@@ -719,6 +719,7 @@ const INITIAL_DATA = {
   stageDrawResults: [],
   stageCallingRecords: [],
   offStageSchedules: [],
+  onStageSchedules: [],
   offStageAttendance: [],
   teamLeaders: INITIAL_TEAM_LEADERS,
   stageControllers: INITIAL_STAGE_CONTROLLERS,
@@ -815,6 +816,7 @@ class FestivalStore {
     if (!targetData) return false;
     if (!Array.isArray(targetData.programmeStages)) targetData.programmeStages = [];
     if (!Array.isArray(targetData.offStageSchedules)) targetData.offStageSchedules = [];
+    if (!Array.isArray(targetData.onStageSchedules)) targetData.onStageSchedules = [];
     if (!Array.isArray(targetData.stageControllers)) targetData.stageControllers = [];
 
     let changed = false;
@@ -823,7 +825,6 @@ class FestivalStore {
       if (!c) return;
       const taxCls = normalizeClassification(c.classification || c.format, c.category);
       const isOffStage = taxCls === 'Off Stage' || String(c.competitionCode || c.code || '').toUpperCase().includes('-OFF-');
-      if (!isOffStage) return;
 
       const cleanDate = String(c.date || '').trim();
       const cleanStart = String(c.startingTime || c.startTime || '').trim();
@@ -861,7 +862,8 @@ class FestivalStore {
 
       const compId = c.competitionId || c.id;
       const compCode = c.competitionCode || c.code;
-      const existingSch = targetData.offStageSchedules.find(
+      const targetArray = isOffStage ? targetData.offStageSchedules : targetData.onStageSchedules;
+      const existingSch = targetArray.find(
         s => s && (s.programmeId === compId || s.assignmentId === c.id || (compCode && s.programmeCode === compCode))
       );
       if (!existingSch) {
@@ -870,16 +872,16 @@ class FestivalStore {
         ) || targetData.stageControllers[0] || null;
         const cleanRep = String(c.reportingTime || cleanStart).trim();
         const cleanEnd = String(c.endingTime || c.endTime || '').trim();
-        const scheduleId = `OSSCH-${String(compCode || compId).replace(/[^A-Za-z0-9_-]/g, '_')}`;
-        targetData.offStageSchedules.push({
+        const scheduleId = `${isOffStage ? 'OSSCH' : 'ONSCH'}-${String(compCode || compId).replace(/[^A-Za-z0-9_-]/g, '_')}`;
+        targetArray.push({
           id: scheduleId,
           programmeId: compId,
           assignmentId: c.id,
           programmeName: c.competitionTitle || c.title || c.name,
           programmeCode: compCode,
-          competitionCategory: c.competitionCategory || 'STUDENTS',
+          competitionCategory: c.competitionCategory || (normalizeCategoryName(c.category) === 'General' ? 'GENERAL' : 'STUDENTS'),
           ageCategory: c.studentAgeCategory || c.category || 'Students',
-          competitionType: 'OFF STAGE',
+          competitionType: isOffStage ? 'OFF STAGE' : 'ON STAGE',
           participationType: c.type || 'Individual',
           date: normalizeOffStageScheduleDate(cleanDate) || cleanDate,
           reportingTime: cleanRep,
@@ -897,7 +899,7 @@ class FestivalStore {
           controllerId: ctrlObj?.id || '',
           controllerName: ctrlObj?.name || 'Stage Controller',
           controllerUsername: ctrlObj?.loginUsername || '',
-          serialNumber: targetData.offStageSchedules.length + 1,
+          serialNumber: targetArray.length + 1,
           specialInstructions: c.instructions || '',
           status: c.status === 'Draft' ? 'Scheduled' : (c.status || 'Scheduled'),
           createdBy: 'Firebase Recovery',
@@ -918,6 +920,7 @@ class FestivalStore {
       stages: this.data.programmeStages || [],
       stageControllers: this.data.stageControllers || [],
       offStageSchedules: this.data.offStageSchedules || [],
+      onStageSchedules: this.data.onStageSchedules || [],
       offStageAttendance: this.data.offStageAttendance || []
     }).then((res) => {
       if (res?.success) {
@@ -978,9 +981,10 @@ class FestivalStore {
     return changed;
   }
 
-  _mergeCloudOffStageSchedules(cloudSchedules = [], role = '', stageId = '') {
+  _mergeCloudScheduleArray(listKey, cloudSchedules = [], role = '', stageId = '') {
     if (!Array.isArray(cloudSchedules) || cloudSchedules.length === 0) return false;
-    const map = new Map((this.data.offStageSchedules || []).map(s => [s.id, s]));
+    const current = Array.isArray(this.data[listKey]) ? this.data[listKey] : [];
+    const map = new Map(current.map(s => [s.id, s]));
     let changed = false;
     cloudSchedules.forEach(cs => {
       if (!cs?.id) return;
@@ -994,11 +998,19 @@ class FestivalStore {
       }
     });
     if (changed) {
-      this.data.offStageSchedules = Array.from(map.values());
+      this.data[listKey] = Array.from(map.values());
       this.saveData();
       this._notify();
     }
     return changed;
+  }
+
+  _mergeCloudOffStageSchedules(cloudSchedules = [], role = '', stageId = '') {
+    return this._mergeCloudScheduleArray('offStageSchedules', cloudSchedules, role, stageId);
+  }
+
+  _mergeCloudOnStageSchedules(cloudSchedules = [], role = '', stageId = '') {
+    return this._mergeCloudScheduleArray('onStageSchedules', cloudSchedules, role, stageId);
   }
 
   _mergeCloudOffStageAttendance(cloudAtt = [], role = '', stageId = '') {
@@ -1134,6 +1146,7 @@ class FestivalStore {
       if (Array.isArray(m.stages)) this._mergeCloudStages(m.stages);
       if (Array.isArray(m.stageControllers)) this._mergeCloudStageControllers(m.stageControllers);
       if (Array.isArray(m.offStageSchedules)) this._mergeCloudOffStageSchedules(m.offStageSchedules, role, stageId);
+      if (Array.isArray(m.onStageSchedules)) this._mergeCloudOnStageSchedules(m.onStageSchedules, role, stageId);
       if (Array.isArray(m.offStageAttendance)) this._mergeCloudOffStageAttendance(m.offStageAttendance, role, stageId);
     }
 
@@ -1154,6 +1167,7 @@ class FestivalStore {
         stages: (this.data.programmeStages || []).length,
         controllers: (this.data.stageControllers || []).length,
         offStageSchedules: (this.data.offStageSchedules || []).length,
+        onStageSchedules: (this.data.onStageSchedules || []).length,
         offStageAttendance: (this.data.offStageAttendance || []).length
       }
     };
@@ -6577,14 +6591,17 @@ class FestivalStore {
     );
     const targetCompId = targetComp ? (targetComp.competitionId || targetComp.id) : programmeId;
 
-    const existingOffStage = (this.data.offStageSchedules || []).filter(s =>
+    const existingStageEvents = [
+      ...(this.data.offStageSchedules || []),
+      ...(this.data.onStageSchedules || [])
+    ].filter(s =>
       s &&
       s.status !== 'Cancelled' &&
       s.id !== excludeScheduleId &&
       s.programmeId !== targetCompId
     );
 
-    existingOffStage.forEach(existing => {
+    existingStageEvents.forEach(existing => {
       if (toOffStageIsoDate(existing.date) !== candIso) return;
       const exStart = parseScheduleTimeToMinutes(existing.startingTime || existing.startTime);
       const exEnd = parseScheduleTimeToMinutes(existing.endingTime || existing.endTime);
@@ -18085,22 +18102,23 @@ class FestivalStore {
     throw new Error('Access Denied: Unauthorized role for Off Stage attendance operations.');
   }
 
-  getEligibleOffStageCompetitions({ categoryFilter = 'STUDENTS' } = {}) {
+  _getEligibleCompetitionsByClassification(targetClassification = 'Off Stage', categoryFilter = 'ALL') {
     const allComps = this.getCompetitions();
+    const isOffTarget = String(targetClassification).toLowerCase() === 'off stage';
     return allComps
       .filter(c => {
-        const isOffStage =
-          String(c.classification || '').toLowerCase() === 'off stage' ||
-          String(c.format || '').toLowerCase() === 'off stage';
-        if (!isOffStage) return false;
+        const tax = resolveCompetitionTaxonomy(c);
+        const cls = tax.classification || normalizeClassification(c.classification || c.format, c.category);
+        const matchesCls = isOffTarget ? cls === 'Off Stage' : cls === 'Stage';
+        if (!matchesCls) return false;
         if (categoryFilter === 'ALL') return true;
-        if (categoryFilter === 'GENERAL') return String(c.competitionCategory || '').toUpperCase() === 'GENERAL';
-        return String(c.competitionCategory || '').toUpperCase() === 'STUDENTS' ||
-          ['Sub Junior', 'Junior', 'Senior'].includes(c.category);
+        if (categoryFilter === 'GENERAL') return tax.competitionCategory === 'GENERAL';
+        return tax.competitionCategory === 'STUDENTS' || ['Sub Junior', 'Junior', 'Senior'].includes(c.category);
       })
       .map(c => {
         const tax = resolveCompetitionTaxonomy(c);
         const isGeneral = tax.competitionCategory === 'GENERAL';
+        const schRecord = this.getCompetitionScheduleRecord(c);
         return {
           id: c.id,
           competitionId: c.competitionId || c.id,
@@ -18108,11 +18126,94 @@ class FestivalStore {
           name: c.competitionTitle || c.title,
           competitionCategory: isGeneral ? 'GENERAL' : 'STUDENTS',
           ageCategory: isGeneral ? 'General' : (tax.studentAgeCategory || c.studentAgeCategory || c.category || 'Students'),
-          competitionType: 'OFF STAGE',
+          competitionType: isOffTarget ? 'OFF STAGE' : 'ON STAGE',
+          classification: isOffTarget ? 'Off Stage' : 'Stage',
           participationType: c.type || (isGeneral ? 'Group' : 'Individual'),
-          registeredCount: this._resolveOffStageEnrolledParticipants(c).length
+          registeredCount: this._resolveOffStageEnrolledParticipants(c).length,
+          isScheduled: Boolean(schRecord),
+          scheduleRecord: schRecord || null
         };
       });
+  }
+
+  getEligibleOffStageCompetitions({ categoryFilter = 'STUDENTS' } = {}) {
+    return this._getEligibleCompetitionsByClassification('Off Stage', categoryFilter);
+  }
+
+  getEligibleOnStageCompetitions({ categoryFilter = 'ALL' } = {}) {
+    return this._getEligibleCompetitionsByClassification('Stage', categoryFilter);
+  }
+
+  getCompetitionScheduleRecord(comp) {
+    if (!comp) return null;
+    const keys = new Set(
+      [comp.competitionId, comp.id, comp.competitionCode, comp.code]
+        .filter(Boolean)
+        .map(v => String(v).trim())
+    );
+    const activeAll = [
+      ...(this.data.offStageSchedules || []),
+      ...(this.data.onStageSchedules || [])
+    ].filter(s => s && s.status !== 'Cancelled');
+
+    const matched = activeAll.find(s =>
+      (s.programmeId && keys.has(String(s.programmeId).trim())) ||
+      (s.assignmentId && keys.has(String(s.assignmentId).trim())) ||
+      (s.programmeCode && keys.has(String(s.programmeCode).trim()))
+    );
+    if (matched) return matched;
+
+    const cleanDate = String(comp.date || '').trim();
+    const cleanStage = String(comp.venue || comp.stage || '').trim();
+    if (comp.scheduleManuallyConfigured && cleanDate && cleanStage) {
+      const startTime = String(comp.startingTime || comp.startTime || '').trim();
+      const endTime = String(comp.endingTime || comp.endTime || '').trim();
+      const repTime = String(comp.reportingTime || startTime).trim();
+      const tax = resolveCompetitionTaxonomy(comp);
+      return {
+        id: `COMP-SCH-${comp.competitionCode || comp.code || comp.id}`,
+        programmeId: comp.competitionId || comp.id,
+        programmeCode: comp.competitionCode || comp.code,
+        programmeName: comp.competitionTitle || comp.title || comp.name,
+        competitionType: tax.classification === 'Off Stage' ? 'OFF STAGE' : 'ON STAGE',
+        date: cleanDate,
+        reportingTime: repTime,
+        startingTime: startTime,
+        endingTime: endTime,
+        timeDisplay: formatOffStageTimeWindow({ reportingTime: repTime, startingTime: startTime, endingTime: endTime }),
+        stageId: comp.stageId || '',
+        stageName: cleanStage,
+        status: 'Scheduled'
+      };
+    }
+    return null;
+  }
+
+  isCompetitionScheduledForJudging(comp) {
+    return Boolean(this.getCompetitionScheduleRecord(comp));
+  }
+
+  getPendingStageProgrammes() {
+    const offStageAll = this._getEligibleCompetitionsByClassification('Off Stage', 'ALL');
+    const onStageAll = this._getEligibleCompetitionsByClassification('Stage', 'ALL');
+
+    const offStagePendingList = offStageAll.filter(item => !item.isScheduled);
+    const onStagePendingList = onStageAll.filter(item => !item.isScheduled);
+
+    return {
+      totalProgrammes: offStageAll.length + onStageAll.length,
+      totalScheduled: (offStageAll.length - offStagePendingList.length) + (onStageAll.length - onStagePendingList.length),
+      totalPending: offStagePendingList.length + onStagePendingList.length,
+      offStageTotal: offStageAll.length,
+      offStageScheduledCount: offStageAll.length - offStagePendingList.length,
+      offStagePendingCount: offStagePendingList.length,
+      offStagePendingList,
+      onStageTotal: onStageAll.length,
+      onStageScheduledCount: onStageAll.length - onStagePendingList.length,
+      onStagePendingCount: onStagePendingList.length,
+      onStagePendingList,
+      allPendingList: [...offStagePendingList, ...onStagePendingList]
+    };
   }
 
   _resolveOffStageEnrolledParticipants(compOrId) {
@@ -18526,16 +18627,24 @@ class FestivalStore {
   }
 
   getOffStageSchedules(filters = {}, actorSession = null) {
+    return this._getStageSchedulesFromKey('offStageSchedules', filters, actorSession);
+  }
+
+  getOnStageSchedules(filters = {}, actorSession = null) {
+    return this._getStageSchedulesFromKey('onStageSchedules', filters, actorSession);
+  }
+
+  _getStageSchedulesFromKey(listKey, filters = {}, actorSession = null) {
     const actor = actorSession ? this._resolveOffStageActor(actorSession) : { isAdminOrConvener: true, isStageController: false, stageId: '' };
     if (!actor.isAdminOrConvener && !actor.isStageController) {
-      throw new Error('Access Denied: Unauthorized role for viewing Off Stage schedules.');
+      throw new Error('Access Denied: Unauthorized role for viewing stage schedules.');
     }
 
     if (actor.isStageController && filters.stageId && filters.stageId !== 'all' && String(filters.stageId) !== String(actor.stageId)) {
       throw new Error('Access Denied: Stage Controllers cannot inspect schedules of other stages.');
     }
 
-    let list = [...(this.data.offStageSchedules || [])];
+    let list = [...(this.data[listKey] || [])];
     if (actor.isStageController) {
       list = list.filter(s => String(s.stageId) === String(actor.stageId));
     } else if (filters.stageId && filters.stageId !== 'all') {
@@ -18573,6 +18682,202 @@ class FestivalStore {
       if (sa !== sb) return sa - sb;
       return String(a.startingTime || '').localeCompare(String(b.startingTime || ''));
     });
+  }
+
+  upsertOnStageSchedule(payload = {}, actorSession = null) {
+    const actor = this._assertOffStageAccess(null, actorSession, { requireAdminOrConvener: true });
+    if (!Array.isArray(this.data.onStageSchedules)) this.data.onStageSchedules = [];
+
+    const progKey = String(payload.programmeId || payload.competitionId || payload.programmeCode || '').trim();
+    if (!progKey) throw new Error('Please select an existing On Stage competition to schedule.');
+
+    const rawComp = (this.data.programmeAssignments || []).find(
+      c => c.id === progKey || c.competitionId === progKey || c.competitionCode === progKey || c.code === progKey
+    );
+    if (!rawComp) throw new Error('Selected On Stage competition does not exist in official competition records.');
+
+    const tax = resolveCompetitionTaxonomy(rawComp);
+    if (tax.classification === 'Off Stage' || String(rawComp.format || '').toLowerCase() === 'off stage') {
+      throw new Error(`Competition "${rawComp.competitionTitle || rawComp.title}" is an OFF STAGE competition. Schedule it in Off Stage Scheduling.`);
+    }
+
+    const stageId = String(payload.stageId || '').trim();
+    if (!stageId) throw new Error('Please select a genuine configured Stage / Venue from Stage Management.');
+    const stage = (this.data.programmeStages || []).find(s => s.id === stageId);
+    if (!stage) throw new Error('Selected Stage / Venue was not found in Stage Management.');
+
+    const existingIdx = payload.id
+      ? this.data.onStageSchedules.findIndex(s => s.id === payload.id)
+      : this.data.onStageSchedules.findIndex(
+          s => s.programmeId === (rawComp.competitionId || rawComp.id) || s.programmeCode === (rawComp.competitionCode || rawComp.code)
+        );
+
+    if (stage.status === 'Inactive' && (existingIdx === -1 || this.data.onStageSchedules[existingIdx]?.stageId !== stage.id)) {
+      throw new Error(`Stage "${stage.name}" is currently inactive and cannot be assigned new schedules.`);
+    }
+
+    const requestedCtrlId = String(payload.controllerId || stage.assignedControllerId || '').trim();
+    let controller = null;
+    if (requestedCtrlId) {
+      controller = (this.data.stageControllers || []).find(c => c.id === requestedCtrlId) || null;
+      if (!controller) throw new Error('Selected Stage Controller account does not exist.');
+      if (controller.status === 'Inactive') throw new Error(`Stage Controller "${controller.name}" is inactive.`);
+    } else {
+      controller = (this.data.stageControllers || []).find(c => c.stageId === stage.id && (c.status || 'Active') === 'Active') || null;
+    }
+    if (!controller) throw new Error(`No active Stage Controller is assigned to "${stage.name}".`);
+
+    const rawDateInput = String(payload.date || '').trim();
+    if (!rawDateInput) throw new Error('Schedule Date is required.');
+    const cleanDate = normalizeOffStageScheduleDate(rawDateInput);
+    if (!cleanDate) throw new Error('Please choose a valid calendar date for the On Stage competition.');
+
+    const rawStartInput = String(payload.startingTime || payload.startTime || '').trim();
+    const rawEndInput = String(payload.endingTime || payload.endTime || '').trim();
+    const rawReportingInput = String(payload.reportingTime || '').trim();
+    if (!rawStartInput) throw new Error('Starting Time is required.');
+    if (!rawEndInput) throw new Error('Ending Time is required.');
+
+    const cleanStart = formatTime24To12(rawStartInput);
+    const cleanEnd = formatTime24To12(rawEndInput);
+    const cleanReporting = formatTime24To12(rawReportingInput || rawStartInput);
+
+    const conflictCheck = this.detectOffStageScheduleConflicts({
+      programmeId: rawComp.competitionId || rawComp.id,
+      date: cleanDate,
+      reportingTime: cleanReporting,
+      startingTime: cleanStart,
+      endingTime: cleanEnd,
+      stageId: stage.id,
+      stageName: stage.name,
+      controllerId: controller.id
+    }, existingIdx !== -1 ? this.data.onStageSchedules[existingIdx].id : null);
+
+    if (conflictCheck.hasErrors) {
+      throw new Error(conflictCheck.conflicts.filter(c => c.severity === 'error').map(c => c.message).join(' | '));
+    }
+    if (conflictCheck.hasOverlapWarnings && payload.strictConflictCheck && !payload.overrideConflicts) {
+      throw new Error(`Schedule Overlap Detected: ${conflictCheck.conflicts.filter(c => c.severity === 'warning').map(c => c.message).join(' | ')}`);
+    }
+
+    const canonicalProgId = rawComp.competitionId || rawComp.id;
+    const canonicalCode = rawComp.competitionCode || rawComp.code;
+    const duplicate = this.data.onStageSchedules.find((s, idx) =>
+      idx !== existingIdx && (s.programmeId === canonicalProgId || s.programmeCode === canonicalCode)
+    );
+    if (duplicate) {
+      throw new Error(`On Stage programme "${canonicalCode}" is already scheduled. Edit its existing schedule entry instead.`);
+    }
+
+    const now = new Date().toISOString();
+    const nextSerial = payload.serialNumber !== undefined && String(payload.serialNumber).trim() !== ''
+      ? Number(payload.serialNumber) || String(payload.serialNumber).trim()
+      : (existingIdx !== -1 ? this.data.onStageSchedules[existingIdx].serialNumber : this.data.onStageSchedules.length + 1);
+
+    const scheduleId = existingIdx !== -1
+      ? this.data.onStageSchedules[existingIdx].id
+      : `ONSCH-${String(canonicalCode || canonicalProgId).replace(/[^A-Za-z0-9_-]/g, '_')}`;
+
+    const prevSchedule = existingIdx !== -1 ? this.data.onStageSchedules[existingIdx] : null;
+    const savedSchedule = {
+      id: scheduleId,
+      programmeId: canonicalProgId,
+      assignmentId: rawComp.id,
+      programmeName: rawComp.competitionTitle || rawComp.title || rawComp.name,
+      programmeCode: canonicalCode,
+      competitionCategory: tax.competitionCategory || 'STUDENTS',
+      ageCategory: tax.studentAgeCategory || rawComp.category || 'Students',
+      competitionType: 'ON STAGE',
+      participationType: rawComp.type || 'Individual',
+      date: cleanDate,
+      startingTime: cleanStart,
+      endingTime: cleanEnd,
+      startTime: cleanStart,
+      endTime: cleanEnd,
+      reportingTime: cleanReporting,
+      timeRange: `${cleanStart} – ${cleanEnd}`,
+      timeDisplay: formatOffStageTimeWindow({ reportingTime: cleanReporting, startingTime: cleanStart, endingTime: cleanEnd }),
+      stageId: stage.id,
+      stageCode: stage.code || stage.id,
+      stageNumber: stage.stageNumber || '01',
+      stageName: stage.name,
+      venue: stage.venue || stage.name,
+      controllerId: controller.id,
+      controllerName: controller.name,
+      controllerUsername: controller.loginUsername || `${controller.username}@stagecontroller`,
+      serialNumber: nextSerial,
+      specialInstructions: String(payload.specialInstructions || '').trim(),
+      status: payload.status || prevSchedule?.status || 'Scheduled',
+      createdBy: prevSchedule?.createdBy || actor.name,
+      createdAt: prevSchedule?.createdAt || now,
+      updatedBy: actor.name,
+      updatedAt: now
+    };
+
+    if (existingIdx !== -1) {
+      this.data.onStageSchedules[existingIdx] = savedSchedule;
+    } else {
+      this.data.onStageSchedules.push(savedSchedule);
+    }
+
+    rawComp.stageId = stage.id;
+    rawComp.stage = stage.name;
+    rawComp.venue = stage.name;
+    rawComp.date = cleanDate;
+    rawComp.reportingTime = cleanReporting;
+    rawComp.startingTime = cleanStart;
+    rawComp.endingTime = cleanEnd;
+    rawComp.startTime = cleanStart;
+    rawComp.endTime = cleanEnd;
+    rawComp.time = `${cleanStart} – ${cleanEnd}`;
+    rawComp.timeRange = `${cleanStart} – ${cleanEnd}`;
+    if (savedSchedule.specialInstructions) rawComp.instructions = savedSchedule.specialInstructions;
+    rawComp.scheduleManuallyConfigured = true;
+    syncCompetitionToFirebase(rawComp).catch(() => {});
+
+    this._mirrorOperationalStagesAndSchedulesToConfig();
+    this._dispatchCompetitionScheduleNotifications(rawComp, savedSchedule, prevSchedule ? 'updated' : 'created');
+    this.addAuditLog(
+      prevSchedule ? 'ON_STAGE_SCHEDULE_UPDATED' : 'ON_STAGE_SCHEDULE_CREATED',
+      `${prevSchedule ? 'Updated' : 'Scheduled'} On Stage programme ${savedSchedule.programmeName} (${savedSchedule.programmeCode}) on ${savedSchedule.stageName} [${savedSchedule.date} • ${savedSchedule.timeDisplay}] — Controller: ${savedSchedule.controllerName}`,
+      actor.name
+    );
+    this.saveData();
+    this._notify();
+    return { success: true, schedule: savedSchedule, conflicts: conflictCheck.conflicts };
+  }
+
+  deleteOnStageSchedule(scheduleId, actorSession = null) {
+    const actor = this._assertOffStageAccess(null, actorSession, { requireAdminOrConvener: true });
+    if (!Array.isArray(this.data.onStageSchedules)) this.data.onStageSchedules = [];
+    const target = this.data.onStageSchedules.find(s => s.id === scheduleId || s.programmeId === scheduleId);
+    if (!target) throw new Error('On Stage schedule record not found.');
+
+    this.data.onStageSchedules = this.data.onStageSchedules.filter(s => s.id !== target.id);
+    const linkedComp = (this.data.programmeAssignments || []).find(c =>
+      c && (c.competitionId === target.programmeId || c.id === target.programmeId || c.competitionCode === target.programmeCode)
+    );
+    if (linkedComp) {
+      delete linkedComp.date;
+      delete linkedComp.reportingTime;
+      delete linkedComp.startingTime;
+      delete linkedComp.endingTime;
+      delete linkedComp.startTime;
+      delete linkedComp.endTime;
+      delete linkedComp.time;
+      delete linkedComp.timeRange;
+      linkedComp.scheduleManuallyConfigured = false;
+      syncCompetitionToFirebase(linkedComp).catch(() => {});
+    }
+    this._mirrorOperationalStagesAndSchedulesToConfig();
+    this.addAuditLog(
+      'ON_STAGE_SCHEDULE_DELETED',
+      `Removed On Stage schedule for ${target.programmeName} (${target.programmeCode}) from ${target.stageName}`,
+      actor.name
+    );
+    this.saveData();
+    this._notify();
+    return { success: true };
   }
 
   getOffStageProgrammeAttendanceSheet(scheduleOrProgrammeId, actorSession = null) {

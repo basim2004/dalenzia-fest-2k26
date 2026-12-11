@@ -50,6 +50,7 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
   }, [initialTab]);
 
   useEffect(() => {
+    festivalStore.refreshOperationalCloudData(actorSession || { role: portalRole }).catch(() => {});
     const unsub = festivalStore.subscribe(() => {
       setStoreData({ ...festivalStore.loadData() });
     });
@@ -78,6 +79,8 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
 
   // Assignment view sub-toggle: 'judge-wise' | 'programme-wise'
   const [assignmentViewMode, setAssignmentViewMode] = useState('programme-wise');
+  const [assignmentScopeMode, setAssignmentScopeMode] = useState('scheduled'); // 'scheduled' | 'all'
+  const [assignModalScope, setAssignModalScope] = useState('scheduled'); // 'scheduled' | 'all'
 
   // New Judge Form State
   const [newJudgeForm, setNewJudgeForm] = useState({
@@ -109,6 +112,10 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
 
   const allJudges = Array.isArray(storeData?.judges) ? storeData.judges : [];
   const allAssignments = Array.isArray(storeData?.programmeAssignments) ? storeData.programmeAssignments : [];
+  const scheduledAssignments = useMemo(() => {
+    return allAssignments.filter(a => festivalStore.isCompetitionScheduledForJudging(a));
+  }, [allAssignments, storeData]);
+  const visibleAssignments = assignmentScopeMode === 'scheduled' ? scheduledAssignments : allAssignments;
   const allEvaluations = Array.isArray(storeData?.submittedEvaluations) ? storeData.submittedEvaluations : [];
   const allPosters = Array.isArray(storeData?.resultPosters) ? storeData.resultPosters : [];
 
@@ -140,9 +147,10 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
     });
   }, [allJudges, searchQuery, statusFilter]);
 
-  // Filtered competitions inside Assign Programme modal (supports Students, General, On Stage, Off Stage)
+  // Filtered competitions inside Assign Programme modal (defaults to Scheduled Programmes; supports Students, General, On Stage, Off Stage)
   const modalSelectableCompetitions = useMemo(() => {
-    return allAssignments.filter((prog) => {
+    const basePool = assignModalScope === 'scheduled' ? scheduledAssignments : allAssignments;
+    return basePool.filter((prog) => {
       if (!prog) return false;
       const normCat = normalizeCategoryName(prog.category, { migrateLegacy: true });
       const normCls = normalizeClassification(prog.classification || prog.format, normCat);
@@ -152,7 +160,7 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
       if (assignCompFilter === 'off_stage') return normCls === 'Off Stage';
       return true;
     });
-  }, [allAssignments, assignCompFilter]);
+  }, [allAssignments, scheduledAssignments, assignModalScope, assignCompFilter]);
 
   const selectedModalCompetition = useMemo(() => {
     const targetId = String(assignForm?.competitionId || '').trim();
@@ -165,13 +173,16 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
   const openAssignModal = ({ competitionId = '', judgeIdToInclude = '', filter = 'all' } = {}) => {
     const normalizedFilter = filter || 'all';
     setAssignCompFilter(normalizedFilter);
+    setAssignModalScope(scheduledAssignments.length > 0 ? 'scheduled' : 'all');
     setAssignError('');
     setAssignPreselectJudgeId(judgeIdToInclude || '');
 
+    const defaultPool = scheduledAssignments.length > 0 ? scheduledAssignments : allAssignments;
     const targetComp =
       (competitionId
         ? allAssignments.find(a => a && (a.competitionId === competitionId || a.id === competitionId || a.competitionCode === competitionId))
         : null) ||
+      defaultPool[0] ||
       allAssignments[0] ||
       null;
 
@@ -469,7 +480,7 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
           {[
             { id: 'dashboard', label: 'Dashboard', icon: Shield },
             { id: 'judges', label: 'Judge List', count: storeData.judges.length, icon: Users },
-            { id: 'assignments', label: 'Programme Assignments', count: storeData.programmeAssignments.length, icon: Calendar },
+            { id: 'assignments', label: 'Programme Assignments', count: scheduledAssignments.length, icon: Calendar },
             { id: 'monitoring', label: 'Evaluation Monitoring', icon: Clock },
             { id: 'marks', label: 'Submitted Marks', count: storeData.submittedEvaluations.length, icon: FileText },
             { id: 'verification', label: 'Result Verification', icon: CheckCircle },
@@ -896,11 +907,34 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
           {/* View Mode Switcher: Judge-wise vs Programme-wise */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-stone-100 pb-4">
             <div>
-              <h3 className="text-base font-bold text-[#A91F35] font-serif">Programme & Adjudicator Assignments</h3>
-              <p className="text-xs text-stone-500">Configure multi-judge evaluation panels, rubrics and maximum scores</p>
+              <h3 className="text-base font-bold text-[#A91F35] font-serif">Programme &amp; Adjudicator Assignments</h3>
+              <p className="text-xs text-stone-500">
+                Showing {assignmentScopeMode === 'scheduled' ? `${scheduledAssignments.length} Scheduled Programmes (from Stage Management)` : `All ${allAssignments.length} Master Competitions`}
+              </p>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center bg-emerald-50 border border-emerald-200 p-1 rounded-xl text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setAssignmentScopeMode('scheduled')}
+                  className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
+                    assignmentScopeMode === 'scheduled' ? 'bg-emerald-700 text-white shadow-xs' : 'text-emerald-900 hover:bg-emerald-100'
+                  }`}
+                >
+                  Scheduled Only ({scheduledAssignments.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAssignmentScopeMode('all')}
+                  className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
+                    assignmentScopeMode === 'all' ? 'bg-stone-800 text-white shadow-xs' : 'text-stone-700 hover:bg-stone-200/70'
+                  }`}
+                >
+                  All ({allAssignments.length})
+                </button>
+              </div>
+
               <div className="flex items-center bg-[#F7F3E9] p-1 rounded-xl text-xs font-bold text-stone-600">
                 <button
                   onClick={() => setAssignmentViewMode('programme-wise')}
@@ -933,7 +967,7 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
           {/* 1. Programme-wise Competition Control Panel */}
           {assignmentViewMode === 'programme-wise' && (
             <CompetitionJudgeControlPanel
-              assignments={allAssignments}
+              assignments={visibleAssignments}
               judges={allJudges}
               evaluations={allEvaluations}
               posters={allPosters}
@@ -944,6 +978,11 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
               onOpenPreviewPoster={setPreviewPosterItem}
               onDataChanged={refreshState}
               showToast={showToast}
+              emptyMessage={
+                assignmentScopeMode === 'scheduled' && scheduledAssignments.length === 0
+                  ? 'No programmes have been scheduled in Stage Management yet. Schedule Off Stage / On Stage items in Stage Management or switch to "All" above.'
+                  : ''
+              }
             />
           )}
 
@@ -1679,8 +1718,30 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
                   <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
                     <label className="font-bold text-stone-700">Select Competition / Programme</label>
                     <div className="flex items-center gap-1 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => setAssignModalScope('scheduled')}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-all ${
+                          assignModalScope === 'scheduled'
+                            ? 'bg-emerald-700 text-white'
+                            : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                        }`}
+                      >
+                        Scheduled Only ({scheduledAssignments.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAssignModalScope('all')}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-all ${
+                          assignModalScope === 'all'
+                            ? 'bg-stone-800 text-white'
+                            : 'bg-stone-100 text-stone-600'
+                        }`}
+                      >
+                        All ({allAssignments.length})
+                      </button>
                       {[
-                        { id: 'all', label: `All (${allAssignments.length})` },
+                        { id: 'all', label: 'All Types' },
                         { id: 'students', label: 'Students' },
                         { id: 'general', label: 'General' },
                         { id: 'on_stage', label: 'On Stage' },
@@ -1691,7 +1752,8 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
                           type="button"
                           onClick={() => {
                             setAssignCompFilter(f.id);
-                            const nextPool = allAssignments.filter((prog) => {
+                            const basePool = assignModalScope === 'scheduled' ? scheduledAssignments : allAssignments;
+                            const nextPool = basePool.filter((prog) => {
                               if (!prog) return false;
                               const normCat = normalizeCategoryName(prog.category, { migrateLegacy: true });
                               const normCls = normalizeClassification(prog.classification || prog.format, normCat);

@@ -42,7 +42,10 @@ const CALENDAR_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export default function OffStageOperationsPanel({
   actorInfo = { role: 'MAIN_ADMIN', name: 'Main Admin', id: 'MAIN_ADMIN' },
-  initialSubView = 'scheduling' // 'scheduling' | 'attendance'
+  initialSubView = 'scheduling', // 'scheduling' | 'attendance'
+  initialScheduleCompId = '',
+  onClearInitialScheduleCompId = null,
+  onNavigatePending = null
 }) {
   const [subView, setSubView] = useState(initialSubView);
   useEffect(() => {
@@ -178,7 +181,7 @@ export default function OffStageOperationsPanel({
     }
   }, [detailSheetId, overview, actorInfo]);
 
-  const openCreateScheduleModal = () => {
+  const openCreateScheduleModal = (preselectedCompId = '') => {
     setEditingScheduleId(null);
     setErrorMsg('');
     const scheduledIds = new Set(allSchedulesUnfiltered.map(s => s.programmeId));
@@ -189,7 +192,9 @@ export default function OffStageOperationsPanel({
       : '';
 
     setScheduleForm({
-      programmeId: unscheduledComp ? unscheduledComp.competitionId : '',
+      programmeId: (typeof preselectedCompId === 'string' && preselectedCompId)
+        ? preselectedCompId
+        : (unscheduledComp ? unscheduledComp.competitionId : ''),
       date: '',
       reportingTime: '',
       startingTime: '',
@@ -205,6 +210,13 @@ export default function OffStageOperationsPanel({
     setCalendarOpen(false);
     setScheduleModalOpen(true);
   };
+
+  useEffect(() => {
+    if (!initialScheduleCompId) return;
+    setSubView('scheduling');
+    openCreateScheduleModal(initialScheduleCompId);
+    onClearInitialScheduleCompId?.();
+  }, [initialScheduleCompId]);
 
   const openEditScheduleModal = (sch) => {
     setEditingScheduleId(sch.id);
@@ -533,9 +545,21 @@ export default function OffStageOperationsPanel({
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <div className="bg-white rounded-2xl p-4 border border-stone-200">
           <div className="text-[10px] font-bold uppercase text-stone-500">Scheduled Off Stage</div>
-          <div className="text-2xl font-serif font-black text-stone-900 mt-0.5">{overview.totals?.totalProgrammes || 0}</div>
-          <div className="text-[11px] text-stone-500">
-            {overview.totals?.completedProgrammes || 0} Completed • {overview.totals?.pendingProgrammes || 0} Pending
+          <div className="text-2xl font-serif font-black text-stone-900 mt-0.5">
+            {overview.totals?.totalProgrammes || 0}{' '}
+            <span className="text-xs font-sans font-bold text-stone-400">/ {eligibleComps.length}</span>
+          </div>
+          <div className="text-[11px] text-stone-500 flex items-center justify-between gap-1">
+            <span>{overview.totals?.completedProgrammes || 0} Done • {Math.max(0, eligibleComps.length - (overview.totals?.totalProgrammes || 0))} To Schedule</span>
+            {onNavigatePending && (
+              <button
+                type="button"
+                onClick={onNavigatePending}
+                className="text-[#A91F35] font-bold hover:underline cursor-pointer"
+              >
+                Pending &rarr;
+              </button>
+            )}
           </div>
         </div>
 
