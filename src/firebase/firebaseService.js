@@ -44,6 +44,7 @@ export const COLLECTIONS = {
   PUBLISHED_RESULTS: "published_results",
   TEAMS: "teams",
   TEAM_ALLOCATIONS: "team_allocations",
+  PORTAL_ACCOUNTS: "portal_accounts",
   CONFIG: "system_config",
   LOGS: "audit_logs"
 };
@@ -438,7 +439,7 @@ export async function syncScheduleToFirebase(scheduleEntry) {
  */
 export async function fetchSchedulesFromFirebase() {
   try {
-    if (!db) return [];
+    if (isIsolatedTestEnv() || !db) return [];
     const colRef = collection(db, COLLECTIONS.SCHEDULES);
     const snapshot = await getDocs(colRef);
     const schedules = [];
@@ -1204,8 +1205,12 @@ export async function purgeLegacyStudentProgrammeAllocationsInFirebase({ clearAl
 }
 
 export async function syncStageToFirebase(stageRecord) {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.syncStage) {
+    return mock.syncStage(stageRecord);
+  }
   try {
-    if (isIsolatedTestEnv() || !db || !stageRecord?.id) return { success: false };
+    if (isIsolatedTestEnv() || !db || !stageRecord?.id) return { success: false, error: "Skipped or missing stage ID" };
     const { password: _p, initialPassword: _ip, ...safeStage } = stageRecord;
     const docRef = doc(db, COLLECTIONS.STAGES, String(stageRecord.id));
     await setDoc(docRef, {
@@ -1218,7 +1223,27 @@ export async function syncStageToFirebase(stageRecord) {
   }
 }
 
+export async function fetchStagesFromFirebase() {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.fetchStages) {
+    return mock.fetchStages();
+  }
+  try {
+    if (isIsolatedTestEnv() || !db) return { success: false, stages: [] };
+    const snap = await getDocs(collection(db, COLLECTIONS.STAGES));
+    const list = [];
+    snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+    return { success: true, stages: list };
+  } catch (error) {
+    return { success: false, stages: [], error: error.message };
+  }
+}
+
 export async function deleteStageFromFirebase(stageId) {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.deleteStage) {
+    return mock.deleteStage(stageId);
+  }
   try {
     if (isIsolatedTestEnv() || !db || !stageId) return { success: false };
     await deleteDoc(doc(db, COLLECTIONS.STAGES, String(stageId)));
@@ -1229,12 +1254,101 @@ export async function deleteStageFromFirebase(stageId) {
 }
 
 export function subscribeToStages(onUpdate, onError) {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.subscribeStages) {
+    return mock.subscribeStages(onUpdate, onError);
+  }
   if (isIsolatedTestEnv() || !db) return () => {};
   try {
     const colRef = collection(db, COLLECTIONS.STAGES);
     return onSnapshot(colRef, (snapshot) => {
       const list = [];
       snapshot.forEach((d) => list.push({ id: d.id, ...d.data() }));
+      if (onUpdate) onUpdate(list);
+    }, (err) => {
+      if (onError) onError(err);
+    });
+  } catch {
+    return () => {};
+  }
+}
+
+export async function syncStageControllerToFirebase(controllerRecord) {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.syncStageController) {
+    return mock.syncStageController(controllerRecord);
+  }
+  try {
+    if (isIsolatedTestEnv() || !db || !controllerRecord?.id) return { success: false };
+    const {
+      password: _p,
+      initialPassword: _ip,
+      plaintextPassword: _pp,
+      rawPassword: _rp,
+      pass: _ps,
+      ...safeCtrl
+    } = controllerRecord;
+    const docId = `CTRL_${String(controllerRecord.id)}`;
+    await setDoc(doc(db, COLLECTIONS.PORTAL_ACCOUNTS, docId), {
+      ...safeCtrl,
+      accountType: 'stage_controller',
+      controllerId: controllerRecord.id,
+      syncedAt: serverTimestamp()
+    }, { merge: true });
+    return { success: true, id: docId };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+}
+
+export async function deleteStageControllerFromFirebase(controllerId) {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.deleteStageController) {
+    return mock.deleteStageController(controllerId);
+  }
+  try {
+    if (isIsolatedTestEnv() || !db || !controllerId) return { success: false };
+    await deleteDoc(doc(db, COLLECTIONS.PORTAL_ACCOUNTS, `CTRL_${String(controllerId)}`));
+    return { success: true, id: controllerId };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+}
+
+export async function fetchStageControllersFromFirebase() {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.fetchStageControllers) {
+    return mock.fetchStageControllers();
+  }
+  try {
+    if (isIsolatedTestEnv() || !db) return { success: false, controllers: [] };
+    const q = query(collection(db, COLLECTIONS.PORTAL_ACCOUNTS), where('accountType', '==', 'stage_controller'));
+    const snap = await getDocs(q);
+    const list = [];
+    snap.forEach((d) => {
+      const data = d.data() || {};
+      list.push({ ...data, id: data.controllerId || d.id.replace(/^CTRL_/, '') });
+    });
+    return { success: true, controllers: list };
+  } catch (error) {
+    return { success: false, controllers: [], error: error.message };
+  }
+}
+
+export function subscribeToStageControllers(onUpdate, onError) {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.subscribeStageControllers) {
+    return mock.subscribeStageControllers(onUpdate, onError);
+  }
+  if (isIsolatedTestEnv() || !db) return () => {};
+  try {
+    const q = query(collection(db, COLLECTIONS.PORTAL_ACCOUNTS), where('accountType', '==', 'stage_controller'));
+    return onSnapshot(q, (snapshot) => {
+      const list = [];
+      snapshot.forEach((d) => {
+        const data = d.data() || {};
+        list.push({ ...data, id: data.controllerId || d.id.replace(/^CTRL_/, '') });
+      });
       if (onUpdate) onUpdate(list);
     }, (err) => {
       if (onError) onError(err);
@@ -1345,6 +1459,50 @@ export async function syncOffStageAttendanceToFirebase(attendanceRecord) {
     return { success: true, id: attendanceRecord.id };
   } catch (error) {
     return { success: false, error: error.message };
+  }
+}
+
+export async function fetchOffStageSchedulesFromFirebase(scope = {}) {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.fetchOffStageSchedules) {
+    return mock.fetchOffStageSchedules(scope);
+  }
+  try {
+    if (isIsolatedTestEnv() || !db) return { success: false, schedules: [] };
+    const colRef = collection(db, COLLECTIONS.OFF_STAGE_SCHEDULES);
+    const role = String(scope?.role || '').toUpperCase();
+    if (role === 'STAGE_CONTROLLER' && !scope?.stageId) return { success: true, schedules: [] };
+    const targetQuery = role === 'STAGE_CONTROLLER' && scope?.stageId
+      ? query(colRef, where('stageId', '==', String(scope.stageId)))
+      : colRef;
+    const snap = await getDocs(targetQuery);
+    const list = [];
+    snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+    return { success: true, schedules: list };
+  } catch (error) {
+    return { success: false, schedules: [], error: error.message };
+  }
+}
+
+export async function fetchOffStageAttendanceFromFirebase(scope = {}) {
+  const mock = getMockFirestoreAdapter();
+  if (mock?.fetchOffStageAttendance) {
+    return mock.fetchOffStageAttendance(scope);
+  }
+  try {
+    if (isIsolatedTestEnv() || !db) return { success: false, attendance: [] };
+    const colRef = collection(db, COLLECTIONS.OFF_STAGE_ATTENDANCE);
+    const role = String(scope?.role || '').toUpperCase();
+    if (role === 'STAGE_CONTROLLER' && !scope?.stageId) return { success: true, attendance: [] };
+    const targetQuery = role === 'STAGE_CONTROLLER' && scope?.stageId
+      ? query(colRef, where('stageId', '==', String(scope.stageId)))
+      : colRef;
+    const snap = await getDocs(targetQuery);
+    const list = [];
+    snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+    return { success: true, attendance: list };
+  } catch (error) {
+    return { success: false, attendance: [], error: error.message };
   }
 }
 

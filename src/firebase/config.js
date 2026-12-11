@@ -1,7 +1,12 @@
 // DALENZIA FEST 2K26 - Official Firebase Configuration & Services
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getAnalytics, isSupported } from "firebase/analytics";
-import { getFirestore } from "firebase/firestore";
+import {
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager
+} from "firebase/firestore";
 import { getAuth, setPersistence, browserLocalPersistence, browserSessionPersistence } from "firebase/auth";
 import { getStorage } from "firebase/storage";
 
@@ -26,9 +31,24 @@ export const firebaseConfig = {
 // Initialize Firebase (guarding against multiple initializations in HMR / dev mode)
 export const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 
-// Firebase Services
+// Firebase Services with multi-tab IndexedDB offline persistence in browsers
+function createFirestoreInstance(firebaseApp) {
+  if (typeof window !== "undefined" && typeof window.indexedDB !== "undefined") {
+    try {
+      return initializeFirestore(firebaseApp, {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager()
+        })
+      });
+    } catch {
+      return getFirestore(firebaseApp);
+    }
+  }
+  return getFirestore(firebaseApp);
+}
+
 export const auth = getAuth(app);
-export const db = getFirestore(app);
+export const db = createFirestoreInstance(app);
 export const storage = getStorage(app);
 
 // Configure session persistence cleanly in browser environments

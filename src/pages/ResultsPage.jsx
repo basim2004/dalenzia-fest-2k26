@@ -28,7 +28,7 @@ import {
   ChevronDown
 } from 'lucide-react';
 import { festivalStore } from '../admin/data/festivalStore';
-import { subscribeToTeams } from '../firebase/firebaseService';
+import { subscribeToTeams, subscribeToCompetitions } from '../firebase/firebaseService';
 
 function normalizePublicTeamName(rawName, teamId = '') {
   const s = String(rawName || '').trim().toLowerCase();
@@ -112,6 +112,11 @@ export default function ResultsPage({
     const t = festivalStore.getTeams?.();
     return Array.isArray(t) ? t : [];
   });
+  const [totalProgrammesCount, setTotalProgrammesCount] = useState(() => {
+    const comps = festivalStore.getCompetitions?.() || [];
+    const cStats = festivalStore.getCharterStats?.();
+    return Math.max(comps.length, cStats?.total || 0) || 78;
+  });
   const [resultsList, setResultsList] = useState(() => {
     const r = festivalStore.getPublishedResultPosters?.();
     return Array.isArray(r) ? r.map(normalizePublishedResultItem).filter(Boolean) : [];
@@ -132,6 +137,9 @@ export default function ResultsPage({
       const r = festivalStore.getPublishedResultPosters?.();
       setTeamsList(Array.isArray(t) ? t : []);
       setResultsList(Array.isArray(r) ? r.map(normalizePublishedResultItem).filter(Boolean) : []);
+      const comps = festivalStore.getCompetitions?.() || [];
+      const cStats = festivalStore.getCharterStats?.();
+      setTotalProgrammesCount(Math.max(comps.length, cStats?.total || 0) || 78);
       try {
         const a = festivalStore.getAnnouncements?.({ portalRole: 'public' });
         setAnnouncements(Array.isArray(a) ? a : []);
@@ -140,8 +148,9 @@ export default function ResultsPage({
       }
     });
 
-    // 2. Real-time Firebase team standings listener
+    // 2. Real-time Firebase team standings & programmes listeners
     let unsubFirebaseTeams = () => {};
+    let unsubFirebaseComps = () => {};
     try {
       unsubFirebaseTeams = subscribeToTeams((fbTeams) => {
         if (Array.isArray(fbTeams) && fbTeams.length > 0) {
@@ -151,10 +160,18 @@ export default function ResultsPage({
     } catch (e) {
       console.warn('Firebase team subscription fallback:', e);
     }
+    try {
+      unsubFirebaseComps = subscribeToCompetitions((fbComps) => {
+        if (Array.isArray(fbComps) && fbComps.length > 0) {
+          setTotalProgrammesCount(Math.max(fbComps.length, festivalStore.getCharterStats?.()?.total || 0));
+        }
+      });
+    } catch {}
 
     return () => {
       if (typeof unsubStore === 'function') unsubStore();
       if (typeof unsubFirebaseTeams === 'function') unsubFirebaseTeams();
+      if (typeof unsubFirebaseComps === 'function') unsubFirebaseComps();
     };
   }, []);
 
@@ -551,7 +568,7 @@ export default function ResultsPage({
                 2 Official Squads
               </span>
               <span className="text-stone-300">|</span>
-              <span>77 Official Programmes</span>
+              <span>{totalProgrammesCount} Official Programmes</span>
               <span className="text-stone-300">|</span>
               <span className="font-serif text-[#A91F35] font-bold">
                 {resultsList.length > 0 ? `${resultsList.length} Results Published` : 'Official Results Center'}
@@ -759,7 +776,7 @@ export default function ResultsPage({
                         Category Championship Standings (4 Official Divisions)
                       </h4>
                     </div>
-                    <span className="text-xs text-stone-500 font-medium">77 Total Programmes</span>
+                    <span className="text-xs text-stone-500 font-medium">{totalProgrammesCount} Total Programmes</span>
                   </div>
 
                   <div className="overflow-x-auto rounded-2xl border border-stone-200">

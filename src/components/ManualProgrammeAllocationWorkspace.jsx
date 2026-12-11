@@ -101,16 +101,19 @@ export default function ManualProgrammeAllocationWorkspace({
   const handleLoadFromFirebase = async ({ silent = false } = {}) => {
     setIsSyncingFirebase(true);
     try {
+      await festivalStore.refreshCompetitionsFromFirebase().catch(() => {});
       const res = await festivalStore.refreshStudentProgrammeAllocationsFromFirebase({
         role: portalRole,
         teamId
       });
+      setStudents([...festivalStore.getStudents()]);
+      setProgrammes([...festivalStore.getCompetitions()]);
       setFirebaseSyncStatus({
         state: 'synced',
-        message: `Synced ${res.count} allocation(s) from Firebase`
+        message: `Synced ${res.count} allocation(s) across ${festivalStore.getCompetitions().length} programmes`
       });
       if (!silent) {
-        showBanner('success', `Loaded ${res.count} live allocation(s) from Firebase.`);
+        showBanner('success', `Loaded ${res.count} live allocation(s) and ${festivalStore.getCompetitions().length} programmes from Firebase.`);
       }
     } catch (err) {
       setFirebaseSyncStatus({
@@ -314,7 +317,7 @@ export default function ManualProgrammeAllocationWorkspace({
             <p className="text-xs text-stone-500 mt-0.5">
               {isTeamLeader
                 ? 'Select a candidate from your Team Student List and a programme from the Programme List to save directly to Firebase.'
-                : 'Select any student from the official Student List and assign them to any of the 77 official programmes. All saves and deletions await Firebase confirmation.'}
+                : `Select any student from the official Student List and assign them to any of the ${programmes.length || 78} official programmes. All saves and deletions await Firebase confirmation.`}
             </p>
           </div>
 

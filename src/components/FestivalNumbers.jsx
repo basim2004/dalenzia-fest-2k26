@@ -2,7 +2,13 @@ import React, { useRef, useState, useEffect, useMemo } from 'react';
 import { motion, useInView, useReducedMotion } from 'framer-motion';
 import { Users, Trophy, Flag, Calendar, Sparkles } from 'lucide-react';
 import { festivalStore } from '../admin/data/festivalStore';
-import { subscribeToStudents, subscribeToTeams, fetchStudentsFromFirebase } from '../firebase/firebaseService';
+import {
+  subscribeToStudents,
+  subscribeToTeams,
+  subscribeToCompetitions,
+  fetchStudentsFromFirebase,
+  fetchCompetitionsFromFirebase
+} from '../firebase/firebaseService';
 
 function StatCard({ icon: Icon, targetValue, suffix, label, delay }) {
   const ref = useRef(null);
@@ -106,18 +112,18 @@ export default function FestivalNumbers() {
     return calcValidStudentsCount(localStudents);
   });
 
-  // 2. TOTAL PROGRAMMES (77 from updated Programme Master List: 32 Stage + 31 Off Stage + 14 General)
-  const totalProgrammes = useMemo(() => {
+  const calcTotalProgrammesCount = (compsOverride = null) => {
+    const liveComps = Array.isArray(compsOverride) && compsOverride.length > 0
+      ? compsOverride
+      : (festivalStore.getCompetitions ? festivalStore.getCompetitions() : []);
     const stats = festivalStore.getCharterStats ? festivalStore.getCharterStats() : null;
-    if (stats && stats.total > 0) {
-      return stats.total;
-    }
-    const charterList = festivalStore.getCharterProgrammes ? festivalStore.getCharterProgrammes() : [];
-    if (Array.isArray(charterList) && charterList.length > 0) {
-      return charterList.length;
-    }
-    return 77;
-  }, []);
+    const baseTotal = stats && stats.total > 0 ? stats.total : 0;
+    const liveTotal = Array.isArray(liveComps) ? liveComps.length : 0;
+    return Math.max(baseTotal, liveTotal) || 78;
+  };
+
+  // 2. TOTAL PROGRAMMES (Dynamic live count from Firebase & festivalStore)
+  const [totalProgrammes, setTotalProgrammes] = useState(() => calcTotalProgrammesCount());
 
   // 3. TOTAL TEAMS (Live Firebase / store count of active official teams: NAJMOVA & HIKMORA)
   const [teamsCount, setTeamsCount] = useState(() => {
@@ -138,11 +144,14 @@ export default function FestivalNumbers() {
       const localTeams = festivalStore.getTeams ? festivalStore.getTeams() : [];
       const active = localTeams.filter(t => t.status !== 'Inactive');
       if (active.length > 0) setTeamsCount(active.length);
+
+      setTotalProgrammes(calcTotalProgrammesCount());
     });
 
     // B. Real-time Firebase listeners for live synchronization
     let unsubFirebaseStudents = () => {};
     let unsubFirebaseTeams = () => {};
+    let unsubFirebaseComps = () => {};
 
     try {
       unsubFirebaseStudents = subscribeToStudents((fbStudents) => {
@@ -166,6 +175,16 @@ export default function FestivalNumbers() {
       console.warn('Firebase teams subscription fallback:', e);
     }
 
+    try {
+      unsubFirebaseComps = subscribeToCompetitions((fbComps) => {
+        if (Array.isArray(fbComps) && fbComps.length > 0) {
+          setTotalProgrammes(calcTotalProgrammesCount(fbComps));
+        }
+      });
+    } catch (e) {
+      console.warn('Firebase competitions subscription fallback:', e);
+    }
+
     // C. Fallback fetch from Firebase
     if (typeof fetchStudentsFromFirebase === 'function') {
       fetchStudentsFromFirebase().then(fbStudents => {
@@ -174,11 +193,19 @@ export default function FestivalNumbers() {
         }
       }).catch(() => {});
     }
+    if (typeof fetchCompetitionsFromFirebase === 'function') {
+      fetchCompetitionsFromFirebase().then(fbComps => {
+        if (Array.isArray(fbComps) && fbComps.length > 0) {
+          setTotalProgrammes(calcTotalProgrammesCount(fbComps));
+        }
+      }).catch(() => {});
+    }
 
     return () => {
       if (typeof unsubStore === 'function') unsubStore();
       if (typeof unsubFirebaseStudents === 'function') unsubFirebaseStudents();
       if (typeof unsubFirebaseTeams === 'function') unsubFirebaseTeams();
+      if (typeof unsubFirebaseComps === 'function') unsubFirebaseComps();
     };
   }, []);
 

@@ -89,6 +89,7 @@ export default function StageManagementModule({ actorSession = null, portalRole 
 
   useEffect(() => {
     refresh();
+    festivalStore.refreshOperationalCloudData(actorInfo).catch(() => {});
     const unsub = festivalStore.subscribe(refresh);
     return () => unsub();
   }, []);
@@ -279,6 +280,24 @@ export default function StageManagementModule({ actorSession = null, portalRole 
 
   const activeStagesCount = stages.filter(s => (s.status || 'Active') === 'Active').length;
   const activeControllersCount = controllers.filter(c => (c.status || 'Active') === 'Active').length;
+  const cloudWarning = festivalStore.getLastCloudSyncError ? festivalStore.getLastCloudSyncError() : '';
+
+  const handleSyncFirebase = async () => {
+    setErrorMsg('');
+    try {
+      const res = await festivalStore.refreshOperationalCloudData(actorInfo);
+      refresh();
+      if (res?.lastCloudSyncError) {
+        setErrorMsg(res.lastCloudSyncError);
+      } else {
+        showToast(
+          `Synced from Firebase: ${res?.counts?.stages ?? 0} Stage(s), ${res?.counts?.offStageSchedules ?? 0} Off Stage Schedule(s).`
+        );
+      }
+    } catch (err) {
+      setErrorMsg(err?.message || 'Failed to sync from Firebase.');
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -319,6 +338,15 @@ export default function StageManagementModule({ actorSession = null, portalRole 
             <Shield className="w-3.5 h-3.5 text-[#E6A916]" />
             <span>Add Controller</span>
           </button>
+          <button
+            type="button"
+            onClick={handleSyncFirebase}
+            className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            title="Reload Stages, Controllers and Off Stage schedules from Firebase"
+          >
+            <RotateCcw className="w-3.5 h-3.5 text-[#E6A916]" />
+            <span>Sync Firebase</span>
+          </button>
           <a
             href="#stage"
             target="_blank"
@@ -330,6 +358,13 @@ export default function StageManagementModule({ actorSession = null, portalRole 
           </a>
         </div>
       </div>
+
+      {cloudWarning && (
+        <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{cloudWarning}</span>
+        </div>
+      )}
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">

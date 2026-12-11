@@ -71,14 +71,24 @@ import {
   syncStudentProgrammeRegistrationLockToFirebase,
   subscribeToStudentProgrammeRegistrationLock,
   syncStageToFirebase,
+  fetchStagesFromFirebase,
   deleteStageFromFirebase,
   subscribeToStages,
+  syncStageControllerToFirebase,
+  deleteStageControllerFromFirebase,
+  fetchStageControllersFromFirebase,
+  subscribeToStageControllers,
   syncOffStageScheduleToFirebase,
+  fetchOffStageSchedulesFromFirebase,
   deleteOffStageScheduleFromFirebase,
   subscribeToOffStageSchedules,
   syncOffStageAttendanceToFirebase,
-  subscribeToOffStageAttendance
+  fetchOffStageAttendanceFromFirebase,
+  subscribeToOffStageAttendance,
+  fetchSchedulesFromFirebase
 } from '../../firebase/firebaseService.js';
+import { onAuthStateChanged } from 'firebase/auth';
+import { auth } from '../../firebase/config.js';
 
 // DALENZIA FEST 2K26 - CENTRAL FESTIVAL DATA ENGINE & STORE
 // Single source of truth for Admin Portal, Judge Management, Judge Portal & Public Website Data Synchronization.
@@ -741,6 +751,8 @@ class FestivalStore {
     this.data = this.loadData();
     this._listeners = new Set();
     this._cloudUnsubs = [];
+    this._stageCloudUnsub = null;
+    this._lastCloudSyncError = '';
 
     // Cross-Tab Real-time Broadcast Listener (Admin <-> Convener <-> Judge <-> Team <-> Student)
     if (typeof window !== 'undefined') {
@@ -797,11 +809,235 @@ class FestivalStore {
     this._protectedCloudUnsubs = [];
   }
 
-  setCloudSyncScope(scope = null) {
+  _mergeCloudStages(cloudStages = []) {
+    if (!Array.isArray(cloudStages) || cloudStages.length === 0) return false;
+    const map = new Map((this.data.programmeStages || []).map(s => [s.id, s]));
+    let changed = false;
+    cloudStages.forEach(cs => {
+      if (!cs?.id) return;
+      const prev = map.get(cs.id);
+      const remoteTs = new Date(cs.updatedAt || cs.createdAt || 0).getTime();
+      const localTs = prev ? new Date(prev.updatedAt || prev.createdAt || 0).getTime() : -1;
+      if (!prev || remoteTs >= localTs || JSON.stringify(prev) !== JSON.stringify({ ...prev, ...cs, syncedToFirebase: true })) {
+        map.set(cs.id, { ...(prev || {}), ...cs, syncedToFirebase: true });
+        changed = true;
+      }
+    });
+    if (changed) {
+      this.data.programmeStages = Array.from(map.values());
+      this.saveData();
+      this._notify();
+    }
+    return changed;
+  }
+
+  _mergeCloudStageControllers(cloudCtrls = []) {
+    if (!Array.isArray(cloudCtrls) || cloudCtrls.length === 0) return false;
+    const map = new Map((this.data.stageControllers || []).map(c => [c.id, c]));
+    let changed = false;
+    cloudCtrls.forEach(cc => {
+      const id = cc?.controllerId || cc?.id;
+      if (!id) return;
+      const prev = map.get(id);
+      const remoteTs = new Date(cc.updatedAt || cc.createdAt || 0).getTime();
+      const localTs = prev ? new Date(prev.updatedAt || prev.createdAt || 0).getTime() : -1;
+      if (!prev || remoteTs >= localTs || prev.stageId !== cc.stageId || prev.name !== cc.name || prev.status !== cc.status) {
+        map.set(id, {
+          ...(prev || {}),
+          ...cc,
+          id,
+          password: prev?.password || cc.phone || '',
+          initialPassword: prev?.initialPassword || cc.phone || '',
+          syncedToFirebase: true
+        });
+        changed = true;
+      }
+    });
+    if (changed) {
+      this.data.stageControllers = Array.from(map.values());
+      this.saveData();
+      this._notify();
+    }
+    return changed;
+  }
+
+  _mergeCloudOffStageSchedules(cloudSchedules = [], role = '', stageId = '') {
+    if (!Array.isArray(cloudSchedules) || cloudSchedules.length === 0) return false;
+    const map = new Map((this.data.offStageSchedules || []).map(s => [s.id, s]));
+    let changed = false;
+    cloudSchedules.forEach(cs => {
+      if (!cs?.id) return;
+      if (role === 'STAGE_CONTROLLER' && stageId && cs.stageId !== stageId) return;
+      const prev = map.get(cs.id);
+      const remoteTs = new Date(cs.updatedAt || cs.createdAt || 0).getTime();
+      const localTs = prev ? new Date(prev.updatedAt || prev.createdAt || 0).getTime() : -1;
+      if (!prev || remoteTs >= localTs || JSON.stringify(prev) !== JSON.stringify({ ...prev, ...cs, syncedToFirebase: true })) {
+        map.set(cs.id, { ...(prev || {}), ...cs, syncedToFirebase: true });
+        changed = true;
+      }
+    });
+    if (changed) {
+      this.data.offStageSchedules = Array.from(map.values());
+      this.saveData();
+      this._notify();
+    }
+    return changed;
+  }
+
+  _mergeCloudOffStageAttendance(cloudAtt = [], role = '', stageId = '') {
+    if (!Array.isArray(cloudAtt) || cloudAtt.length === 0) return false;
+    const map = new Map((this.data.offStageAttendance || []).map(a => [a.id, a]));
+    let changed = false;
+    cloudAtt.forEach(ca => {
+      if (!ca?.id) return;
+      if (role === 'STAGE_CONTROLLER' && stageId && ca.stageId !== stageId) return;
+      const prev = map.get(ca.id);
+      const remoteTs = new Date(ca.updatedAt || ca.submittedAt || ca.verifiedAt || ca.reopenedAt || 0).getTime();
+      const localTs = prev ? new Date(prev.updatedAt || prev.submittedAt || prev.verifiedAt || prev.reopenedAt || 0).getTime() : -1;
+      if (!prev || remoteTs >= localTs || prev.status !== ca.status) {
+        map.set(ca.id, { ...(prev || {}), ...ca });
+        changed = true;
+      }
+    });
+    if (changed) {
+      this.data.offStageAttendance = Array.from(map.values());
+      this.saveData();
+      this._notify();
+    }
+    return changed;
+  }
+
+  _attachStageCloudListener() {
+    if (typeof this._stageCloudUnsub === 'function') {
+      try { this._stageCloudUnsub(); } catch {}
+      this._stageCloudUnsub = null;
+    }
+    const noop = () => {};
+    try {
+      this._stageCloudUnsub = subscribeToStages((cloudStages) => {
+        this._mergeCloudStages(cloudStages);
+      }, noop);
+    } catch {
+      this._stageCloudUnsub = null;
+    }
+  }
+
+  async _pushPendingLocalStageAndOffStageWrites(role = '') {
+    const upper = String(role || '').toUpperCase();
+    if (!['MAIN_ADMIN', 'SUPER_ADMIN', 'ADMIN', 'DEVELOPER', 'CONVENER'].includes(upper)) return;
+    if (!auth?.currentUser) return;
+
+    const unsyncedStages = (this.data.programmeStages || []).filter(s => s && s.syncedToFirebase === false);
+    for (const st of unsyncedStages) {
+      const res = await syncStageToFirebase(st);
+      if (res?.success) {
+        st.syncedToFirebase = true;
+      } else if (res?.error) {
+        this._lastCloudSyncError = `Firebase Stage Sync Warning: ${res.error}`;
+      }
+    }
+
+    const unsyncedSchedules = (this.data.offStageSchedules || []).filter(s => s && s.syncedToFirebase === false);
+    for (const sch of unsyncedSchedules) {
+      const res = await syncOffStageScheduleToFirebase(sch);
+      if (res?.success) {
+        sch.syncedToFirebase = true;
+      } else if (res?.error) {
+        this._lastCloudSyncError = `Firebase Off Stage Sync Warning: ${res.error}`;
+      }
+    }
+  }
+
+  async refreshOperationalCloudData(actorOrScope = null) {
+    if (typeof globalThis !== 'undefined' && globalThis.__DALENZIA_ISOLATED_TEST__) {
+      return { success: true, counts: {} };
+    }
+    const scope = actorOrScope && typeof actorOrScope === 'object'
+      ? { ...this._detectActiveSessionScope(), ...actorOrScope }
+      : this._detectActiveSessionScope();
+    const role = String(scope.role || 'PUBLIC').toUpperCase();
+    const stageId = scope.stageId || '';
+    const isAdminOrConv = ['MAIN_ADMIN', 'SUPER_ADMIN', 'ADMIN', 'DEVELOPER', 'CONVENER'].includes(role);
+    const isStageCtrl = role === 'STAGE_CONTROLLER' && Boolean(stageId);
+
+    const results = await Promise.allSettled([
+      fetchCompetitionsFromFirebase(),
+      fetchSchedulesFromFirebase(),
+      fetchStagesFromFirebase(),
+      (isAdminOrConv || isStageCtrl) ? fetchStageControllersFromFirebase() : Promise.resolve({ success: false, controllers: [] }),
+      (isAdminOrConv || isStageCtrl || ['JUDGE', 'TEAM_LEADER', 'STUDENT'].includes(role))
+        ? fetchOffStageSchedulesFromFirebase(scope)
+        : Promise.resolve({ success: false, schedules: [] }),
+      (isAdminOrConv || isStageCtrl)
+        ? fetchOffStageAttendanceFromFirebase(scope)
+        : Promise.resolve({ success: false, attendance: [] })
+    ]);
+
+    const [compRes, mainSchRes, stageRes, ctrlRes, offSchRes, offAttRes] = results.map(r => r.status === 'fulfilled' ? r.value : null);
+
+    if (Array.isArray(compRes) && compRes.length > 0) {
+      this._mergeCloudCompetitionsIntoData(this.data, compRes, { allowRemoteDeletion: false });
+    }
+    const mainScheduleList = Array.isArray(mainSchRes)
+      ? mainSchRes
+      : (mainSchRes?.success && Array.isArray(mainSchRes.schedules) ? mainSchRes.schedules : []);
+    if (mainScheduleList.length > 0) {
+      const map = new Map((this.data.programmeSchedules || []).map(s => [s.id, s]));
+      let changed = false;
+      mainScheduleList.forEach(cs => {
+        if (!cs?.id) return;
+        const local = map.get(cs.id);
+        if (!local || new Date(cs.updatedAt || 0).getTime() >= new Date(local.updatedAt || 0).getTime()) {
+          map.set(cs.id, { ...(local || {}), ...cs });
+          changed = true;
+        }
+      });
+      if (changed) {
+        this.data.programmeSchedules = Array.from(map.values());
+        this.saveData();
+      }
+    }
+    if (stageRes?.success && Array.isArray(stageRes.stages)) {
+      this._mergeCloudStages(stageRes.stages);
+    }
+    if (ctrlRes?.success && Array.isArray(ctrlRes.controllers)) {
+      this._mergeCloudStageControllers(ctrlRes.controllers);
+    }
+    if (offSchRes?.success && Array.isArray(offSchRes.schedules)) {
+      this._mergeCloudOffStageSchedules(offSchRes.schedules, role, stageId);
+    }
+    if (offAttRes?.success && Array.isArray(offAttRes.attendance)) {
+      this._mergeCloudOffStageAttendance(offAttRes.attendance, role, stageId);
+    }
+
+    if (isAdminOrConv) {
+      await this._pushPendingLocalStageAndOffStageWrites(role);
+    }
+    this._notify();
+
+    return {
+      success: true,
+      lastCloudSyncError: this._lastCloudSyncError,
+      counts: {
+        competitions: Array.isArray(compRes) ? compRes.length : 0,
+        stages: stageRes?.stages?.length || 0,
+        controllers: ctrlRes?.controllers?.length || 0,
+        offStageSchedules: offSchRes?.schedules?.length || 0,
+        offStageAttendance: offAttRes?.attendance?.length || 0
+      }
+    };
+  }
+
+  getLastCloudSyncError() {
+    return this._lastCloudSyncError || '';
+  }
+
+  setCloudSyncScope(scope = null, { force = false } = {}) {
     if (typeof window === 'undefined') return;
     const resolvedScope = scope || this._detectActiveSessionScope();
-    const scopeKey = `${resolvedScope.role || 'PUBLIC'}::${resolvedScope.teamId || resolvedScope.judgeId || resolvedScope.studentId || resolvedScope.stageId || ''}`;
-    if (this._activeCloudScopeKey === scopeKey) return;
+    const fbUid = auth?.currentUser?.uid || 'anon';
+    const scopeKey = `${resolvedScope.role || 'PUBLIC'}::${resolvedScope.teamId || resolvedScope.judgeId || resolvedScope.studentId || resolvedScope.stageId || ''}::${fbUid}`;
+    if (!force && this._activeCloudScopeKey === scopeKey) return;
     this._activeCloudScopeKey = scopeKey;
     this._clearProtectedCloudListeners();
 
@@ -878,51 +1114,27 @@ class FestivalStore {
       }
 
       if (role === 'MAIN_ADMIN' || role === 'SUPER_ADMIN' || role === 'ADMIN' || role === 'DEVELOPER' || role === 'CONVENER' || (role === 'STAGE_CONTROLLER' && resolvedScope.stageId)) {
+        this._attachStageCloudListener();
+
+        const unsubCtrls = subscribeToStageControllers((cloudCtrls) => {
+          this._mergeCloudStageControllers(cloudCtrls);
+        }, noop);
+
         const unsubOffSchedules = subscribeToOffStageSchedules((cloudSchedules) => {
-          if (!Array.isArray(cloudSchedules)) return;
-          const map = new Map((this.data.offStageSchedules || []).map(s => [s.id, s]));
-          let changed = false;
-          cloudSchedules.forEach(cs => {
-            if (!cs?.id) return;
-            if (role === 'STAGE_CONTROLLER' && resolvedScope.stageId && cs.stageId !== resolvedScope.stageId) return;
-            const prev = map.get(cs.id);
-            const remoteTs = new Date(cs.updatedAt || cs.createdAt || 0).getTime();
-            const localTs = prev ? new Date(prev.updatedAt || prev.createdAt || 0).getTime() : -1;
-            if (!prev || remoteTs >= localTs || JSON.stringify(prev) !== JSON.stringify({ ...prev, ...cs })) {
-              map.set(cs.id, { ...(prev || {}), ...cs });
-              changed = true;
-            }
-          });
-          if (changed) {
-            this.data.offStageSchedules = Array.from(map.values());
-            this.saveData();
-            this._notify();
-          }
+          this._mergeCloudOffStageSchedules(cloudSchedules, role, resolvedScope.stageId);
         }, noop, resolvedScope);
 
         const unsubOffAttendance = subscribeToOffStageAttendance((cloudAtt) => {
-          if (!Array.isArray(cloudAtt)) return;
-          const map = new Map((this.data.offStageAttendance || []).map(a => [a.id, a]));
-          let changed = false;
-          cloudAtt.forEach(ca => {
-            if (!ca?.id) return;
-            if (role === 'STAGE_CONTROLLER' && resolvedScope.stageId && ca.stageId !== resolvedScope.stageId) return;
-            const prev = map.get(ca.id);
-            const remoteTs = new Date(ca.updatedAt || ca.submittedAt || ca.verifiedAt || ca.reopenedAt || 0).getTime();
-            const localTs = prev ? new Date(prev.updatedAt || prev.submittedAt || prev.verifiedAt || prev.reopenedAt || 0).getTime() : -1;
-            if (!prev || remoteTs > localTs || prev.status !== ca.status) {
-              map.set(ca.id, { ...(prev || {}), ...ca });
-              changed = true;
-            }
-          });
-          if (changed) {
-            this.data.offStageAttendance = Array.from(map.values());
-            this.saveData();
-            this._notify();
-          }
+          this._mergeCloudOffStageAttendance(cloudAtt, role, resolvedScope.stageId);
         }, noop, resolvedScope);
 
-        this._protectedCloudUnsubs.push(unsubOffSchedules, unsubOffAttendance);
+        this._protectedCloudUnsubs.push(unsubCtrls, unsubOffSchedules, unsubOffAttendance);
+      } else if (role === 'JUDGE' || role === 'TEAM_LEADER' || role === 'STUDENT') {
+        this._attachStageCloudListener();
+        const unsubOffSchedules = subscribeToOffStageSchedules((cloudSchedules) => {
+          this._mergeCloudOffStageSchedules(cloudSchedules, role, '');
+        }, noop, resolvedScope);
+        this._protectedCloudUnsubs.push(unsubOffSchedules);
       }
     } catch {
       // Offline / non-browser fallback
@@ -1031,27 +1243,24 @@ class FestivalStore {
           this.saveData();
         }
       }, noop);
-      const unsubStages = subscribeToStages((cloudStages) => {
-        if (!Array.isArray(cloudStages) || cloudStages.length === 0) return;
-        const map = new Map((this.data.programmeStages || []).map(s => [s.id, s]));
-        let changed = false;
-        cloudStages.forEach(cs => {
-          if (!cs?.id) return;
-          const prev = map.get(cs.id);
-          if (!prev || JSON.stringify(prev) !== JSON.stringify({ ...prev, ...cs })) {
-            map.set(cs.id, { ...(prev || {}), ...cs });
-            changed = true;
+      this._attachStageCloudListener();
+      this._cloudUnsubs.push(unsubComps, unsubCfg, unsubSchedules, unsubPubResults, unsubRegLock);
+
+      // Re-attach protected + stage listeners and hydrate cloud data automatically after Firebase Auth restores
+      if (auth && typeof onAuthStateChanged === 'function' && !(typeof globalThis !== 'undefined' && globalThis.__DALENZIA_ISOLATED_TEST__)) {
+        const unsubAuth = onAuthStateChanged(auth, (fbUser) => {
+          if (fbUser) {
+            const activeScope = this._detectActiveSessionScope();
+            this._attachStageCloudListener();
+            this.setCloudSyncScope(activeScope, { force: true });
+            this.refreshOperationalCloudData(activeScope).catch(() => {});
           }
         });
-        if (changed) {
-          this.data.programmeStages = Array.from(map.values());
-          this.saveData();
-        }
-      }, noop);
-      this._cloudUnsubs.push(unsubComps, unsubCfg, unsubSchedules, unsubPubResults, unsubRegLock, unsubStages);
+        this._cloudUnsubs.push(unsubAuth);
+      }
 
       // Attach only role-scoped protected listeners for active authenticated portal
-      this.setCloudSyncScope(this._detectActiveSessionScope());
+      this.setCloudSyncScope(this._detectActiveSessionScope(), { force: true });
     } catch (e) {
       // Offline / non-browser fallback
     }
@@ -2172,7 +2381,31 @@ class FestivalStore {
   }
 
   getCharterStats() {
-    const list = this.getCharterProgrammes();
+    const charterList = this.getCharterProgrammes();
+    const liveAssignments = Array.isArray(this.data.programmeAssignments) ? this.data.programmeAssignments : [];
+    const deletedIds = new Set(this.data.deletedCompetitionIds || []);
+
+    // Merge official Charter base with any custom competitions synced from Firebase (e.g., 78th programme)
+    const seenKeys = new Set();
+    const list = [];
+    charterList.forEach(p => {
+      if (!p || deletedIds.has(p.id)) return;
+      const codeKey = String(p.code || p.competitionCode || p.id).trim().toUpperCase();
+      seenKeys.add(p.id);
+      seenKeys.add(codeKey);
+      list.push(p);
+    });
+    liveAssignments.forEach(c => {
+      if (!c) return;
+      const cId = c.competitionId || c.id;
+      const cCode = String(c.competitionCode || c.code || cId).trim().toUpperCase();
+      if (!seenKeys.has(cId) && !seenKeys.has(cCode)) {
+        seenKeys.add(cId);
+        seenKeys.add(cCode);
+        list.push(c);
+      }
+    });
+
     const stage = list.filter(p => normalizeClassification(p.classification, p.category) === 'Stage');
     const offStage = list.filter(p => normalizeClassification(p.classification, p.category) === 'Off Stage');
     const general = list.filter(p => normalizeCategoryName(p.category) === 'General' || p.classification === 'General');
@@ -12632,7 +12865,8 @@ class FestivalStore {
       importantNotices: String(stageData.importantNotices || '').trim(),
       createdBy: actorName,
       createdAt: now,
-      updatedAt: now
+      updatedAt: now,
+      syncedToFirebase: false
     };
 
     this.data.programmeStages.push(newStage);
@@ -12641,9 +12875,19 @@ class FestivalStore {
       if (ctrl) {
         ctrl.stageId = newStage.id;
         ctrl.stageName = newStage.name;
+        syncStageControllerToFirebase(ctrl).catch(() => {});
       }
     }
-    syncStageToFirebase(newStage).catch(() => {});
+    syncStageToFirebase(newStage).then((res) => {
+      if (res?.success) {
+        newStage.syncedToFirebase = true;
+        this._lastCloudSyncError = '';
+        this.saveData();
+      } else if (res?.error) {
+        this._lastCloudSyncError = `Stage saved locally; Firebase sync pending (${res.error}).`;
+        this._notify();
+      }
+    }).catch(() => {});
     this.addAuditLog('STAGE_CREATED', `Created festival stage ${newStage.name} (${newStage.code})`, actorName);
     this.saveData();
     this._notify();
@@ -12670,9 +12914,20 @@ class FestivalStore {
       if (ctrl) {
         ctrl.stageId = updated.id;
         ctrl.stageName = updated.name;
+        syncStageControllerToFirebase(ctrl).catch(() => {});
       }
     }
-    syncStageToFirebase(updated).catch(() => {});
+    updated.syncedToFirebase = false;
+    syncStageToFirebase(updated).then((res) => {
+      if (res?.success) {
+        updated.syncedToFirebase = true;
+        this._lastCloudSyncError = '';
+        this.saveData();
+      } else if (res?.error) {
+        this._lastCloudSyncError = `Stage update saved locally; Firebase sync pending (${res.error}).`;
+        this._notify();
+      }
+    }).catch(() => {});
     this.addAuditLog('STAGE_UPDATED', `Updated stage details & instructions for ${updated.name} (${updated.code})`, actorName);
     this.saveData();
     this._notify();
@@ -12801,6 +13056,7 @@ class FestivalStore {
       assignedStage.assignedControllerId = saved.id;
       syncStageToFirebase(assignedStage).catch(() => {});
     }
+    syncStageControllerToFirebase(saved).catch(() => {});
 
     this.saveData();
     this._notify();
@@ -12814,6 +13070,7 @@ class FestivalStore {
     if (!ctrl) throw new Error('Stage Controller account not found.');
     ctrl.status = ctrl.status === 'Active' ? 'Inactive' : 'Active';
     ctrl.updatedAt = new Date().toISOString();
+    syncStageControllerToFirebase(ctrl).catch(() => {});
     this.addAuditLog('STAGE_CONTROLLER_STATUS', `Marked Stage Controller ${ctrl.loginUsername} as ${ctrl.status}`, actorName);
     this.saveData();
     this._notify();
@@ -12847,6 +13104,7 @@ class FestivalStore {
     }
 
     this.data.stageControllers = this.data.stageControllers.filter(c => c.id !== controllerId);
+    deleteStageControllerFromFirebase(controllerId).catch(() => {});
     (this.data.programmeStages || []).forEach(st => {
       if (st && st.assignedControllerId === controllerId) {
         st.assignedControllerId = '';
@@ -18077,9 +18335,19 @@ class FestivalStore {
       rawComp.instructions = savedSchedule.specialInstructions;
     }
     rawComp.scheduleManuallyConfigured = true;
+    savedSchedule.syncedToFirebase = false;
     syncCompetitionToFirebase(rawComp).catch(() => {});
 
-    syncOffStageScheduleToFirebase(savedSchedule).catch(() => {});
+    syncOffStageScheduleToFirebase(savedSchedule).then((res) => {
+      if (res?.success) {
+        savedSchedule.syncedToFirebase = true;
+        this._lastCloudSyncError = '';
+        this.saveData();
+      } else if (res?.error) {
+        this._lastCloudSyncError = `Schedule saved locally; Firebase sync pending (${res.error}).`;
+        this._notify();
+      }
+    }).catch(() => {});
     this._dispatchCompetitionScheduleNotifications(rawComp, savedSchedule, prevSchedule ? 'updated' : 'created');
     this.addAuditLog(
       prevSchedule ? 'OFF_STAGE_SCHEDULE_UPDATED' : 'OFF_STAGE_SCHEDULE_CREATED',

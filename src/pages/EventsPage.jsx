@@ -30,49 +30,43 @@ import {
   ArrowUpRight
 } from 'lucide-react';
 import { festivalStore } from '../admin/data/festivalStore';
+import { subscribeToCompetitions } from '../firebase/firebaseService';
 import OfficialFestivalDateVenue from '../components/OfficialFestivalDateVenue';
 
-// Event Categories from Updated Dalenzia 2K26 Festival Charter (77 Programmes)
-const CATEGORIES = [
+const BASE_EVENT_CATEGORIES = [
   {
     id: 'all',
     name: 'All Official Events',
-    malayalam: 'എല്ലാ ഇനങ്ങളും (77 ഇനങ്ങൾ)',
     icon: Layers,
-    count: 77,
-    description: 'Complete official festival portfolio comprising all 77 stage, off-stage, and general programmes across 4 divisions.'
+    baseDesc: 'Complete official festival portfolio across all stage, off-stage, and general programmes across 4 divisions.'
   },
   {
     id: 'Sub Junior',
     name: 'Sub Junior',
-    malayalam: 'സബ് ജൂനിയർ (19 ഇനങ്ങൾ)',
+    malayalamTitle: 'സബ് ജൂനിയർ',
     icon: BookOpen,
-    count: 19,
-    description: 'Class 5 to 9 division: 19 official programmes (10 Stage, 9 Off Stage). Max 4 Stage + 5 Off Stage per student.'
+    baseDesc: 'Class 5 to 9 division official competitions. Max 4 Stage + 5 Off Stage per student.'
   },
   {
     id: 'Junior',
     name: 'Junior',
-    malayalam: 'ജൂനിയർ (23 ഇനങ്ങൾ)',
+    malayalamTitle: 'ജൂനിയർ',
     icon: Award,
-    count: 23,
-    description: 'Class 10 & +1 division: 23 official programmes (11 Stage, 12 Off Stage). Max 5 Stage + 6 Off Stage per student.'
+    baseDesc: 'Class 10 & +1 division official competitions. Max 5 Stage + 6 Off Stage per student.'
   },
   {
     id: 'Senior',
     name: 'Senior',
-    malayalam: 'സീനിയർ (21 ഇനങ്ങൾ)',
+    malayalamTitle: 'സീനിയർ',
     icon: Crown,
-    count: 21,
-    description: '+2 & Degree division: 21 official programmes (11 Stage, 10 Off Stage). Max 5 Stage + 6 Off Stage per student.'
+    baseDesc: '+2 & Degree division official competitions. Max 5 Stage + 6 Off Stage per student.'
   },
   {
     id: 'General',
     name: 'General',
-    malayalam: 'ജനറൽ (14 ഇനങ്ങൾ)',
+    malayalamTitle: 'ജനറൽ',
     icon: Users,
-    count: 14,
-    description: 'Open & Ensemble division: 14 official Group/Team programmes (Max 2 entries per team).'
+    baseDesc: 'Open & Ensemble division Group/Team programmes (Max 2 entries per team).'
   }
 ];
 
@@ -83,11 +77,43 @@ export default function EventsPage({ onNavigateHome }) {
   const [competitionsList, setCompetitionsList] = useState(() => festivalStore.getCompetitions() || []);
 
   useEffect(() => {
-    const unsub = festivalStore.subscribe(() => {
+    const syncComps = () => {
       setCompetitionsList(festivalStore.getCompetitions() || []);
+    };
+    const unsub = festivalStore.subscribe(syncComps);
+    const unsubFb = subscribeToCompetitions(() => {
+      syncComps();
     });
-    return unsub;
+    return () => {
+      if (typeof unsub === 'function') unsub();
+      if (typeof unsubFb === 'function') unsubFb();
+    };
   }, []);
+
+  const CATEGORIES = useMemo(() => {
+    const charterStats = festivalStore.getCharterStats ? festivalStore.getCharterStats() : { total: 0, byCategory: {} };
+    const totalCount = Math.max(competitionsList.length, charterStats.total || 0);
+    return BASE_EVENT_CATEGORIES.map((cat) => {
+      if (cat.id === 'all') {
+        return {
+          ...cat,
+          count: totalCount,
+          malayalam: `എല്ലാ ഇനങ്ങളും (${totalCount} ഇനങ്ങൾ)`,
+          description: `Complete official festival portfolio comprising all ${totalCount} stage, off-stage, and general programmes across 4 divisions.`
+        };
+      }
+      const normId = cat.id.toLowerCase().replace(/[\s_-]/g, '');
+      const liveCatCount = competitionsList.filter(item =>
+        String(item.category || '').toLowerCase().replace(/[\s_-]/g, '') === normId
+      ).length || (charterStats.byCategory?.[cat.id] || 0);
+      return {
+        ...cat,
+        count: liveCatCount,
+        malayalam: `${cat.malayalamTitle} (${liveCatCount} ഇനങ്ങൾ)`,
+        description: `${cat.baseDesc} (${liveCatCount} programmes)`
+      };
+    });
+  }, [competitionsList]);
 
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all'); // 'all', 'individual', 'group'
@@ -229,7 +255,7 @@ export default function EventsPage({ onNavigateHome }) {
               <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-[#A91F35]/90 via-[#A91F35]/60 to-transparent p-4 flex items-center justify-between text-white text-xs font-semibold">
                 <span className="flex items-center gap-1.5">
                   <Trophy className="w-3.5 h-3.5 text-[#E6A916]" />
-                  64 Competitive Arenas
+                  {CATEGORIES.find(c => c.id === 'all')?.count || competitionsList.length} Competitive Arenas
                 </span>
                 <span className="text-[#E6A916] font-bold">4 Grand Festival Stages</span>
               </div>

@@ -123,6 +123,10 @@ export default function OffStageOperationsPanel({
   };
 
   useEffect(() => {
+    festivalStore.refreshOperationalCloudData(actorInfo).catch(() => {});
+  }, []);
+
+  useEffect(() => {
     refreshAll();
     const unsub = festivalStore.subscribe(refreshAll);
     return () => unsub();
@@ -484,6 +488,29 @@ export default function OffStageOperationsPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              setErrorMsg('');
+              try {
+                const res = await festivalStore.refreshOperationalCloudData(actorInfo);
+                refreshAll();
+                if (res?.lastCloudSyncError) {
+                  setErrorMsg(res.lastCloudSyncError);
+                } else {
+                  showToast(
+                    `Synced ${res?.counts?.offStageSchedules ?? 0} Off Stage schedule(s) & ${res?.counts?.stages ?? 0} stage(s) from Firebase.`
+                  );
+                }
+              } catch (err) {
+                setErrorMsg(err?.message || 'Unable to sync from Firebase.');
+              }
+            }}
+            className="px-3.5 py-2 rounded-xl bg-[#FAF7F0] hover:bg-stone-200 border border-stone-300 text-stone-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5 text-[#A91F35]" />
+            <span>Sync Firebase</span>
+          </button>
           <button
             type="button"
             onClick={openCreateScheduleModal}

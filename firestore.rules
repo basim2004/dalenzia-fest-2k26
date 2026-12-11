@@ -372,8 +372,13 @@ service cloud.firestore {
     // PORTAL ACCOUNTS METADATA, AUDIT LOGS & SYSTEM CONFIGURATION
     // =========================================================================
     match /portal_accounts/{accountId} {
-      allow read, delete: if isMainAdmin();
-      allow create, update: if isMainAdmin() && hasNoPlaintextPassword();
+      allow read: if isConvener() || (
+        isAuthenticated() &&
+        callerRole() == 'stage_controller' &&
+        (accountId == ('CTRL_' + callerStageId()) || resource.data.get('stageId', '') == callerStageId())
+      );
+      allow create, update: if isConvener() && hasNoPlaintextPassword();
+      allow delete: if isConvener();
     }
 
     match /audit_logs/{logId} {

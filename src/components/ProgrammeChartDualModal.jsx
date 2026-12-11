@@ -404,7 +404,7 @@ export default function ProgrammeChartDualModal({
                 type="text"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Search 77 Charter programmes by name, code, category..."
+                placeholder={`Search ${charterStats.total} official programmes by name, code, category...`}
                 className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#A91F35]/20"
               />
             </div>
