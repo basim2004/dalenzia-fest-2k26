@@ -99,12 +99,47 @@ export function resolveCompetitionTaxonomy(competition = {}) {
  */
 export function isGroupOrGeneralProgramme(item = {}) {
   if (!item) return false;
-  const type = String(item.type || item.eventType || '').trim().toLowerCase();
-  if (type === 'individual') return false;
+  const type = String(item.type || item.eventType || item.participationType || '').trim().toLowerCase();
   if (type === 'group' || type === 'team' || type === 'general') return true;
   const tax = resolveCompetitionTaxonomy(item);
   const cls = String(item.classification || '').trim().toLowerCase();
-  return tax.competitionCategory === 'GENERAL' || cls === 'general';
+  if (tax.competitionCategory === 'GENERAL' || cls === 'general') return true;
+  if (type === 'individual') return false;
+  return false;
+}
+
+/**
+ * Determine strictly whether a competition qualifies for SUB JUNIOR / JUNIOR / SENIOR
+ * Individual Champion calculation:
+ * - Published STUDENTS – ON STAGE or STUDENTS – OFF STAGE only
+ * - Individual participation type only (no Group / Team / General items)
+ */
+export function isEligibleChampionCompetition(competition = {}) {
+  if (!competition) return { eligible: false, ageCategory: null, classification: null };
+  if (isGroupOrGeneralProgramme(competition)) {
+    return { eligible: false, ageCategory: null, classification: null };
+  }
+  const pType = String(competition.participationType || competition.type || competition.eventType || 'Individual').trim().toLowerCase();
+  if (pType === 'group' || pType === 'team' || pType === 'general') {
+    return { eligible: false, ageCategory: null, classification: null };
+  }
+  const tax = resolveCompetitionTaxonomy(competition);
+  const validAgeCat = ['Sub Junior', 'Junior', 'Senior'].includes(tax.studentAgeCategory) ? tax.studentAgeCategory : null;
+  const validCls = tax.classification === 'Stage' || tax.classification === 'Off Stage' ? tax.classification : null;
+  const eligible = tax.competitionCategory === 'STUDENTS' && Boolean(validAgeCat) && Boolean(validCls);
+  return { eligible, ageCategory: validAgeCat, classification: validCls };
+}
+
+function formatOfficialChampionTeamDisplay(rawTeamName, teamId = '') {
+  const s = String(rawTeamName || '').trim().toLowerCase();
+  if (teamId === 'team-2' || s.includes('hikmora') || s.includes('phoenix') || s.includes('dynamo') || s === 'team 2') {
+    return { teamId: teamId || 'team-2', teamName: 'HIKMORA', teamDisplayName: 'HIKMORA (حكمة)', arabicName: 'حكمة' };
+  }
+  if (teamId === 'team-1' || s.includes('najmova') || s.includes('victoria') || s.includes('dazzler') || s === 'team 1') {
+    return { teamId: teamId || 'team-1', teamName: 'NAJMOVA', teamDisplayName: 'NAJMOVA (نجم)', arabicName: 'نجم' };
+  }
+  const cleanName = rawTeamName ? String(rawTeamName).trim() : 'Unassigned';
+  return { teamId: teamId || '', teamName: cleanName, teamDisplayName: cleanName, arabicName: '' };
 }
 
 /**
@@ -476,17 +511,28 @@ export function calculateCompetitionResults({
 
   const teamLookup = new Map((teams || []).map((t) => [t.id, t]));
   const studentLookup = new Map((registeredStudents || []).map((s) => [s.id, s]));
+  const studentByChestLookup = new Map();
+  (registeredStudents || []).forEach((s) => {
+    const rawChest = String(s.chestNo || '').trim().toUpperCase();
+    if (!rawChest) return;
+    studentByChestLookup.set(rawChest, s);
+    studentByChestLookup.set(rawChest.replace(/^C-/, ''), s);
+  });
 
   // Normalize & enrich raw input scores
   const normalized = (scores || []).map((item, idx) => {
-    const stu = item.studentId ? studentLookup.get(item.studentId) : null;
+    const chestKey = String(item.chestNo || '').trim().toUpperCase();
+    const stu =
+      (item.studentId ? studentLookup.get(item.studentId) : null) ||
+      (chestKey ? studentByChestLookup.get(chestKey) || studentByChestLookup.get(chestKey.replace(/^C-/, '')) : null);
+    const resolvedStudentId = item.studentId || stu?.id || null;
     const resolvedTeamId = item.teamId || stu?.teamId || null;
     const team = resolvedTeamId ? teamLookup.get(resolvedTeamId) : null;
     const rawScore = Number(item.score ?? item.totalScore ?? item.total ?? item.marks ?? item.totalMarks ?? 0);
 
     return {
       ...item,
-      studentId: item.studentId || null,
+      studentId: resolvedStudentId,
       chestNo: item.chestNo || stu?.chestNo || '',
       codeLetter: item.codeLetter || '',
       name: item.name || item.studentName || stu?.name || item.teamName || team?.name || `Entry ${idx + 1}`,
@@ -664,7 +710,18 @@ export function calculateStandingsFromApprovedResults({
     const compStatus = String(comp?.status || '').trim().toLowerCase();
     const compResStatus = String(comp?.resultStatus || '').trim().toLowerCase();
     const sNorm = String(statusValue || '').trim().toLowerCase();
-    if (comp?.scoringSessionCancelled === true || compStatus === 'cancelled' || compResStatus === 'cancelled' || sNorm === 'cancelled') {
+    if (
+      comp?.scoringSessionCancelled === true ||
+      comp?.withdrawn === true ||
+      compStatus === 'cancelled' ||
+      compStatus === 'withdrawn' ||
+      compResStatus === 'cancelled' ||
+      compResStatus === 'withdrawn' ||
+      compResStatus === 'unpublished' ||
+      sNorm === 'cancelled' ||
+      sNorm === 'withdrawn' ||
+      sNorm === 'unpublished'
+    ) {
       return true;
     }
     if (
@@ -677,7 +734,7 @@ export function calculateStandingsFromApprovedResults({
     ) {
       return true;
     }
-    if (comp?.isPublished === false && (comp?.wasReverted === true || compStatus === 'correction required')) {
+    if (comp?.isPublished === false && (comp?.wasReverted === true || compStatus === 'correction required' || compResStatus === 'unpublished')) {
       return true;
     }
     if (isPubFlag === false) return true;
@@ -842,11 +899,22 @@ export function calculateStandingsFromApprovedResults({
       firstCount: 0,
       secondCount: 0,
       thirdCount: 0,
+      championPoints: 0,
+      championEventsCount: 0,
+      championFirstCount: 0,
+      championSecondCount: 0,
+      championThirdCount: 0,
+      championCompetitions: [],
       competitions: [],
     });
   });
 
   const computedCompetitions = [];
+  const eligibleChampionCompIdsByCategory = {
+    'Sub Junior': new Set(),
+    Junior: new Set(),
+    Senior: new Set(),
+  };
 
   // Recompute cleanly across every unique approved competition
   approvedByComp.forEach(({ competition, scores, evaluation }) => {
@@ -857,6 +925,20 @@ export function calculateStandingsFromApprovedResults({
       teams,
       registeredStudents,
     });
+    const isOfficiallyPublishedResult =
+      competition?.isPublished === true ||
+      evaluation?.isPublished === true ||
+      String(evaluation?.status || '').trim().toLowerCase() === 'published' ||
+      String(competition?.resultStatus || '').trim().toLowerCase() === 'published' ||
+      (competition?.isPublished !== false &&
+        evaluation?.isPublished !== false &&
+        isOfficiallyApprovedStatus(evaluation?.status || competition?.resultStatus || competition?.status));
+
+    const champMeta = isEligibleChampionCompetition(competition);
+    if (isOfficiallyPublishedResult && champMeta.eligible && eligibleChampionCompIdsByCategory[champMeta.ageCategory]) {
+      eligibleChampionCompIdsByCategory[champMeta.ageCategory].add(calc.competitionId);
+    }
+
     computedCompetitions.push({ ...calc, evaluationId: evaluation.id, approvedAt: evaluation.approvedAt || evaluation.publishedAt });
 
     const seenTeamsInComp = new Set();
@@ -892,33 +974,82 @@ export function calculateStandingsFromApprovedResults({
         }
       }
 
-      // Attribute Individual points directly to Student & note Group/General participation
+      // Attribute Individual points directly to Student only for eligible Students Individual events
+      // (General Individual, Group, Pending, Cancelled, Reverted, and Kalaprathibha are strictly excluded from Champions)
       if (!calc.isGroup && entry.studentId && studentStatsMap.has(entry.studentId)) {
         const ss = studentStatsMap.get(entry.studentId);
-        ss.points = Number((ss.points + entry.totalPoints).toFixed(2));
-        ss.individualPoints = Number((ss.individualPoints + entry.totalPoints).toFixed(2));
-        ss.positionPoints = Number((ss.positionPoints + entry.positionPoints).toFixed(2));
-        ss.gradePoints = Number((ss.gradePoints + entry.gradePoints).toFixed(2));
-        if (entry.totalScore > 0) {
-          if (entry.rank === 1) ss.firstCount += 1;
-          else if (entry.rank === 2) ss.secondCount += 1;
-          else if (entry.rank === 3) ss.thirdCount += 1;
+        const isEligibleStudentComp = champMeta.eligible;
+
+        if (isEligibleStudentComp && isOfficiallyPublishedResult && ss.classCategory === champMeta.ageCategory) {
+          // Official DALENZIA Individual Points System (1st: 5 pts, 2nd: 3 pts, 3rd: 1 pt)
+          const officialPosPts = entry.totalScore > 0
+            ? (entry.rank === 1 ? 5 : entry.rank === 2 ? 3 : entry.rank === 3 ? 1 : 0)
+            : 0;
+
+          ss.championPoints = Number((ss.championPoints + officialPosPts).toFixed(2));
+          ss.championEventsCount += 1;
+          if (entry.totalScore > 0) {
+            if (entry.rank === 1) ss.championFirstCount += 1;
+            else if (entry.rank === 2) ss.championSecondCount += 1;
+            else if (entry.rank === 3) ss.championThirdCount += 1;
+          }
+          ss.championCompetitions.push({
+            competitionId: calc.competitionId,
+            title: calc.competitionTitle,
+            code: calc.competitionCode,
+            category: champMeta.ageCategory,
+            classification: champMeta.classification,
+            score: entry.totalScore,
+            maxMarks: calc.maxMarks,
+            rank: entry.rank,
+            positionLabel: entry.positionLabel,
+            grade: entry.grade,
+            individualPoints: officialPosPts,
+          });
         }
-        ss.competitions.push({
-          competitionId: calc.competitionId,
-          title: calc.competitionTitle,
-          code: calc.competitionCode,
-          category: calc.category,
-          classification: calc.classification,
-          score: entry.totalScore,
-          maxMarks: calc.maxMarks,
-          rank: entry.rank,
-          positionLabel: entry.positionLabel,
-          grade: entry.grade,
-          positionPoints: entry.positionPoints,
-          gradePoints: entry.gradePoints,
-          totalPoints: entry.totalPoints,
-        });
+
+        if (calc.category !== 'General') {
+          ss.points = Number((ss.points + entry.totalPoints).toFixed(2));
+          ss.individualPoints = Number((ss.individualPoints + entry.totalPoints).toFixed(2));
+          ss.positionPoints = Number((ss.positionPoints + entry.positionPoints).toFixed(2));
+          ss.gradePoints = Number((ss.gradePoints + entry.gradePoints).toFixed(2));
+          if (entry.totalScore > 0) {
+            if (entry.rank === 1) ss.firstCount += 1;
+            else if (entry.rank === 2) ss.secondCount += 1;
+            else if (entry.rank === 3) ss.thirdCount += 1;
+          }
+          ss.competitions.push({
+            competitionId: calc.competitionId,
+            title: calc.competitionTitle,
+            code: calc.competitionCode,
+            category: calc.category,
+            classification: calc.classification,
+            score: entry.totalScore,
+            maxMarks: calc.maxMarks,
+            rank: entry.rank,
+            positionLabel: entry.positionLabel,
+            grade: entry.grade,
+            positionPoints: entry.positionPoints,
+            gradePoints: entry.gradePoints,
+            totalPoints: entry.totalPoints,
+          });
+        } else {
+          // General Individual participation never enters Students Champion or age-category totals
+          ss.competitions.push({
+            competitionId: calc.competitionId,
+            title: calc.competitionTitle,
+            code: calc.competitionCode,
+            category: 'General',
+            classification: calc.classification,
+            isGeneralIndividual: true,
+            score: entry.totalScore,
+            maxMarks: calc.maxMarks,
+            rank: entry.rank,
+            positionLabel: entry.positionLabel,
+            grade: entry.grade,
+            teamPointsAwarded: entry.totalPoints,
+          });
+        }
       } else if (calc.isGroup && Array.isArray(entry.memberIds) && entry.memberIds.length > 0) {
         entry.memberIds.forEach((mId) => {
           const ss = studentStatsMap.get(mId);
@@ -955,9 +1086,10 @@ export function calculateStandingsFromApprovedResults({
 
   const studentLeaderboard = Array.from(studentStatsMap.values())
     .sort((a, b) => {
+      if (b.championPoints !== a.championPoints) return b.championPoints - a.championPoints;
       if (b.points !== a.points) return b.points - a.points;
-      if (b.firstCount !== a.firstCount) return b.firstCount - a.firstCount;
-      return b.secondCount - a.secondCount;
+      if (b.championFirstCount !== a.championFirstCount) return b.championFirstCount - a.championFirstCount;
+      return b.championSecondCount - a.championSecondCount;
     });
 
   const categoryLeaderboard = {
@@ -966,10 +1098,97 @@ export function calculateStandingsFromApprovedResults({
     Senior: studentLeaderboard.filter((s) => s.classCategory === 'Senior'),
   };
 
+  // Build Official Category Champions (exact 3 age categories; Individual Students On Stage + Off Stage 5/3/1 only)
+  const championCategorySpecs = [
+    { category: 'Sub Junior', title: 'SUB JUNIOR CHAMPION' },
+    { category: 'Junior', title: 'JUNIOR CHAMPION' },
+    { category: 'Senior', title: 'SENIOR CHAMPION' },
+  ];
+
+  const categoryChampions = championCategorySpecs.map(({ category, title }) => {
+    const eligibleCompetitionsCount = eligibleChampionCompIdsByCategory[category]?.size || 0;
+    const categoryCandidates = Array.from(studentStatsMap.values())
+      .filter((s) => s.classCategory === category && s.championPoints > 0)
+      .sort((a, b) => b.championPoints - a.championPoints || String(a.chestNo || '').localeCompare(String(b.chestNo || '')));
+
+    const formatCandidate = (s) => {
+      const teamInfo = formatOfficialChampionTeamDisplay(s.teamName, s.teamId);
+      return {
+        id: s.id,
+        name: s.name,
+        chestNo: s.chestNo || '-',
+        teamId: teamInfo.teamId,
+        teamName: teamInfo.teamName,
+        teamDisplayName: teamInfo.teamDisplayName,
+        arabicTeamName: teamInfo.arabicName,
+        points: s.championPoints,
+        eligibleCompetitionsCount: s.championEventsCount || 0,
+        categoryEligibleCompetitionsCount: eligibleCompetitionsCount,
+        firstPlaces: s.championFirstCount || 0,
+        secondPlaces: s.championSecondCount || 0,
+        thirdPlaces: s.championThirdCount || 0,
+        competitions: s.championCompetitions || [],
+      };
+    };
+
+    if (categoryCandidates.length === 0) {
+      return {
+        category,
+        title,
+        status: 'AWAITING_RESULTS',
+        champion: null,
+        isTied: false,
+        needsReview: false,
+        tiedCandidates: [],
+        topCandidates: [],
+        eligibleCompetitionsCount,
+        pointsSystem: 'INDIVIDUAL_5_3_1',
+        tieHandlingMode: scoringConfig?.tieHandlingMode || 'FLAG_FOR_ADMIN',
+      };
+    }
+
+    const topPoints = categoryCandidates[0].championPoints;
+    const tiedAtTop = categoryCandidates.filter((s) => s.championPoints === topPoints);
+
+    if (tiedAtTop.length > 1) {
+      // Per official DALENZIA policy (no auto champion tie-break rule invented; flagged for Admin/Convener review)
+      return {
+        category,
+        title,
+        status: 'TIED_REVIEW_REQUIRED',
+        champion: null,
+        isTied: true,
+        needsReview: true,
+        tiedPoints: topPoints,
+        tieMessage: `${tiedAtTop.length} candidates tied at ${topPoints} pts — Admin/Convener review required`,
+        tiedCandidates: tiedAtTop.map(formatCandidate),
+        topCandidates: categoryCandidates.slice(0, 5).map(formatCandidate),
+        eligibleCompetitionsCount,
+        pointsSystem: 'INDIVIDUAL_5_3_1',
+        tieHandlingMode: scoringConfig?.tieHandlingMode || 'FLAG_FOR_ADMIN',
+      };
+    }
+
+    return {
+      category,
+      title,
+      status: 'DECLARED',
+      champion: formatCandidate(tiedAtTop[0]),
+      isTied: false,
+      needsReview: false,
+      tiedCandidates: [],
+      topCandidates: categoryCandidates.slice(0, 3).map(formatCandidate),
+      eligibleCompetitionsCount,
+      pointsSystem: 'INDIVIDUAL_5_3_1',
+      tieHandlingMode: scoringConfig?.tieHandlingMode || 'FLAG_FOR_ADMIN',
+    };
+  });
+
   return {
     teamStandings,
     studentLeaderboard,
     categoryLeaderboard,
+    categoryChampions,
     computedCompetitions,
     approvedCompetitionCount: computedCompetitions.length,
   };

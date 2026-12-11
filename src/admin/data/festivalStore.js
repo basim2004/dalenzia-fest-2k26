@@ -12024,7 +12024,7 @@ class FestivalStore {
     return reports;
   }
 
-  getResultScoringReports(filters = {}) {
+  getResultScoringReports(_filters = {}) {
     const posters = (this.data.resultPosters || []).filter(p => p.status === 'Published');
     const competitions = this.getCompetitions();
     const standings = this.getCentralizedStandings();
@@ -12072,45 +12072,7 @@ class FestivalStore {
       !isOfficiallyApprovedStatus(c.status) && !c.isPublished && (c.status === 'Pending Approval' || c.status === 'Under Verification' || c.status === 'Submitted')
     );
 
-    // Category Champions (Sub Junior, Junior, Senior) strictly from Students On Stage & Off Stage published results (General Programmes excluded; No Kalaprathibha)
-    const championPointsMap = new Map();
-    standings.computedCompetitions.forEach(comp => {
-      const compCat = normalizeCategoryName(comp.category, { migrateLegacy: true });
-      if (compCat === 'General' || comp.isGroup) return;
-      if (!['Sub Junior', 'Junior', 'Senior'].includes(compCat)) return;
-      (comp.entries || []).forEach(entry => {
-        if (!entry.studentId || Number(entry.totalPoints || 0) <= 0) return;
-        const key = `${compCat}::${entry.studentId}`;
-        const prev = championPointsMap.get(key) || {
-          category: compCat,
-          studentId: entry.studentId,
-          name: entry.name || entry.entryLabel,
-          chestNo: entry.chestNo || '-',
-          teamId: entry.teamId,
-          teamName: entry.teamName || '-',
-          points: 0,
-          firstPlaces: 0,
-          secondPlaces: 0,
-          thirdPlaces: 0
-        };
-        prev.points += Number(entry.totalPoints || 0);
-        if (entry.rank === 1) prev.firstPlaces++;
-        else if (entry.rank === 2) prev.secondPlaces++;
-        else if (entry.rank === 3) prev.thirdPlaces++;
-        championPointsMap.set(key, prev);
-      });
-    });
-
-    const categoryChampions = ['Sub Junior', 'Junior', 'Senior'].map(cat => {
-      const candidates = Array.from(championPointsMap.values())
-        .filter(c => c.category === cat)
-        .sort((a, b) => b.points - a.points || b.firstPlaces - a.firstPlaces || b.secondPlaces - a.secondPlaces);
-      return {
-        category: cat,
-        title: `${cat} Champion`,
-        champion: candidates[0] || null
-      };
-    });
+    const categoryChampions = this.getCategoryChampions();
 
     return {
       publishedResultsCount: standings.approvedCompetitionCount,
@@ -12127,7 +12089,7 @@ class FestivalStore {
     };
   }
 
-  getFestivalActivityReports(filters = {}) {
+  getFestivalActivityReports(_filters = {}) {
     const auditLogs = this.getAuditLogs();
     const students = this.getStudents();
     const competitions = this.getCompetitions();
@@ -12151,8 +12113,6 @@ class FestivalStore {
       recentAuditTrail: auditLogs.slice(0, 50)
     };
   }
-
-
 
   // =========================================================================
   // FINAL UNIFIED PORTAL AUTHENTICATION ENGINE (Step 01 - Standard Formats)
@@ -16789,7 +16749,7 @@ class FestivalStore {
   getStudentLeaderboard() {
     const standings = this.getCentralizedStandings();
     return standings.studentLeaderboard
-      .filter(s => s.points > 0)
+      .filter(s => s.points > 0 || s.championPoints > 0)
       .map(s => ({
         id: s.id,
         chestNo: s.chestNo,
@@ -16797,12 +16757,27 @@ class FestivalStore {
         category: s.classCategory,
         teamId: s.teamId,
         teamName: s.teamName,
-        points: s.points,
-        firstPlaces: s.firstCount,
-        secondPlaces: s.secondCount,
-        thirdPlaces: s.thirdCount,
-        eventsCount: s.competitions.length
+        points: s.championPoints > 0 ? s.championPoints : s.points,
+        championPoints: s.championPoints || 0,
+        totalPointsWithGrade: s.points,
+        firstPlaces: s.championFirstCount ?? s.firstCount,
+        secondPlaces: s.championSecondCount ?? s.secondCount,
+        thirdPlaces: s.championThirdCount ?? s.thirdCount,
+        eventsCount: s.championEventsCount ?? s.competitions.length,
+        championCompetitions: s.championCompetitions || []
       }));
+  }
+
+  getCategoryChampions() {
+    const standings = this.getCentralizedStandings();
+    if (Array.isArray(standings?.categoryChampions) && standings.categoryChampions.length === 3) {
+      return standings.categoryChampions;
+    }
+    return [
+      { category: 'Sub Junior', title: 'SUB JUNIOR CHAMPION', status: 'AWAITING_RESULTS', champion: null, isTied: false, needsReview: false, tiedCandidates: [], topCandidates: [], eligibleCompetitionsCount: 0, pointsSystem: 'INDIVIDUAL_5_3_1' },
+      { category: 'Junior', title: 'JUNIOR CHAMPION', status: 'AWAITING_RESULTS', champion: null, isTied: false, needsReview: false, tiedCandidates: [], topCandidates: [], eligibleCompetitionsCount: 0, pointsSystem: 'INDIVIDUAL_5_3_1' },
+      { category: 'Senior', title: 'SENIOR CHAMPION', status: 'AWAITING_RESULTS', champion: null, isTied: false, needsReview: false, tiedCandidates: [], topCandidates: [], eligibleCompetitionsCount: 0, pointsSystem: 'INDIVIDUAL_5_3_1' },
+    ];
   }
 
   getCategoryLeaderboard() {

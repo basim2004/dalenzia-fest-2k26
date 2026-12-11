@@ -25,10 +25,12 @@ import {
   Users,
   Star,
   Check,
-  ChevronDown
+  ChevronDown,
+  AlertTriangle
 } from 'lucide-react';
 import { festivalStore } from '../admin/data/festivalStore';
-import { subscribeToTeams, subscribeToCompetitions } from '../firebase/firebaseService';
+import { subscribeToTeams, subscribeToCompetitions, subscribeToPublishedResults } from '../firebase/firebaseService';
+import { generateChampionsReportPdf } from '../services/dalenziaPdfReportService';
 
 function normalizePublicTeamName(rawName, teamId = '') {
   const s = String(rawName || '').trim().toLowerCase();
@@ -130,9 +132,13 @@ export default function ResultsPage({
     }
   });
 
+  const [storeRev, setStoreRev] = useState(0);
+  const [isExportingChampionsPdf, setIsExportingChampionsPdf] = useState(false);
+
   useEffect(() => {
     // 1. Subscribe to local festivalStore updates
     const unsubStore = festivalStore.subscribe(() => {
+      setStoreRev((r) => r + 1);
       const t = festivalStore.getTeams?.();
       const r = festivalStore.getPublishedResultPosters?.();
       setTeamsList(Array.isArray(t) ? t : []);
@@ -148,9 +154,10 @@ export default function ResultsPage({
       }
     });
 
-    // 2. Real-time Firebase team standings & programmes listeners
+    // 2. Real-time Firebase team standings, published results & programmes listeners
     let unsubFirebaseTeams = () => {};
     let unsubFirebaseComps = () => {};
+    let unsubFirebasePublished = () => {};
     try {
       unsubFirebaseTeams = subscribeToTeams((fbTeams) => {
         if (Array.isArray(fbTeams) && fbTeams.length > 0) {
@@ -167,11 +174,20 @@ export default function ResultsPage({
         }
       });
     } catch {}
+    try {
+      unsubFirebasePublished = subscribeToPublishedResults((fbPublished) => {
+        if (Array.isArray(fbPublished) && fbPublished.length > 0) {
+          setResultsList(fbPublished.map(normalizePublishedResultItem).filter(Boolean));
+          setStoreRev((r) => r + 1);
+        }
+      });
+    } catch {}
 
     return () => {
       if (typeof unsubStore === 'function') unsubStore();
       if (typeof unsubFirebaseTeams === 'function') unsubFirebaseTeams();
       if (typeof unsubFirebaseComps === 'function') unsubFirebaseComps();
+      if (typeof unsubFirebasePublished === 'function') unsubFirebasePublished();
     };
   }, []);
 
@@ -206,7 +222,31 @@ export default function ResultsPage({
     } catch {
       return [];
     }
-  }, [resultsList]);
+  }, [resultsList, teamsList, storeRev]);
+
+  // Official Category Champions: SUB JUNIOR CHAMPION, JUNIOR CHAMPION, SENIOR CHAMPION
+  // Strictly Individual Items ONLY from Students - On Stage & Students - Off Stage (5 / 3 / 1)
+  const categoryChampions = useMemo(() => {
+    try {
+      return festivalStore.getCategoryChampions() || [];
+    } catch {
+      return [];
+    }
+  }, [resultsList, teamsList, storeRev]);
+
+  const handleDownloadChampionsPdf = async () => {
+    if (isExportingChampionsPdf) return;
+    setIsExportingChampionsPdf(true);
+    try {
+      await generateChampionsReportPdf({
+        champions: categoryChampions,
+        generatedBy: 'PUBLIC RESULTS PAGE',
+        download: true,
+      });
+    } finally {
+      setIsExportingChampionsPdf(false);
+    }
+  };
 
   // Filtered Results
   const filteredResults = useMemo(() => {
@@ -541,7 +581,12 @@ export default function ResultsPage({
               </button>
 
               <button
-                onClick={() => setActiveTab('honors')}
+                onClick={() => {
+                  setActiveTab('honors');
+                  if (typeof document !== 'undefined') {
+                    document.getElementById('honors')?.scrollIntoView({ behavior: 'smooth' });
+                  }
+                }}
                 className={`px-5 py-2.5 rounded-full text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all shadow-sm ${
                   activeTab === 'honors'
                     ? 'bg-[#A91F35] text-white shadow-md'
@@ -549,7 +594,7 @@ export default function ResultsPage({
                 }`}
               >
                 <Crown className="w-4 h-4 text-[#E6A916]" />
-                <span>Individual Honors</span>
+                <span>Official Champions</span>
               </button>
 
               <button
@@ -1191,91 +1236,166 @@ export default function ResultsPage({
       </section>
 
       {/* ========================================================================= */}
-      {/* SECTION 05: SPECIAL HONORS & INDIVIDUAL EXCELLENCE SPOTLIGHTS            */}
+      {/* SECTION 05: OFFICIAL CATEGORY CHAMPIONS (INDIVIDUAL ITEMS ONLY)           */}
       {/* ========================================================================= */}
       <section id="honors" className="py-16 md:py-24 px-4 md:px-8 border-b border-[#A91F35]/15 bg-[#F7F3E9]">
         <div className="max-w-7xl mx-auto space-y-12">
-          <div className="text-center max-w-xl mx-auto space-y-2">
+          <div className="text-center max-w-2xl mx-auto space-y-3">
             <div className="flex items-center justify-center gap-2">
               <span className="w-8 h-[2px] bg-[#A91F35]" />
               <span className="text-xs font-extrabold uppercase tracking-[0.25em] text-[#A91F35]">
-                FESTIVAL SPECIAL HONORS
+                STUDENTS INDIVIDUAL CHAMPIONSHIP
               </span>
               <span className="w-8 h-[2px] bg-[#A91F35]" />
             </div>
             <h2 className="text-3xl md:text-5xl font-serif font-black text-[#1c1917] tracking-tight">
-              Individual Laurels & Spotlights
+              Official Category Champions
             </h2>
-            <p className="text-xs md:text-sm text-stone-600 font-medium">
-              Recognizing exceptional talent, individual aggregate mastery, and inspiring artistic distinction.
+            <p className="text-xs md:text-sm text-stone-600 font-medium leading-relaxed">
+              Calculated exclusively from officially published <strong>Individual Items</strong> in{' '}
+              <strong>Students – On Stage</strong> &amp; <strong>Students – Off Stage</strong> competitions
+              (1st: 5 pts · 2nd: 3 pts · 3rd: 1 pt). Group items and General Programmes are strictly excluded.
             </p>
+            <div className="pt-2 flex justify-center">
+              <button
+                onClick={handleDownloadChampionsPdf}
+                disabled={isExportingChampionsPdf}
+                className="px-5 py-2.5 rounded-full bg-[#A91F35] hover:bg-[#8B1A2C] disabled:opacity-60 text-white text-xs font-black uppercase tracking-wider inline-flex items-center gap-2 shadow-md transition-all cursor-pointer"
+              >
+                <Download className="w-4 h-4 text-[#E6A916]" />
+                <span>{isExportingChampionsPdf ? 'Generating Vector PDF...' : 'Download Official Champions PDF'}</span>
+              </button>
+            </div>
           </div>
 
-          {studentStandings.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-              {studentStandings.slice(0, 3).map((scholar, idx) => (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+            {categoryChampions.map((catItem, idx) => {
+              const champ = catItem.champion;
+              const isTied = Boolean(catItem.isTied);
+              const isHikmora = champ?.teamName === 'HIKMORA';
+              const teamBadgeLabel = champ
+                ? (champ.teamName === 'HIKMORA' ? 'HIKMORA (حكمة)' : champ.teamName === 'NAJMOVA' ? 'NAJMOVA (نجم)' : champ.teamDisplayName || champ.teamName)
+                : '';
+
+              return (
                 <motion.div
-                  key={scholar.id}
-                  initial={{ opacity: 0, y: 30 }}
+                  key={catItem.category}
+                  initial={{ opacity: 0, y: 24 }}
                   whileInView={{ opacity: 1, y: 0 }}
                   viewport={{ once: true }}
-                  transition={{ duration: 0.6, delay: idx * 0.12 }}
-                  className="bg-white rounded-3xl p-6 md:p-8 border border-[#A91F35]/20 shadow-md flex flex-col justify-between space-y-6 relative group hover:shadow-2xl transition-all"
+                  transition={{ duration: 0.5, delay: idx * 0.1 }}
+                  className={`bg-white rounded-3xl p-6 md:p-8 border-2 shadow-md flex flex-col justify-between space-y-6 relative hover:shadow-2xl transition-all ${
+                    isTied
+                      ? 'border-amber-400'
+                      : champ
+                        ? 'border-[#A91F35]/30'
+                        : 'border-stone-200'
+                  }`}
                 >
                   <div className="space-y-4">
-                    <div className="w-12 h-12 rounded-2xl bg-[#A91F35] text-[#E6A916] flex items-center justify-center shadow-md">
-                      <Crown className="w-6 h-6" />
-                    </div>
-
-                    <div className="space-y-1">
-                      <span className="text-[10px] font-black uppercase tracking-wider text-[#A91F35] bg-[#A91F35]/10 px-2.5 py-1 rounded-full">
-                        {idx === 0 ? 'TOP SCHOLAR HONOUR' : idx === 1 ? 'DISTINGUISHED ORATOR' : 'CREATIVE HONOUR'}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-md ${
+                        isTied
+                          ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                          : 'bg-[#A91F35] text-[#E6A916]'
+                      }`}>
+                        {isTied ? <AlertTriangle className="w-6 h-6" /> : <Crown className="w-6 h-6" />}
+                      </div>
+                      <span className="text-[11px] font-black uppercase tracking-wider text-[#A91F35] bg-[#A91F35]/10 px-3 py-1 rounded-full">
+                        {catItem.title}
                       </span>
-                      <h3 className="text-xl font-serif font-black text-[#1c1917] pt-1">
-                        {scholar.name}
-                      </h3>
                     </div>
 
-                    <div className="p-4 rounded-2xl bg-[#FAF7F0] border border-[#A91F35]/10 space-y-2">
-                      <div className="text-lg font-serif font-bold text-[#A91F35]">
-                        {scholar.points} PTS
+                    {isTied ? (
+                      <div className="space-y-3">
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-black uppercase tracking-wider">
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                          <span>Tied ({catItem.tiedPoints || 0} PTS) · Review Required</span>
+                        </div>
+                        <p className="text-xs text-stone-600 font-medium">
+                          Equal top Individual points detected. Flagged for authorized Admin / Convener review per official DALENZIA policy.
+                        </p>
+                        <div className="space-y-2">
+                          {(catItem.tiedCandidates || []).map((tc) => (
+                            <div
+                              key={tc.id}
+                              className="p-3 rounded-2xl bg-amber-50/70 border border-amber-200 flex items-center justify-between gap-2"
+                            >
+                              <div>
+                                <div className="text-sm font-serif font-black text-[#1c1917]">{tc.name}</div>
+                                <div className="text-[11px] font-semibold text-stone-600">
+                                  Chest: <span className="font-mono text-stone-800">{tc.chestNo}</span> ·{' '}
+                                  <span className="font-bold text-[#A91F35]">
+                                    {tc.teamName === 'HIKMORA' ? 'HIKMORA (حكمة)' : tc.teamName === 'NAJMOVA' ? 'NAJMOVA (نجم)' : tc.teamName}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="text-sm font-serif font-black text-[#A91F35] shrink-0">
+                                {tc.points} PTS
+                              </div>
+                            </div>
+                          ))}
+                        </div>
                       </div>
-                      <div className="text-xs font-semibold text-stone-600">
-                        Chest No: <span className="font-mono text-stone-800">{scholar.chestNo}</span> · Squad: <span className="text-[#A91F35] font-bold">{normalizePublicTeamName(scholar.teamName, scholar.teamId)}</span>
+                    ) : champ ? (
+                      <div className="space-y-4">
+                        <div className="space-y-1">
+                          <h3 className="text-2xl font-serif font-black text-[#1c1917]">
+                            {champ.name}
+                          </h3>
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <span className="px-2.5 py-0.5 rounded-full bg-stone-100 border border-stone-300 text-[11px] font-mono font-bold text-stone-800">
+                              Chest No: {champ.chestNo}
+                            </span>
+                            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-black border ${
+                              isHikmora
+                                ? 'bg-[#A91F35]/10 text-[#A91F35] border-[#A91F35]/30'
+                                : 'bg-[#E6A916]/15 text-amber-900 border-[#E6A916]/40'
+                            }`}>
+                              {teamBadgeLabel}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="p-4 rounded-2xl bg-[#FAF7F0] border border-[#A91F35]/15 space-y-2">
+                          <div className="flex items-baseline justify-between">
+                            <span className="text-[10px] font-black uppercase tracking-wider text-stone-500">
+                              Total Individual Points
+                            </span>
+                            <span className="text-2xl font-serif font-black text-[#A91F35]">
+                              {champ.points} <span className="text-xs font-sans font-bold">PTS</span>
+                            </span>
+                          </div>
+                          <div className="text-xs text-stone-600 font-medium flex items-center justify-between pt-1 border-t border-stone-200/80">
+                            <span>Podiums: {champ.firstPlaces}🥇 · {champ.secondPlaces}🥈 · {champ.thirdPlaces}🥉</span>
+                            <span>{champ.eligibleCompetitionsCount || 0} Event(s)</span>
+                          </div>
+                        </div>
                       </div>
-                      <div className="text-xs text-stone-500 font-medium pt-1">
-                        <span className="font-bold text-stone-700">Podiums:</span> {scholar.firstPlaces}🥇 · {scholar.secondPlaces}🥈 · {scholar.thirdPlaces}🥉
+                    ) : (
+                      <div className="py-4 space-y-3">
+                        <h3 className="text-lg font-serif font-black text-stone-800">
+                          Awaiting Eligible Published Results
+                        </h3>
+                        <p className="text-xs text-stone-500 leading-relaxed font-medium">
+                          The official <strong>{catItem.title}</strong> will appear automatically once verified Individual results from Students On Stage or Off Stage competitions are published.
+                        </p>
+                        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-50 text-amber-900 border border-amber-200 text-[11px] font-bold">
+                          <Clock className="w-3.5 h-3.5 text-amber-700" />
+                          <span>Pending Official Publication</span>
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
 
-                  <div className="pt-4 border-t border-stone-200">
-                    <p className="text-xs font-serif italic text-stone-600">
-                      Ranked #{idx + 1} on the official individual championship leaderboard.
-                    </p>
+                  <div className="pt-4 border-t border-stone-200 flex items-center justify-between text-[11px] text-stone-500 font-semibold">
+                    <span>Category: {catItem.category} (Individual)</span>
+                    <span>{catItem.eligibleCompetitionsCount || 0} Published Item(s)</span>
                   </div>
                 </motion.div>
-              ))}
-            </div>
-          ) : (
-            <div className="bg-white rounded-3xl p-10 md:p-14 text-center border border-[#A91F35]/20 shadow-md space-y-4 max-w-2xl mx-auto">
-              <div className="w-16 h-16 rounded-2xl bg-[#A91F35]/10 text-[#A91F35] flex items-center justify-center mx-auto">
-                <Crown className="w-8 h-8 text-[#E6A916]" />
-              </div>
-              <div className="space-y-2">
-                <h3 className="text-2xl font-serif font-black text-[#1c1917]">
-                  Championship Laurels & Spotlights
-                </h3>
-                <p className="text-xs md:text-sm text-stone-600 leading-relaxed font-medium">
-                  Prestige titles including <strong>Kalaprathibha</strong>, <strong>Prabhashana Prathibha (Best Orator)</strong>, and <strong>Creative Innovator</strong> will be officially conferred upon the highest scoring candidates as results are certified by the Central Tabulation Bureau.
-                </p>
-              </div>
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-50 text-amber-900 border border-amber-200 text-xs font-bold">
-                <Clock className="w-3.5 h-3.5 text-amber-700" />
-                <span>Awaiting Official Result Tabulation</span>
-              </div>
-            </div>
-          )}
+              );
+            })}
+          </div>
         </div>
       </section>
 
@@ -1360,6 +1480,54 @@ export default function ResultsPage({
                   </table>
                 </div>
 
+                {/* Official Category Champions Summary */}
+                <div className="space-y-3">
+                  <h3 className="text-sm font-bold uppercase tracking-wider text-[#A91F35] flex items-center gap-2">
+                    <Crown className="w-4 h-4 text-[#E6A916]" />
+                    Official Category Champions (Individual Students Only · 5 / 3 / 1)
+                  </h3>
+                  <table className="w-full text-xs font-semibold border border-stone-300">
+                    <thead className="bg-[#A91F35] text-white">
+                      <tr>
+                        <th className="p-2 text-left">Champion Category</th>
+                        <th className="p-2 text-left">Student Name / Status</th>
+                        <th className="p-2 text-center">Chest No</th>
+                        <th className="p-2 text-center">Team</th>
+                        <th className="p-2 text-right">Points</th>
+                        <th className="p-2 text-center">Events</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-stone-200">
+                      {categoryChampions.map((c) => (
+                        <tr key={c.category} className="hover:bg-stone-50">
+                          <td className="p-2 font-bold text-stone-800">{c.title}</td>
+                          <td className="p-2">
+                            {c.isTied
+                              ? `TIED - Review Required (${(c.tiedCandidates || []).map((tc) => tc.name).join(' & ')})`
+                              : c.champion
+                                ? c.champion.name
+                                : 'Awaiting Published Results'}
+                          </td>
+                          <td className="p-2 text-center font-mono">
+                            {c.isTied
+                              ? (c.tiedCandidates || []).map((tc) => tc.chestNo).join(' / ')
+                              : (c.champion?.chestNo || '-')}
+                          </td>
+                          <td className="p-2 text-center">
+                            {c.isTied
+                              ? (c.tiedCandidates || []).map((tc) => tc.teamName).join(' / ')
+                              : (c.champion ? (c.champion.teamName === 'HIKMORA' ? 'HIKMORA (حكمة)' : c.champion.teamName === 'NAJMOVA' ? 'NAJMOVA (نجم)' : c.champion.teamName) : '-')}
+                          </td>
+                          <td className="p-2 text-right font-bold text-[#A91F35]">
+                            {c.isTied ? `${c.tiedPoints || 0} PTS` : (c.champion ? `${c.champion.points} PTS` : '0 PTS')}
+                          </td>
+                          <td className="p-2 text-center">{c.champion?.eligibleCompetitionsCount ?? c.eligibleCompetitionsCount ?? 0}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
                 {/* Category Winners Excerpt */}
                 <div className="space-y-3">
                   <h3 className="text-sm font-bold uppercase tracking-wider text-[#A91F35] flex items-center gap-2">
@@ -1413,6 +1581,14 @@ export default function ResultsPage({
                   className="px-5 py-2.5 rounded-xl text-xs font-bold text-stone-600 hover:bg-stone-100 transition-colors"
                 >
                   Close Preview
+                </button>
+                <button
+                  onClick={handleDownloadChampionsPdf}
+                  disabled={isExportingChampionsPdf}
+                  className="px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider bg-[#E6A916] text-stone-900 hover:bg-[#d89c0e] transition-all flex items-center gap-2 shadow-md cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>{isExportingChampionsPdf ? 'Exporting...' : 'Champions Vector PDF'}</span>
                 </button>
                 <button
                   onClick={handlePrintPdf}

@@ -80,7 +80,7 @@ const resData = festivalStore.getResultScoringReports();
 assert.equal(resData.categoryChampions.length, 3);
 assert.deepEqual(
   resData.categoryChampions.map((c) => c.title),
-  ['Sub Junior Champion', 'Junior Champion', 'Senior Champion']
+  ['SUB JUNIOR CHAMPION', 'JUNIOR CHAMPION', 'SENIOR CHAMPION']
 );
 
 const masterPdf = await generateAllReportsMasterPdf({
