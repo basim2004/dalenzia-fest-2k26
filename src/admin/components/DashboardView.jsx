@@ -230,8 +230,8 @@ export default function DashboardView({ onNavigateModule }) {
           },
           {
             label: 'Charter Programmes',
-            value: stats.totalCharterProgrammes || 77,
-            sub: `${stats.stageProgrammesCount || 32} Stage • ${stats.offStageProgrammesCount || 31} Off • ${stats.generalProgrammesCount || 14} Gen`,
+            value: stats.totalCharterProgrammes ?? stats.charterStats?.total ?? stats.totalCompetitions ?? 0,
+            sub: `${stats.stageProgrammesCount ?? stats.charterStats?.stage ?? 0} Stage • ${stats.offStageProgrammesCount ?? stats.charterStats?.offStage ?? 0} Off • ${stats.generalProgrammesCount ?? stats.charterStats?.general ?? 0} Gen`,
             icon: Calendar,
             color: '#4338ca',
             actionMod: 'competitions'
@@ -645,7 +645,7 @@ export default function DashboardView({ onNavigateModule }) {
             <div className="flex items-center justify-between border-b border-stone-100 pb-2.5">
               <div>
                 <h2 className="text-base font-bold text-[#A91F35] font-serif">
-                  Charter Programmes ({stats.totalCharterProgrammes || 77} Total)
+                  Charter Programmes ({stats.totalCharterProgrammes ?? stats.charterStats?.total ?? stats.totalCompetitions ?? 0} Total)
                 </h2>
                 <p className="text-[11px] text-stone-500">Official Updated Festival Charter Master List</p>
               </div>
@@ -664,7 +664,7 @@ export default function DashboardView({ onNavigateModule }) {
                   <span className="font-bold text-[11px]">Stage</span>
                 </div>
                 <div className="mt-2 flex items-baseline justify-between">
-                  <span className="text-lg font-mono font-bold text-stone-900">{stats.stageProgrammesCount || 32}</span>
+                  <span className="text-lg font-mono font-bold text-stone-900">{stats.stageProgrammesCount ?? stats.charterStats?.stage ?? 0}</span>
                   <span className="text-[9px] text-stone-500">Pages 5–7</span>
                 </div>
               </div>
@@ -675,7 +675,7 @@ export default function DashboardView({ onNavigateModule }) {
                   <span className="font-bold text-[11px]">Off Stage</span>
                 </div>
                 <div className="mt-2 flex items-baseline justify-between">
-                  <span className="text-lg font-mono font-bold text-stone-900">{stats.offStageProgrammesCount || 31}</span>
+                  <span className="text-lg font-mono font-bold text-stone-900">{stats.offStageProgrammesCount ?? stats.charterStats?.offStage ?? 0}</span>
                   <span className="text-[9px] text-stone-500">Pages 5–7</span>
                 </div>
               </div>

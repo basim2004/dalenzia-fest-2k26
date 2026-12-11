@@ -231,7 +231,7 @@ export default function SystemSettingsModule() {
                                     <span>Sync Local Festival Data to Cloud Firestore</span>
                                 </h4>
                                 <p className="text-[11px] text-amber-800 mt-0.5">
-                                    Synchronizes {stats.programmes || 77} charter programmes, {stats.students || 46} student records, team scorecards, and registration tickets to Firebase Firestore.
+                                    Synchronizes {stats.programmes || festivalStore.getCharterStats?.()?.total || 78} charter programmes, {stats.students || 46} student records, team scorecards, and registration tickets to Firebase Firestore.
                                 </p>
                             </div>
 

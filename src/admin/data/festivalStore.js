@@ -2302,10 +2302,11 @@ class FestivalStore {
 
     // Official Charter Master Programme Stats (77 Definitions: 43 Stage [32 age + 11 General], 34 Off Stage [31 age + 3 General], 14 General)
     const charterList = this.getCharterProgrammes();
-    const totalCharterProgrammes = charterList.length;
-    const stageProgrammesCount = charterList.filter(p => normalizeClassification(p.classification, p.category) === 'Stage').length;
-    const offStageProgrammesCount = charterList.filter(p => normalizeClassification(p.classification, p.category) === 'Off Stage').length;
-    const generalProgrammesCount = charterList.filter(p => normalizeCategoryName(p.category) === 'General' || p.classification === 'General').length;
+    const charterStats = this.getCharterStats();
+    const totalCharterProgrammes = charterStats.total;
+    const stageProgrammesCount = charterStats.stage;
+    const offStageProgrammesCount = charterStats.offStage;
+    const generalProgrammesCount = charterStats.general;
 
     // Active Competitions Breakdown
     const stageCompetitionsCount = assignments.filter(a =>

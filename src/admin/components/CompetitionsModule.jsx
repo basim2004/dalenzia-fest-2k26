@@ -747,7 +747,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                 <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />
                 <input
                   type="text"
-                  placeholder="Search 77 Charter programmes by name, category, or code..."
+                  placeholder={`Search ${charterStats.total || 78} Charter programmes by name, category, or code...`}
                   value={charterSearch}
                   onChange={(e) => setCharterSearch(e.target.value)}
                   className="w-full pl-10 pr-4 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-medium text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#A91F35]/20 focus:border-[#A91F35]"
