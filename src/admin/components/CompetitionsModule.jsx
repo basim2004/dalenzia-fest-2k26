@@ -1167,12 +1167,16 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                         {comp.venue ? `${comp.venue}${comp.date ? ` • ${comp.date}` : ''}` : 'Venue & Schedule Pending'}
                       </p>
 
-                      {/* Registered Participants Count */}
+                      {/* Registered Participants / Team Entries Count */}
                       <div className="mt-3 p-3 rounded-2xl bg-white border border-stone-200/80 space-y-1.5">
                         <div className="flex justify-between text-xs font-bold">
-                          <span className="text-stone-700">Enrolled Participants</span>
+                          <span className="text-stone-700">
+                            {isGroupOrGeneralProgramme(comp) ? 'Team Group Entries (1 Leader / Team)' : 'Enrolled Participants'}
+                          </span>
                           <span className="text-[#A91F35]">
-                            {scopedList.length}{comp.maxParticipants ? ` / ${comp.maxParticipants} max` : ''}
+                            {isGroupOrGeneralProgramme(comp)
+                              ? `${scopedList.length} / 2 Teams`
+                              : `${scopedList.length}${comp.maxParticipants ? ` / ${comp.maxParticipants} max` : ''}`}
                           </span>
                         </div>
                         <div className="flex items-center justify-between text-[10px] text-stone-600">
@@ -1192,13 +1196,19 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                       {/* Actual Participant Roster Preview */}
                       <div className="mt-3 pt-3 border-t border-stone-200/60 space-y-1.5">
                         {scopedList.length === 0 ? (
-                          <div className="text-[11px] text-stone-400 italic">No registered participants listed.</div>
+                          <div className="text-[11px] text-stone-400 italic">No registered entries listed.</div>
                         ) : (
                           scopedList.slice(0, 5).map((pt, i) => (
                             <div key={`${pt.studentId}-${i}`} className="flex items-center justify-between text-[11px] text-stone-700">
-                              <span className="font-semibold truncate max-w-[145px]">{pt.name}</span>
+                              <span className="font-semibold truncate max-w-[165px]">
+                                {isGroupOrGeneralProgramme(comp)
+                                  ? `${pt.teamName} • Leader: ${pt.name}`
+                                  : pt.name}
+                              </span>
                               <span className="font-mono text-stone-500 text-[10px]">
-                                {pt.chestNo} ({pt.studentId}) • {pt.teamName}
+                                {isGroupOrGeneralProgramme(comp)
+                                  ? `Team Entry (${pt.chestNo})`
+                                  : `${pt.chestNo} (${pt.studentId}) • ${pt.teamName}`}
                               </span>
                             </div>
                           ))
@@ -1525,7 +1535,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                           <th className="p-3">Chest No</th>
                           <th className="p-3">{isGroupOrGeneralProgramme(activeCompDetails) ? 'Group Leader' : 'Candidate Name'}</th>
                           <th className="p-3">{isGroupOrGeneralProgramme(activeCompDetails) ? 'Represented Team' : 'Team'}</th>
-                          <th className="p-3">Category</th>
+                          <th className="p-3">{isGroupOrGeneralProgramme(activeCompDetails) ? 'Entry Status' : 'Category'}</th>
                           <th className="p-3 text-right">Actions</th>
                         </tr>
                       </thead>
@@ -1537,7 +1547,13 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                             <td className="p-3 font-mono font-bold text-[#A91F35]">{pt.chestNo}</td>
                             <td className="p-3 font-semibold text-stone-900">{pt.name}</td>
                             <td className="p-3 font-medium text-stone-700">{pt.teamName}</td>
-                            <td className="p-3 text-stone-600">{pt.category || activeCompDetails.category}</td>
+                            <td className="p-3 text-stone-600">
+                              {isGroupOrGeneralProgramme(activeCompDetails) ? (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900">
+                                  Team Entry (Group Leader)
+                                </span>
+                              ) : (pt.category || activeCompDetails.category)}
+                            </td>
                             <td className="p-3 text-right">
                               {festivalStore.isStudentProgrammeLockedForCompetition(activeCompDetails, userSession || { role: 'MAIN_ADMIN' }) ? (
                                 <span className="inline-flex items-center gap-1 text-[10px] font-bold text-stone-400">
@@ -1788,24 +1804,29 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                   }
 
                   const isGroupMode = isGroupOrGeneralProgramme(activeComp);
+                  const registeredTeamIds = new Set(
+                    (activeComp.participants || []).map((p) => p.teamId).filter(Boolean)
+                  );
                   return filteredList.map((s) => {
                     const alreadyIn = enrolledIds.has(s.id);
+                    const teamAlreadyHasLeader = isGroupMode && !alreadyIn && registeredTeamIds.has(s.teamId);
+                    const isBlocked = alreadyIn || teamAlreadyHasLeader;
                     const isChecked = enrollSelectedIds.includes(s.id);
                     return (
                       <label
                         key={s.id}
                         className={`flex items-center justify-between gap-2 px-3 py-2 cursor-pointer ${
-                          alreadyIn ? 'bg-emerald-50/50 opacity-70 cursor-not-allowed' : isChecked ? 'bg-rose-50/60' : 'hover:bg-stone-50'
+                          isBlocked ? 'bg-emerald-50/40 opacity-70 cursor-not-allowed' : isChecked ? 'bg-rose-50/60' : 'hover:bg-stone-50'
                         }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <input
                             type={isGroupMode ? 'radio' : 'checkbox'}
                             name={isGroupMode ? 'groupLeaderSelect' : undefined}
-                            disabled={alreadyIn}
+                            disabled={isBlocked}
                             checked={alreadyIn || isChecked}
                             onChange={() => {
-                              if (alreadyIn) return;
+                              if (isBlocked) return;
                               if (isGroupMode) {
                                 setEnrollSelectedIds([s.id]);
                               } else {
@@ -1828,7 +1849,12 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                         </div>
                         {alreadyIn && (
                           <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full shrink-0">
-                            {isGroupMode ? 'Registered Leader' : 'Enrolled'}
+                            {isGroupMode ? 'Registered Group Leader' : 'Enrolled'}
+                          </span>
+                        )}
+                        {teamAlreadyHasLeader && (
+                          <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full shrink-0">
+                            Team Leader Already Set
                           </span>
                         )}
                       </label>

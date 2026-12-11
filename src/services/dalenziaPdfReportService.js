@@ -1443,14 +1443,18 @@ export async function generateCompetitionParticipationPdf({
         { label: 'Category', key: 'category', width: 26 },
         { label: 'Status', key: 'status', width: 24 }
       ],
-      rows: pts.map((pt, idx) => ({
-        sl: `${idx + 1}`,
-        chest: pt.chestNo || pt.studentId || '-',
-        name: pt.name || '-',
-        team: normalizeOfficialPdfTeamName(pt.teamName || teamName, pt.teamId) || '-',
-        category: pt.category || pt.classCategory || comp._category || '-',
-        status: pt.status || 'Enrolled'
-      })),
+      rows: pts.map((pt, idx) => {
+        const isGrpComp = String(comp._category || '').toLowerCase() === 'general' && String(comp.type || 'Group').toLowerCase() !== 'individual';
+        const teamLbl = normalizeOfficialPdfTeamName(pt.teamName || teamName, pt.teamId) || '-';
+        return {
+          sl: `${idx + 1}`,
+          chest: pt.chestNo || pt.studentId || '-',
+          name: isGrpComp ? `${teamLbl} - Group Leader: ${pt.name || '-'}` : (pt.name || '-'),
+          team: teamLbl,
+          category: isGrpComp ? 'Team Entry' : (pt.category || pt.classCategory || comp._category || '-'),
+          status: isGrpComp ? 'Team Entry' : (pt.status || 'Enrolled')
+        };
+      }),
       repeatSectionTitle: `${comp._code} Enrolled Participants`,
       emptyMessage: 'No participants currently enrolled in this competition.'
     });
@@ -1536,13 +1540,17 @@ export async function generateCompetitionParticipationPdf({
               { label: 'Team', key: 'team', width: 42 },
               { label: 'Category', key: 'category', width: 36 }
             ],
-            rows: pts.map((pt, idx) => ({
-              sl: `${idx + 1}`,
-              chest: pt.chestNo || pt.studentId || '-',
-              name: pt.name || '-',
-              team: normalizeOfficialPdfTeamName(pt.teamName || teamName, pt.teamId) || '-',
-              category: pt.category || pt.classCategory || comp._category || '-'
-            })),
+            rows: pts.map((pt, idx) => {
+              const isGrpComp = String(comp._category || '').toLowerCase() === 'general' && String(comp.type || 'Group').toLowerCase() !== 'individual';
+              const teamLbl = normalizeOfficialPdfTeamName(pt.teamName || teamName, pt.teamId) || '-';
+              return {
+                sl: `${idx + 1}`,
+                chest: pt.chestNo || pt.studentId || '-',
+                name: isGrpComp ? `${teamLbl} (Group Leader: ${pt.name || '-'})` : (pt.name || '-'),
+                team: teamLbl,
+                category: isGrpComp ? 'Team Entry' : (pt.category || pt.classCategory || comp._category || '-')
+              };
+            }),
             repeatSectionTitle: `${comp._code} - ${comp._title}`,
             emptyMessage: 'No participants enrolled in this competition yet.'
           });
@@ -1827,7 +1835,13 @@ export async function generateCategoryWiseParticipationPdf({
           title: c.title || c.competitionTitle || '-',
           cls: formatClassLabel(c),
           cnt: `${pts.length}`,
-          roster: pts.length > 0 ? pts.map((p) => `${p.chestNo} ${p.name} (${normalizeOfficialPdfTeamName(p.teamName, p.teamId) || '-'})`).join(', ') : 'None Enrolled'
+          roster: pts.length > 0
+            ? pts.map((p) => {
+                const tl = normalizeOfficialPdfTeamName(p.teamName, p.teamId) || '-';
+                const isGrp = String(c.category || '').toLowerCase() === 'general' && String(c.type || 'Group').toLowerCase() !== 'individual';
+                return isGrp ? `${tl} [Team Entry - Leader: ${p.name} (${p.chestNo})]` : `${p.chestNo} ${p.name} (${tl})`;
+              }).join(', ')
+            : 'None Enrolled'
         };
       }),
       repeatSectionTitle: `${group.cat} Competitions`,

@@ -361,27 +361,72 @@ export default function JudgePortal({ onNavigatePublic }) {
     const isGeneral = isGroupOrGeneralProgramme(assignment);
     const evalCriteria = assignment.evaluationCriteria || assignment.criteria || [];
 
-    let candidateList = [];
-    if (isGeneral) {
-      if (Array.isArray(assignment.generalEntries) && assignment.generalEntries.length > 0) {
-        candidateList = assignment.generalEntries.map(ge => ({
-          entryKey: `${ge.teamId}::${ge.entryIndex || 1}`,
+    const resolveGeneralTeamCandidates = (compObj) => {
+      const seenTeams = new Map();
+      const rawGe = Array.isArray(compObj?.generalEntries) ? compObj.generalEntries : [];
+      rawGe.forEach(ge => {
+        if (!ge?.teamId || seenTeams.has(ge.teamId)) return;
+        seenTeams.set(ge.teamId, {
+          entryKey: `${ge.teamId}::1`,
           teamId: ge.teamId,
           teamName: ge.teamName,
-          entryIndex: ge.entryIndex || 1,
-          name: ge.entryLabel || `${ge.teamName} (Entry #${ge.entryIndex || 1})`,
+          entryIndex: 1,
+          isTeamEntry: true,
+          leaderStudentId: ge.leaderStudentId || null,
+          leaderName: ge.leaderName || null,
+          leaderChestNo: ge.leaderChestNo || ge.chestNo || null,
+          name: ge.leaderName
+            ? `${ge.teamName} — Team Entry (Group Leader: ${ge.leaderName})`
+            : `${ge.teamName} — Team Entry`,
+          chestNo: ge.leaderChestNo || ge.chestNo || (ge.teamId === 'team-1' ? 'T1' : 'T2'),
           memberIds: ge.memberIds || [],
           memberNames: ge.memberNames || []
-        }));
-      } else {
-        candidateList = (storeData.teams || []).map(t => ({
-          entryKey: t.id,
-          teamId: t.id,
-          teamName: t.displayName || t.name,
+        });
+      });
+
+      const rawPts = Array.isArray(compObj?.participants) ? compObj.participants : [];
+      rawPts.forEach(pt => {
+        if (!pt?.teamId || seenTeams.has(pt.teamId)) return;
+        const leaderName = pt.leaderName || pt.name || null;
+        const leaderChest = pt.leaderChestNo || pt.chestNo || null;
+        seenTeams.set(pt.teamId, {
+          entryKey: `${pt.teamId}::1`,
+          teamId: pt.teamId,
+          teamName: pt.teamName || pt.teamId,
           entryIndex: 1,
-          name: t.displayName || t.name
-        }));
-      }
+          isTeamEntry: true,
+          leaderStudentId: pt.leaderStudentId || pt.studentId || null,
+          leaderName,
+          leaderChestNo: leaderChest,
+          name: leaderName
+            ? `${pt.teamName} — Team Entry (Group Leader: ${leaderName})`
+            : `${pt.teamName} — Team Entry`,
+          chestNo: leaderChest || (pt.teamId === 'team-1' ? 'T1' : 'T2'),
+          memberIds: pt.studentId ? [pt.studentId] : [],
+          memberNames: leaderName ? [leaderName] : []
+        });
+      });
+
+      if (seenTeams.size > 0) return Array.from(seenTeams.values());
+      return (storeData.teams || []).map(t => ({
+        entryKey: `${t.id}::1`,
+        teamId: t.id,
+        teamName: t.displayName || t.name,
+        entryIndex: 1,
+        isTeamEntry: true,
+        leaderStudentId: null,
+        leaderName: null,
+        leaderChestNo: null,
+        name: `${t.displayName || t.name} — Team Entry`,
+        chestNo: t.code || t.id,
+        memberIds: [],
+        memberNames: []
+      }));
+    };
+
+    let candidateList = [];
+    if (isGeneral) {
+      candidateList = resolveGeneralTeamCandidates(assignment);
     } else {
       candidateList = Array.isArray(assignment.participants) ? assignment.participants : [];
     }
@@ -406,11 +451,14 @@ export default function JudgePortal({ onNavigatePublic }) {
         });
         const total = calculateParticipantTotal(key, evalCriteria) || calculateParticipantTotal(t.teamId, evalCriteria);
         return {
+          studentId: null,
+          isTeamEntry: true,
+          isGroupEntry: true,
           teamId: t.teamId,
           teamName: t.teamName,
-          entryIndex: t.entryIndex || 1,
+          entryIndex: 1,
           entryLabel: t.name,
-          name: t.name,
+          name: t.teamName,
           leaderStudentId: t.leaderStudentId || null,
           leaderName: t.leaderName || null,
           leaderChestNo: t.leaderChestNo || null,
@@ -419,7 +467,7 @@ export default function JudgePortal({ onNavigatePublic }) {
           memberNames: t.memberNames || [],
           criteriaMarks,
           total,
-          remarks: pScores.remarks || 'Group / General Team Evaluation'
+          remarks: pScores.remarks || 'Group / General Team Entry Evaluation'
         };
       });
     } else {
@@ -1191,27 +1239,53 @@ export default function JudgePortal({ onNavigatePublic }) {
                 // Determine active candidates list
                 let activeCandidatesList = [];
                 if (isGeneral) {
-                  if (Array.isArray(currentAssignment.generalEntries) && currentAssignment.generalEntries.length > 0) {
-                    activeCandidatesList = currentAssignment.generalEntries.map(ge => ({
-                      entryKey: `${ge.teamId}::${ge.entryIndex || 1}`,
+                  const seenTeams = new Map();
+                  (Array.isArray(currentAssignment.generalEntries) ? currentAssignment.generalEntries : []).forEach(ge => {
+                    if (!ge?.teamId || seenTeams.has(ge.teamId)) return;
+                    seenTeams.set(ge.teamId, {
+                      entryKey: `${ge.teamId}::1`,
                       teamId: ge.teamId,
                       teamName: ge.teamName,
-                      entryIndex: ge.entryIndex || 1,
+                      entryIndex: 1,
+                      isTeamEntry: true,
                       leaderStudentId: ge.leaderStudentId || null,
                       leaderName: ge.leaderName || null,
-                      leaderChestNo: ge.leaderChestNo || null,
-                      name: ge.entryLabel || (ge.leaderName ? `${ge.teamName} — Leader: ${ge.leaderName} (${ge.leaderChestNo || ''})` : `${ge.teamName} (Entry #${ge.entryIndex || 1})`),
-                      chestNo: ge.leaderChestNo || `${ge.teamId === 'team-1' ? 'T1' : 'T2'}-E${ge.entryIndex || 1}`,
+                      leaderChestNo: ge.leaderChestNo || ge.chestNo || null,
+                      name: ge.leaderName ? `${ge.teamName} — Group Leader: ${ge.leaderName}` : `${ge.teamName} — Team Entry`,
+                      chestNo: ge.leaderChestNo || ge.chestNo || (ge.teamId === 'team-1' ? 'T1' : 'T2'),
                       memberIds: ge.memberIds || [],
                       memberNames: ge.memberNames || []
-                    }));
+                    });
+                  });
+                  (Array.isArray(currentAssignment.participants) ? currentAssignment.participants : []).forEach(pt => {
+                    if (!pt?.teamId || seenTeams.has(pt.teamId)) return;
+                    const lName = pt.leaderName || pt.name || null;
+                    const lChest = pt.leaderChestNo || pt.chestNo || null;
+                    seenTeams.set(pt.teamId, {
+                      entryKey: `${pt.teamId}::1`,
+                      teamId: pt.teamId,
+                      teamName: pt.teamName || pt.teamId,
+                      entryIndex: 1,
+                      isTeamEntry: true,
+                      leaderStudentId: pt.leaderStudentId || pt.studentId || null,
+                      leaderName: lName,
+                      leaderChestNo: lChest,
+                      name: lName ? `${pt.teamName} — Group Leader: ${lName}` : `${pt.teamName} — Team Entry`,
+                      chestNo: lChest || (pt.teamId === 'team-1' ? 'T1' : 'T2'),
+                      memberIds: pt.studentId ? [pt.studentId] : [],
+                      memberNames: lName ? [lName] : []
+                    });
+                  });
+                  if (seenTeams.size > 0) {
+                    activeCandidatesList = Array.from(seenTeams.values());
                   } else {
                     activeCandidatesList = (storeData.teams || []).map(t => ({
-                      entryKey: t.id,
+                      entryKey: `${t.id}::1`,
                       teamId: t.id,
                       teamName: t.displayName || t.name,
                       entryIndex: 1,
-                      name: t.displayName || t.name,
+                      isTeamEntry: true,
+                      name: `${t.displayName || t.name} — Team Entry`,
                       chestNo: t.code || t.id
                     }));
                   }
@@ -1388,7 +1462,12 @@ export default function JudgePortal({ onNavigatePublic }) {
                                     {cand.chestNo || cand.teamId}
                                   </td>
                                   <td className="py-3.5 px-4 font-bold text-stone-900">
-                                    {cand.name}
+                                    <div>{cand.name}</div>
+                                    {isGeneral && (
+                                      <span className="mt-1 inline-block px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300">
+                                        Team Entry {cand.leaderName ? `• Rep: ${cand.leaderName}` : ''}
+                                      </span>
+                                    )}
                                     {!isGeneral && cand.category && (
                                       <span className="ml-2 text-[10px] text-stone-500 font-normal">
                                         ({cand.category})

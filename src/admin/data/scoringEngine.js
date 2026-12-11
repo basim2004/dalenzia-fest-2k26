@@ -413,22 +413,36 @@ export function validateParticipantRegistration({
 
   // Team quota & official member capacity checks within this competition
   const teamId = student.teamId;
+  const isGeneralGroup = taxonomy.competitionCategory === 'GENERAL' && isGroup;
   const limits = getStudentEntryLimits(stuCat, scoringConfig);
-  const maxEntriesPerTeam = Number(competition.maxEntriesPerTeam) > 0
-    ? Number(competition.maxEntriesPerTeam)
-    : (String(competition.type || '').trim().toLowerCase() === 'team'
-        ? 1
-        : isGroup
-          ? limits.maxEntriesPerTeamGroup
-          : limits.maxEntriesPerTeamIndividual);
+  const maxEntriesPerTeam = isGeneralGroup
+    ? 1
+    : (Number(competition.maxEntriesPerTeam) > 0
+        ? Number(competition.maxEntriesPerTeam)
+        : (String(competition.type || '').trim().toLowerCase() === 'team'
+            ? 1
+            : isGroup
+              ? limits.maxEntriesPerTeamGroup
+              : limits.maxEntriesPerTeamIndividual));
 
   if (teamId) {
     const teamEntries = existingParticipants.filter((p) => p.teamId === teamId);
+    const existingGenEntries = isGeneralGroup && Array.isArray(competition.generalEntries)
+      ? competition.generalEntries.filter((g) => g.teamId === teamId)
+      : [];
     if (!isGroup) {
       if (teamEntries.length >= maxEntriesPerTeam) {
         return {
           allowed: false,
           reason: `Team entry limit reached: max ${maxEntriesPerTeam} entries per team in Individual items.`,
+        };
+      }
+    } else if (isGeneralGroup) {
+      if (teamEntries.length >= 1 || existingGenEntries.length >= 1) {
+        const leaderRef = existingGenEntries[0]?.leaderName || teamEntries[0]?.name || 'a Group Leader';
+        return {
+          allowed: false,
+          reason: `Only one Group Leader is allowed per team for Group items. ${student.teamName || teamId} already has ${leaderRef} registered as Group Leader.`,
         };
       }
     } else {
@@ -519,33 +533,63 @@ export function calculateCompetitionResults({
     studentByChestLookup.set(rawChest.replace(/^C-/, ''), s);
   });
 
+  const taxForCalc = resolveCompetitionTaxonomy(competition);
+  const isGeneralGroupCalc = taxForCalc.competitionCategory === 'GENERAL' && isGroup;
+
   // Normalize & enrich raw input scores
-  const normalized = (scores || []).map((item, idx) => {
-    const chestKey = String(item.chestNo || '').trim().toUpperCase();
+  const rawNormalized = (scores || []).map((item, idx) => {
+    const chestKey = String(item.chestNo || item.leaderChestNo || '').trim().toUpperCase();
     const stu =
+      (item.leaderStudentId ? studentLookup.get(item.leaderStudentId) : null) ||
       (item.studentId ? studentLookup.get(item.studentId) : null) ||
       (chestKey ? studentByChestLookup.get(chestKey) || studentByChestLookup.get(chestKey.replace(/^C-/, '')) : null);
-    const resolvedStudentId = item.studentId || stu?.id || null;
+    const resolvedStudentId = isGroup ? null : (item.studentId || stu?.id || null);
     const resolvedTeamId = item.teamId || stu?.teamId || null;
     const team = resolvedTeamId ? teamLookup.get(resolvedTeamId) : null;
+    const resolvedTeamName = item.teamName || team?.name || stu?.teamName || 'Unassigned';
+    const resolvedLeaderId = isGroup ? (item.leaderStudentId || item.studentId || stu?.id || null) : null;
+    const resolvedLeaderName = isGroup ? (item.leaderName || stu?.name || item.studentName || null) : null;
+    const resolvedLeaderChest = isGroup ? (item.leaderChestNo || stu?.chestNo || item.chestNo || '') : '';
     const rawScore = Number(item.score ?? item.totalScore ?? item.total ?? item.marks ?? item.totalMarks ?? 0);
 
     return {
       ...item,
       studentId: resolvedStudentId,
-      chestNo: item.chestNo || stu?.chestNo || '',
+      isTeamEntry: isGroup,
+      isGroupEntry: isGroup,
+      leaderStudentId: resolvedLeaderId,
+      leaderName: resolvedLeaderName,
+      leaderChestNo: resolvedLeaderChest,
+      chestNo: isGroup ? (resolvedLeaderChest || item.chestNo || '') : (item.chestNo || stu?.chestNo || ''),
       codeLetter: item.codeLetter || '',
-      name: item.name || item.studentName || stu?.name || item.teamName || team?.name || `Entry ${idx + 1}`,
+      name: isGroup
+        ? resolvedTeamName
+        : (item.name || item.studentName || stu?.name || resolvedTeamName || `Entry ${idx + 1}`),
       teamId: resolvedTeamId,
-      teamName: item.teamName || stu?.teamName || team?.name || 'Unassigned',
-      entryIndex: item.entryIndex || 1,
-      entryLabel: item.entryLabel || (isGroup && item.entryIndex ? `${team?.name || item.teamName || 'Team'} — Entry #${item.entryIndex}` : null),
+      teamName: resolvedTeamName,
+      entryIndex: isGeneralGroupCalc ? 1 : (item.entryIndex || 1),
+      entryLabel: item.entryLabel || (isGroup
+        ? (resolvedLeaderName
+            ? `${resolvedTeamName} — Team Entry (Group Leader: ${resolvedLeaderName})`
+            : `${resolvedTeamName} — Team Entry`)
+        : null),
       memberIds: Array.isArray(item.memberIds) ? item.memberIds : [],
       memberNames: Array.isArray(item.memberNames) ? item.memberNames : [],
       totalScore: Number.isFinite(rawScore) ? Number(rawScore.toFixed(2)) : 0,
       criteriaScores: item.criteriaScores || {},
     };
   });
+
+  // For General Group items, guarantee strictly 1 scored entry per team (never duplicate marks)
+  const normalized = isGeneralGroupCalc
+    ? Array.from(
+        rawNormalized.reduce((m, row) => {
+          const k = row.teamId || row.name;
+          if (!m.has(k) || row.totalScore > m.get(k).totalScore) m.set(k, row);
+          return m;
+        }, new Map()).values()
+      )
+    : rawNormalized;
 
   // Deterministic sort: highest score first; tie-breaker fallback by codeLetter/chestNo for display order
   const sorted = [...normalized].sort((a, b) => {

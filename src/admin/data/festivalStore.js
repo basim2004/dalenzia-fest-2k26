@@ -8293,6 +8293,7 @@ class FestivalStore {
       const compCategory = tax.category;
       const compClassification = tax.classification;
       const compType = c.type || (tax.competitionCategory === 'GENERAL' ? 'Group' : 'Individual');
+      const isGeneralGroupComp = tax.competitionCategory === 'GENERAL' && (compType === 'Group' || compType === 'Team');
       const hasSchedule = Boolean(c.scheduleManuallyConfigured && (c.venue || c.date || c.time));
 
       return {
@@ -8311,9 +8312,11 @@ class FestivalStore {
         studentAgeCategory: tax.studentAgeCategory,
         type: compType,
         requiredMembers: c.requiredMembers ?? null,
-        maxEntriesPerTeam: Number(c.maxEntriesPerTeam) > 0
-          ? Number(c.maxEntriesPerTeam)
-          : ((compType === 'Group' || compType === 'Team') ? 2 : 3),
+        maxEntriesPerTeam: isGeneralGroupComp
+          ? 1
+          : (Number(c.maxEntriesPerTeam) > 0
+              ? Number(c.maxEntriesPerTeam)
+              : ((compType === 'Group' || compType === 'Team') ? 2 : 3)),
         eligibleTeamIds: resolveEligibleTeamIds(c),
         venue: hasSchedule ? (c.venue || null) : null,
         date: hasSchedule ? (c.date || null) : null,
@@ -9124,15 +9127,20 @@ class FestivalStore {
       throw new Error('Selected competition is not a General / Group item.');
     }
 
-    const existingTeamCount = (comp.participants || []).filter(p => p.teamId === resolvedTeamId).length;
-    const resolvedEntryIndex = Number(entryIndex || (existingTeamCount + 1));
+    const existingLeaderEntry = (comp.participants || []).find(p => p.teamId === resolvedTeamId) ||
+      (Array.isArray(comp.generalEntries) ? comp.generalEntries.find(g => g.teamId === resolvedTeamId) : null);
+    if (existingLeaderEntry) {
+      throw new Error(
+        `Only one Group Leader is allowed per team for General Group items. "${team.displayName || team.name}" already has ${existingLeaderEntry.leaderName || existingLeaderEntry.name || 'a Group Leader'} registered.`
+      );
+    }
 
     const res = await this.assignStudentToProgramme({
       studentId: stu.id,
       programmeId: comp.id,
-      entryIndex: resolvedEntryIndex,
+      entryIndex: 1,
       isGroupLeaderOnly: true,
-      notes: `Group Leader Entry (${team.displayName || team.name})`
+      notes: `Group Leader Team Entry (${team.displayName || team.name})`
     }, resolvedActor);
 
     return {
@@ -17411,6 +17419,8 @@ class FestivalStore {
       const seenStu = new Set();
       const participants = [];
       const groupSlotMap = new Map();
+      const compTax = resolveCompetitionTaxonomy(comp);
+      const isGroup = isGroupOrGeneralProgramme(comp);
 
       list.forEach(a => {
         if (seenStu.has(a.studentId)) return;
@@ -17425,32 +17435,39 @@ class FestivalStore {
           teamId: a.teamId || stu?.teamId || null,
           teamName: a.teamName || stu?.teamName || '-',
           category: normalizeCategoryName(a.category || stu?.classCategory, { migrateLegacy: true }),
-          entryIndex: Number(a.entryIndex || 1),
+          entryIndex: compTax?.competitionCategory === 'GENERAL' && isGroup ? 1 : Number(a.entryIndex || 1),
           entryType: isGroup ? 'Group' : (a.entryType || 'Individual'),
+          isTeamEntry: Boolean(isGroup),
+          isGroupLeader: Boolean(isGroup),
+          leaderStudentId: isGroup ? a.studentId : null,
+          leaderName: isGroup ? (a.studentName || stu?.name || 'Unknown') : null,
+          leaderChestNo: isGroup ? (a.chestNo || stu?.chestNo || '-') : null,
           registeredAt: a.createdAt ? String(a.createdAt).slice(0, 10) : new Date().toISOString().slice(0, 10)
         };
         participants.push(pt);
 
         if (isGroup && pt.teamId) {
-          const slotKey = `${pt.teamId}::${pt.entryIndex}`;
+          const isGenGroup = compTax?.competitionCategory === 'GENERAL';
+          const slotKey = isGenGroup ? pt.teamId : `${pt.teamId}::${pt.entryIndex}`;
           if (!groupSlotMap.has(slotKey)) {
             groupSlotMap.set(slotKey, {
-              id: `GEN-${pt.teamId}-E${pt.entryIndex}`,
+              id: isGenGroup ? `GEN-${pt.teamId}` : `GEN-${pt.teamId}-E${pt.entryIndex}`,
               teamId: pt.teamId,
               teamName: pt.teamName,
-              entryIndex: pt.entryIndex,
+              entryIndex: isGenGroup ? 1 : pt.entryIndex,
+              isTeamEntry: true,
               isGroupLeaderEntry: true,
               leaderStudentId: pt.studentId,
               leaderName: pt.name,
               leaderChestNo: pt.chestNo,
               chestNo: pt.chestNo,
-              entryLabel: `${pt.teamName} — Leader: ${pt.name} (${pt.chestNo})${pt.entryIndex > 1 ? ` #${pt.entryIndex}` : ''}`,
+              entryLabel: `${pt.teamName} — Team Entry (Group Leader: ${pt.name})`,
               memberIds: [pt.studentId],
               memberNames: [pt.name],
               chestNos: [pt.chestNo],
               registeredAt: pt.registeredAt
             });
-          } else {
+          } else if (!isGenGroup) {
             const ge = groupSlotMap.get(slotKey);
             ge.memberIds.push(pt.studentId);
             ge.memberNames.push(pt.name);
@@ -17713,6 +17730,8 @@ class FestivalStore {
     }
 
     const isGroup = isGroupOrGeneralProgramme(comp);
+    const compTax = resolveCompetitionTaxonomy(comp);
+    const isGeneralGroup = compTax.competitionCategory === 'GENERAL' && isGroup;
     const maxCap = (comp.maxParticipants && Number(comp.maxParticipants) > 0) ? Number(comp.maxParticipants) : null;
     if (maxCap && (comp.participants || []).length >= maxCap) {
       throw new Error(`Programme capacity reached (${maxCap} max participants).`);
@@ -17723,7 +17742,7 @@ class FestivalStore {
       competition: comp,
       allCompetitions: this.data.programmeAssignments || [],
       scoringConfig: this.getScoringConfig(),
-      isGroupLeaderOnly
+      isGroupLeaderOnly: isGroupLeaderOnly || isGeneralGroup
     });
     if (!check.allowed) {
       throw new Error(check.reason);
@@ -17735,12 +17754,14 @@ class FestivalStore {
     const progType = progCat === 'General' ? 'GENERAL' : compCls === 'Off Stage' ? 'OFF_STAGE' : 'ON_STAGE';
     const now = new Date().toISOString();
 
-    const sameTeamCount = isGroup
+    const sameTeamCount = isGroup && !isGeneralGroup
       ? currentAllocs.filter(a => a.programmeId === comp.id && a.teamId === student.teamId).length
       : 0;
-    const resolvedEntryIndex = isGroup && (!entryIndex || Number(entryIndex) <= 1)
-      ? Math.max(1, sameTeamCount + 1)
-      : Number(entryIndex || 1);
+    const resolvedEntryIndex = isGeneralGroup
+      ? 1
+      : (isGroup && (!entryIndex || Number(entryIndex) <= 1)
+          ? Math.max(1, sameTeamCount + 1)
+          : Number(entryIndex || 1));
 
     const allocRecord = {
       id: buildAllocationDocId(student.id, comp.id),
