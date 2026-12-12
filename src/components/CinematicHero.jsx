@@ -186,17 +186,8 @@ export default function CinematicHero({ onOpenTeaser }) {
           'radial-gradient(circle at 12% 82%, rgba(235, 146, 20, 0.54) 0%, rgba(169, 31, 53, 0.42) 34%, transparent 62%), radial-gradient(circle at 92% 14%, rgba(235, 146, 20, 0.46) 0%, rgba(169, 31, 53, 0.34) 30%, transparent 56%), radial-gradient(circle at 30% 45%, rgba(154, 24, 47, 0.55) 0%, transparent 55%), linear-gradient(135deg, #520816 0%, #730E22 40%, #640C1C 72%, #470713 100%)',
       }}
     >
-      {/* Background Atmospheric Mandala Ornament & Golden Dust */}
+      {/* Background Golden Dust */}
       <div className="absolute inset-0 pointer-events-none z-0 overflow-hidden">
-        <img
-          src="/assets/mandala.png"
-          alt=""
-          aria-hidden="true"
-          className={`hidden sm:block absolute -left-36 top-1/2 -translate-y-1/2 w-[560px] h-[560px] opacity-[0.14] object-contain ${
-            shouldReduceMotion ? '' : 'animate-spin-slow'
-          }`}
-        />
-
         {!shouldReduceMotion && (
           <div className="absolute inset-0">
             <GoldenSandCanvas />
