@@ -214,18 +214,18 @@ export default function CinematicHero({ onOpenTeaser }) {
             transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
             className="order-2 lg:order-1 lg:col-span-6 flex items-center justify-center w-full"
           >
-            <div className="relative w-full max-w-[360px] sm:max-w-[460px] lg:max-w-[540px] aspect-square flex items-center justify-center">
+            <div className="relative w-full max-w-[380px] sm:max-w-[490px] lg:max-w-[580px] aspect-square flex items-center justify-center">
               {/* Soft Warm Golden Backlight Glow behind the Sculpture */}
-              <div className="absolute inset-8 rounded-full bg-[#E6A916]/25 blur-3xl pointer-events-none" />
+              <div className="absolute inset-10 rounded-full bg-[#E6A916]/25 blur-3xl pointer-events-none" />
 
-              {/* Seamless Radial-Feathered Stage Focusing Purely on the Center Sculptural Artwork (y=19%..76%) */}
+              {/* Seamless Radial-Feathered Stage: closest-side reaches 0 opacity strictly before any box edge */}
               <div
                 className="relative w-full h-full overflow-hidden"
                 style={{
                   WebkitMaskImage:
-                    'radial-gradient(ellipse 68% 66% at 50% 50%, #000000 54%, rgba(0,0,0,0.82) 70%, rgba(0,0,0,0.22) 86%, transparent 100%)',
+                    'radial-gradient(closest-side at 50% 50%, #000000 58%, rgba(0,0,0,0.92) 70%, rgba(0,0,0,0.45) 84%, rgba(0,0,0,0.08) 93%, transparent 98%)',
                   maskImage:
-                    'radial-gradient(ellipse 68% 66% at 50% 50%, #000000 54%, rgba(0,0,0,0.82) 70%, rgba(0,0,0,0.22) 86%, transparent 100%)',
+                    'radial-gradient(closest-side at 50% 50%, #000000 58%, rgba(0,0,0,0.92) 70%, rgba(0,0,0,0.45) 84%, rgba(0,0,0,0.08) 93%, transparent 98%)',
                 }}
               >
                 <div className="absolute left-0 right-0 w-full" style={{ height: '177.78%', top: '-34.5%' }}>

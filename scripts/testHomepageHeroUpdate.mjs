@@ -36,7 +36,7 @@ assert.ok(heroSrc.includes('onOpenTeaser') && heroSrc.includes('Watch Teaser'));
 assert.ok(heroSrc.includes('/assets/home-hero/nueva_era_poster.jpg'));
 assert.ok(heroSrc.includes('/assets/home-hero/nueva_era_hero.html'));
 assert.ok(heroSrc.includes('aspect-square'));
-assert.ok(heroSrc.includes('radial-gradient(ellipse'), 'Hero artwork must integrate seamlessly into background');
+assert.ok(heroSrc.includes('radial-gradient(closest-side'), 'Hero artwork must fade cleanly to transparent inside closest-side');
 assert.ok(!heroSrc.includes('grayscale') && !heroSrc.includes('hue-rotate'));
 
 console.log('3. Verifying unified NUEVA ERA palette & preserved sections across entire homepage...');
