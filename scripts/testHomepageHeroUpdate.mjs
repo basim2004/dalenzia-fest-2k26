@@ -35,7 +35,7 @@ assert.ok(heroSrc.includes('href="#about"') && heroSrc.includes('Explore Festiva
 assert.ok(heroSrc.includes('onOpenTeaser') && heroSrc.includes('Watch Teaser'));
 assert.ok(heroSrc.includes('/assets/home-hero/nueva_era_poster.jpg'));
 assert.ok(heroSrc.includes('/assets/home-hero/nueva_era_hero.html'));
-assert.ok(heroSrc.includes('aspect-[9/16]'));
+assert.ok(heroSrc.includes('aspect-square'));
 assert.ok(heroSrc.includes('radial-gradient(ellipse'), 'Hero artwork must integrate seamlessly into background');
 assert.ok(!heroSrc.includes('grayscale') && !heroSrc.includes('hue-rotate'));
 
