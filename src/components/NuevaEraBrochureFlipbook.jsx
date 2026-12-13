@@ -129,6 +129,7 @@ export default function NuevaEraBrochureFlipbook() {
   const [numPages, setNumPages] = useState(TOTAL_FALLBACK_PAGES);
   const [pdfReady, setPdfReady] = useState(false);
   const [pdfError, setPdfError] = useState('');
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [pageImages, setPageImages] = useState({});
 
   // Desktop spread index (0..spreads.length-1) & mobile single-page number (1..numPages)
@@ -171,7 +172,7 @@ export default function NuevaEraBrochureFlipbook() {
     return () => observer.disconnect();
   }, []);
 
-  // Load original PDF metadata once when near viewport
+  // Load original PDF metadata once when near viewport (using full fetch -> Uint8Array to avoid Range/SW issues)
   useEffect(() => {
     if (!isNearViewport) return;
     let cancelled = false;
@@ -180,9 +181,24 @@ export default function NuevaEraBrochureFlipbook() {
     async function initPdf() {
       try {
         setPdfError('');
+        const response = await fetch(BROCHURE_PDF_URL, {
+          method: 'GET',
+          credentials: 'same-origin'
+        });
+        if (!response.ok) {
+          throw new Error(`Brochure PDF returned HTTP ${response.status}`);
+        }
+        const arrayBuffer = await response.arrayBuffer();
+        if (cancelled) return;
+        const bytes = new Uint8Array(arrayBuffer);
+        if (bytes.length < 1024) {
+          throw new Error('Brochure PDF response was empty or invalid.');
+        }
+
         loadingTask = pdfjsLib.getDocument({
-          url: BROCHURE_PDF_URL,
-          cMapPacked: true
+          data: bytes,
+          disableRange: true,
+          disableStream: true
         });
         const doc = await loadingTask.promise;
         if (cancelled) {
@@ -212,7 +228,7 @@ export default function NuevaEraBrochureFlipbook() {
         pdfDocRef.current = null;
       }
     };
-  }, [isNearViewport]);
+  }, [isNearViewport, reloadNonce]);
 
   // Lazy-render a single PDF page to a crisp data URL on demand
   const renderPageOnDemand = useCallback(async (pageNumber, highRes = false) => {
@@ -1075,11 +1091,28 @@ export default function NuevaEraBrochureFlipbook() {
 
         {/* Error State */}
         {pdfError ? (
-          <div className="w-full max-w-md rounded-2xl bg-white border border-[#A91F35]/20 p-6 text-center space-y-2">
+          <div className="w-full max-w-md rounded-2xl bg-white border border-[#A91F35]/20 p-6 text-center space-y-3">
             <p className="text-sm font-bold text-[#A91F35]">{pdfError}</p>
             <p className="text-xs text-[#1c1917]/65">
-              Please refresh the page to reload the official brochure.
+              Click below to retry loading the interactive brochure.
             </p>
+            <div className="flex items-center justify-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setReloadNonce((n) => n + 1)}
+                className="px-4 py-2 rounded-full bg-[#A91F35] hover:bg-[#8E182B] text-white text-xs font-bold cursor-pointer"
+              >
+                Retry Brochure
+              </button>
+              <a
+                href={BROCHURE_PDF_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-4 py-2 rounded-full bg-[#F7F3E9] border border-[#A91F35]/20 text-[#A91F35] text-xs font-bold"
+              >
+                Open PDF
+              </a>
+            </div>
           </div>
         ) : (
           <AnimatePresence mode="wait">

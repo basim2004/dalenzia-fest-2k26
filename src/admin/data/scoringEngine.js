@@ -13,6 +13,49 @@ export const OFFICIAL_STUDENT_CATEGORIES = ['Sub Junior', 'Junior', 'Senior'];
 export const OFFICIAL_ALL_CATEGORIES = ['Sub Junior', 'Junior', 'Senior', 'General', 'Students'];
 export const OFFICIAL_CLASSIFICATIONS = ['Stage', 'Off Stage', 'General'];
 export const OFFICIAL_APPROVED_STATUSES = ['APPROVED', 'PUBLISHED', 'Approved', 'Published', 'Verified'];
+
+/**
+ * Canonical official team ID resolver:
+ *   team-1 -> NAJMOVA (legacy: DAZZLERS, VICTORIA)
+ *   team-2 -> HIKMORA (legacy: DYNAMOS, PHOENIX)
+ */
+export function normalizeOfficialTeamId(teamId, rawName = '') {
+  const id = String(teamId || '').trim().toLowerCase();
+  const s = String(rawName || '').trim().toLowerCase();
+  if (
+    id === 'team-1' ||
+    s.includes('najmova') ||
+    s.includes('victoria') ||
+    s.includes('dazzler') ||
+    s === 'team 1' ||
+    s === 'njm'
+  ) {
+    return 'team-1';
+  }
+  if (
+    id === 'team-2' ||
+    s.includes('hikmora') ||
+    s.includes('phoenix') ||
+    s.includes('dynamo') ||
+    s === 'team 2' ||
+    s === 'hkm'
+  ) {
+    return 'team-2';
+  }
+  return teamId || null;
+}
+
+/**
+ * Canonical official team display name resolver — guarantees legacy names
+ * (DAZZLERS, DYNAMOS, VICTORIA, PHOENIX) are NEVER rendered in active UI/PDFs.
+ */
+export function normalizeOfficialTeamName(teamId, rawName = '') {
+  const canonicalId = normalizeOfficialTeamId(teamId, rawName);
+  if (canonicalId === 'team-1') return 'NAJMOVA';
+  if (canonicalId === 'team-2') return 'HIKMORA';
+  const cleaned = String(rawName || '').trim();
+  return cleaned || '-';
+}
 const DEPRECATED_ARENA_CATEGORIES = new Set([
   'literary arena',
   'islamic heritage',

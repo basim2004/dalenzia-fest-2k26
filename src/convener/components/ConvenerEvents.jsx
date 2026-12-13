@@ -16,7 +16,7 @@ import {
   Download
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
-import { resolveCompetitionTaxonomy, resolveEligibleTeamIds, isGroupOrGeneralProgramme, isTalkMasterArabicProgramme } from '../../admin/data/scoringEngine';
+import { normalizeOfficialTeamName, resolveCompetitionTaxonomy, resolveEligibleTeamIds, isGroupOrGeneralProgramme, isTalkMasterArabicProgramme } from '../../admin/data/scoringEngine';
 import UnifiedCompetitionFormModal from '../../components/UnifiedCompetitionFormModal';
 import GeneralTeamProgrammesPanel from '../../components/GeneralTeamProgrammesPanel';
 import { generateCompetitionParticipationPdf } from '../../services/dalenziaPdfReportService';
@@ -247,7 +247,7 @@ export default function ConvenerEvents({ convenerSession = null }) {
             chestNo: master?.chestNo || a.chestNo || '—',
             name: master?.name || a.studentName || 'Unknown Student',
             teamId: master?.teamId || a.teamId || '',
-            teamName: master?.teamName || a.teamName || 'Team',
+            teamName: normalizeOfficialTeamName(master?.teamId || a.teamId, master?.teamName || a.teamName),
             category: master?.classCategory || a.category || activeEnrollmentComp.category
           };
         });
@@ -261,7 +261,7 @@ export default function ConvenerEvents({ convenerSession = null }) {
         chestNo: master?.chestNo || pt.chestNo || '—',
         name: master?.name || pt.name || 'Unknown Student',
         teamId: master?.teamId || pt.teamId || '',
-        teamName: master?.teamName || pt.teamName || 'Team',
+        teamName: normalizeOfficialTeamName(master?.teamId || pt.teamId, master?.teamName || pt.teamName),
         category: master?.classCategory || pt.category || activeEnrollmentComp.category
       };
     });

@@ -1,5 +1,5 @@
 // DALENZIA FEST 2K26 - OFFICIAL SERVICE WORKER
-const CACHE_NAME = 'dalenzia-fest-v2k26-v11';
+const CACHE_NAME = 'dalenzia-fest-v2k26-v12';
 
 const PRECACHE_ASSETS = [
   '/manifest.json',
@@ -69,8 +69,15 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // 1. NEVER cache Firebase Authentication, Firestore, analytics, or the service worker script itself
-  if (isBypassedRequest(url) || url.pathname === '/sw.js') {
+  // 1. NEVER cache Firebase Authentication, Firestore, analytics, range requests, PDFs/videos, or the service worker script itself
+  if (
+    isBypassedRequest(url) ||
+    url.pathname === '/sw.js' ||
+    request.headers.get('range') ||
+    url.pathname.endsWith('.pdf') ||
+    url.pathname.endsWith('.mp4') ||
+    url.pathname.endsWith('.mjs')
+  ) {
     return;
   }
 

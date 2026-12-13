@@ -15,6 +15,8 @@ import {
   OFFICIAL_CLASSIFICATIONS,
   normalizeCategoryName,
   normalizeClassification,
+  normalizeOfficialTeamId,
+  normalizeOfficialTeamName,
   resolveCompetitionTaxonomy,
   isGroupOrGeneralProgramme,
   isTalkMasterArabicProgramme,
@@ -1074,7 +1076,8 @@ class FestivalStore {
       const remoteTs = new Date(ca.updatedAt || ca.submittedAt || ca.verifiedAt || ca.reopenedAt || 0).getTime();
       const localTs = prev ? new Date(prev.updatedAt || prev.submittedAt || prev.verifiedAt || prev.reopenedAt || 0).getTime() : -1;
       if (!prev || remoteTs >= localTs || prev.status !== ca.status) {
-        map.set(ca.id, { ...(prev || {}), ...ca });
+        const sanitizedRecords = Array.isArray(ca.records) ? ca.records.map(rec => rec ? { ...rec, teamId: normalizeOfficialTeamId(rec.teamId, rec.teamName) || rec.teamId, teamName: normalizeOfficialTeamName(rec.teamId, rec.teamName) } : rec) : ca.records;
+        map.set(ca.id, { ...(prev || {}), ...ca, ...(Array.isArray(sanitizedRecords) ? { records: sanitizedRecords } : {}) });
         changed = true;
       }
     });
@@ -1253,7 +1256,8 @@ class FestivalStore {
             const remoteTs = new Date(ce.correctedAt || ce.reopenedAt || ce.approvedAt || ce.submittedAt || ce.returnedAt || 0).getTime();
             const localTs = local ? new Date(local.correctedAt || local.reopenedAt || local.approvedAt || local.submittedAt || local.returnedAt || 0).getTime() : -1;
             if (!local || remoteTs > localTs || local.status !== ce.status) {
-              map.set(ce.id, { ...ce });
+              const sanitizedScores = Array.isArray(ce.scores) ? ce.scores.map(sc => sc ? { ...sc, teamId: normalizeOfficialTeamId(sc.teamId, sc.teamName) || sc.teamId, teamName: normalizeOfficialTeamName(sc.teamId, sc.teamName) } : sc) : ce.scores;
+              map.set(ce.id, { ...ce, ...(Array.isArray(sanitizedScores) ? { scores: sanitizedScores } : {}) });
               if (ce.competitionId) touchedCompIds.add(ce.competitionId);
               changed = true;
             }
@@ -1285,7 +1289,9 @@ class FestivalStore {
             const canonId = buildAllocationDocId(ca.studentId, ca.programmeId);
             if (seenIds.has(canonId)) return;
             seenIds.add(canonId);
-            normalized.push({ ...ca, id: ca.id || canonId });
+            const canonTeamId = normalizeOfficialTeamId(ca.teamId, ca.teamName) || ca.teamId;
+            const canonTeamName = normalizeOfficialTeamName(canonTeamId, ca.teamName);
+            normalized.push({ ...ca, id: ca.id || canonId, teamId: canonTeamId, teamName: canonTeamName });
           });
           this.data.studentProgrammeAllocations = normalized;
           this.data._allocationsSyncedFromFirebase = true;
@@ -17606,8 +17612,8 @@ class FestivalStore {
           studentId: a.studentId,
           chestNo: a.chestNo || stu?.chestNo || '-',
           name: a.studentName || stu?.name || 'Unknown',
-          teamId: a.teamId || stu?.teamId || null,
-          teamName: a.teamName || stu?.teamName || '-',
+          teamId: normalizeOfficialTeamId(a.teamId || stu?.teamId, stu?.teamName || a.teamName) || a.teamId || stu?.teamId || null,
+          teamName: normalizeOfficialTeamName(a.teamId || stu?.teamId, stu?.teamName || a.teamName),
           category: normalizeCategoryName(a.category || stu?.classCategory, { migrateLegacy: true }),
           entryIndex: resolvedEntryIdx,
           entryType: isGroup ? 'Group' : (a.entryType || 'Individual'),
@@ -17858,7 +17864,9 @@ class FestivalStore {
       const canonId = buildAllocationDocId(r.studentId, r.programmeId);
       if (seen.has(canonId)) return;
       seen.add(canonId);
-      cleaned.push({ ...r, id: r.id || canonId });
+      const canonTeamId = normalizeOfficialTeamId(r.teamId, r.teamName) || r.teamId;
+      const canonTeamName = normalizeOfficialTeamName(canonTeamId, r.teamName);
+      cleaned.push({ ...r, id: r.id || canonId, teamId: canonTeamId, teamName: canonTeamName });
     });
     this.data.studentProgrammeAllocations = cleaned;
     this.data._allocationsSyncedFromFirebase = true;

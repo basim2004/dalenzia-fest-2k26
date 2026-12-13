@@ -6,7 +6,7 @@ import {
   BookOpen, Mic, FileText, Loader2, Lock, Unlock
 } from 'lucide-react';
 import { festivalStore } from '../data/festivalStore';
-import { normalizeCategoryName, resolveCompetitionTaxonomy, resolveEligibleTeamIds, isGroupOrGeneralProgramme, isTalkMasterArabicProgramme } from '../data/scoringEngine';
+import { normalizeCategoryName, normalizeOfficialTeamName, resolveCompetitionTaxonomy, resolveEligibleTeamIds, isGroupOrGeneralProgramme, isTalkMasterArabicProgramme } from '../data/scoringEngine';
 import GeneralTeamProgrammesPanel from '../../components/GeneralTeamProgrammesPanel';
 import ProgrammeChartDualModal from '../../components/ProgrammeChartDualModal';
 import UnifiedCompetitionFormModal from '../../components/UnifiedCompetitionFormModal';
@@ -1218,13 +1218,13 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                             <div key={`${pt.studentId}-${i}`} className="flex items-center justify-between text-[11px] text-stone-700">
                               <span className="font-semibold truncate max-w-[165px]">
                                 {isGroupOrGeneralProgramme(comp)
-                                  ? `${pt.teamName} • Leader: ${pt.name}`
+                                  ? `${normalizeOfficialTeamName(pt.teamId, pt.teamName)} • Leader: ${pt.name}`
                                   : pt.name}
                               </span>
                               <span className="font-mono text-stone-500 text-[10px]">
                                 {isGroupOrGeneralProgramme(comp)
                                   ? `Team Entry (${pt.chestNo})`
-                                  : `${pt.chestNo} (${pt.studentId}) • ${pt.teamName}`}
+                                  : `${pt.chestNo} (${pt.studentId}) • ${normalizeOfficialTeamName(pt.teamId, pt.teamName)}`}
                               </span>
                             </div>
                           ))
@@ -1581,11 +1581,11 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                                   <td className="p-3 font-mono text-stone-600">{pt.studentId}</td>
                                   <td className="p-3 font-mono font-bold text-[#A91F35]">{pt.chestNo}</td>
                                   <td className="p-3 font-semibold text-stone-900">{pt.name}</td>
-                                  <td className="p-3 font-medium text-stone-700">{pt.teamName}</td>
+                                  <td className="p-3 font-medium text-stone-700">{normalizeOfficialTeamName(pt.teamId, pt.teamName)}</td>
                                   <td className="p-3 text-stone-600">
                                     {isTalkMasterArabicProgramme(activeCompDetails) ? (
                                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-900">
-                                        {pt.teamName} — Team {pt.entryIndex || 1}
+                                        {normalizeOfficialTeamName(pt.teamId, pt.teamName)} — Team {pt.entryIndex || 1}
                                       </span>
                                     ) : isGroupOrGeneralProgramme(activeCompDetails) ? (
                                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900">
