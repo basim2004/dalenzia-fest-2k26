@@ -17,6 +17,7 @@ import {
   normalizeClassification,
   resolveCompetitionTaxonomy,
   isGroupOrGeneralProgramme,
+  isTalkMasterArabicProgramme,
   resolveEligibleTeamIds,
   getPositionPointsTable,
   getStudentEntryLimits,
@@ -27,6 +28,11 @@ import {
   isOfficiallyApprovedStatus,
   calculateStandingsFromApprovedResults
 } from './scoringEngine.js';
+import {
+  OFFICIAL_GENERAL_TEAMS,
+  OFFICIAL_GENERAL_PROGRAMME_TYPES,
+  flattenOfficialGeneralEnrollments
+} from './officialGeneralTeamEnrollments.js';
 import {
   syncTeamToFirebase,
   syncStudentTeamAssignmentToFirebase,
@@ -9153,6 +9159,159 @@ class FestivalStore {
     };
   }
 
+  /**
+   * Build strictly separated Team-Wise General Programme views for:
+   *   TEAM 1: HIKMORA (حكمة) – IRFAN (Crimson, team-2)
+   *   TEAM 2: NAJMOVA (نجم) – NOUFAL (Gold, team-1)
+   */
+  getGeneralTeamWiseSnapshot() {
+    const allComps = this.getCompetitions({ sortBy: 'order', sortOrder: 'asc' });
+    const generalComps = allComps.filter(c => normalizeCategoryName(c.category) === 'General');
+
+    return OFFICIAL_GENERAL_TEAMS.map((teamMeta) => {
+      const programmes = generalComps.map((comp) => {
+        const isGroup = isGroupOrGeneralProgramme(comp);
+        const isTalkMaster = isTalkMasterArabicProgramme(comp);
+        const teamParticipants = (comp.participants || []).filter(p => p.teamId === teamMeta.teamId);
+        const teamEntries = (comp.generalEntries || []).filter(g => g.teamId === teamMeta.teamId);
+
+        let talkMasterTeams = [];
+        if (isTalkMaster) {
+          talkMasterTeams = [1, 2].map((idx) => {
+            const members = teamParticipants.filter(p => Number(p.entryIndex || 1) === idx);
+            return {
+              entryIndex: idx,
+              label: `Team ${idx}`,
+              members
+            };
+          });
+        }
+
+        const effectiveEntryCount = isTalkMaster
+          ? talkMasterTeams.filter(t => t.members.length > 0).length
+          : isGroup
+          ? (teamEntries.length > 0 ? 1 : (teamParticipants.length > 0 ? 1 : 0))
+          : teamParticipants.length;
+
+        return {
+          ...comp,
+          isGroup,
+          isTalkMaster,
+          teamId: teamMeta.teamId,
+          teamName: teamMeta.name,
+          teamParticipants,
+          teamEntries,
+          talkMasterTeams,
+          groupLeader: isGroup && !isTalkMaster ? (teamEntries[0] || teamParticipants[0] || null) : null,
+          effectiveEntryCount
+        };
+      });
+
+      const offStage = programmes.filter(p => p.classification === 'Off Stage');
+      const onStage = programmes.filter(p => p.classification !== 'Off Stage');
+      const totalParticipantRecords = programmes.reduce((acc, p) => acc + p.teamParticipants.length, 0);
+      const totalGroupEntries = programmes.filter(p => p.isGroup).reduce((acc, p) => acc + p.effectiveEntryCount, 0);
+      const totalIndividualEntries = programmes.filter(p => !p.isGroup).reduce((acc, p) => acc + p.teamParticipants.length, 0);
+
+      return {
+        ...teamMeta,
+        offStage,
+        onStage,
+        programmes,
+        summary: {
+          totalProgrammes: programmes.length,
+          offStageCount: offStage.length,
+          onStageCount: onStage.length,
+          totalParticipantRecords,
+          totalGroupEntries,
+          totalIndividualEntries
+        }
+      };
+    });
+  }
+
+  /**
+   * Safely synchronize the official Team-Wise General Programme enrollments
+   * for HIKMORA (team-2) and NAJMOVA (team-1) without touching any non-General
+   * Student competition registrations, Results, Stages, or Judge assignments.
+   */
+  async syncOfficialGeneralTeamEnrollments(actorInfo = { role: 'MAIN_ADMIN', name: 'Main Admin' }) {
+    if (!this._isMainAdminActor(actorInfo)) {
+      throw new Error('Only authorized Main Admin can run the official General Programme team-wise sync.');
+    }
+
+    const desiredRows = flattenOfficialGeneralEnrollments('all');
+    const desiredKeys = new Set(desiredRows.map(r => `${r.programmeId}::${r.studentId}::${r.entryIndex}`));
+    const generalProgrammeIds = new Set(Object.keys(OFFICIAL_GENERAL_PROGRAMME_TYPES));
+
+    // Ensure master programme types are up-to-date before validating & assigning
+    this._rebuildProgrammeParticipantsFromAllocations(this.data);
+
+    let removedCount = 0;
+    let addedCount = 0;
+    let preservedCount = 0;
+    const errors = [];
+
+    // 1. Remove only mismatched/stale General Programme allocations (NEVER touch non-General!)
+    const currentGeneralAllocs = (this.data.studentProgrammeAllocations || []).filter(
+      a => generalProgrammeIds.has(a.programmeId)
+    );
+
+    for (const alloc of currentGeneralAllocs) {
+      const k = `${alloc.programmeId}::${alloc.studentId}::${Number(alloc.entryIndex || 1)}`;
+      if (!desiredKeys.has(k)) {
+        try {
+          await this.removeStudentFromProgramme({
+            studentId: alloc.studentId,
+            programmeId: alloc.programmeId
+          }, actorInfo);
+          removedCount += 1;
+        } catch (err) {
+          errors.push(`Remove ${alloc.studentId} from ${alloc.programmeId}: ${err.message}`);
+        }
+      }
+    }
+
+    // 2. Add missing official General Programme allocations while preserving matching records
+    const remainingKeys = new Set(
+      (this.data.studentProgrammeAllocations || [])
+        .filter(a => generalProgrammeIds.has(a.programmeId))
+        .map(a => `${a.programmeId}::${a.studentId}::${Number(a.entryIndex || 1)}`)
+    );
+
+    for (const row of desiredRows) {
+      const k = `${row.programmeId}::${row.studentId}::${row.entryIndex}`;
+      if (remainingKeys.has(k)) {
+        preservedCount += 1;
+        continue;
+      }
+      try {
+        await this.assignStudentToProgramme({
+          studentId: row.studentId,
+          programmeId: row.programmeId,
+          entryIndex: row.entryIndex,
+          isGroupLeaderOnly: row.isGroupLeaderOnly,
+          notes: row.notes
+        }, actorInfo);
+        addedCount += 1;
+      } catch (err) {
+        errors.push(`Assign ${row.studentId} to ${row.programmeId}: ${err.message}`);
+      }
+    }
+
+    this._rebuildProgrammeParticipantsFromAllocations(this.data);
+    this.saveData();
+
+    return {
+      success: errors.length === 0,
+      addedCount,
+      preservedCount,
+      removedCount,
+      totalOfficialRecords: desiredRows.length,
+      errors
+    };
+  }
+
   async removeParticipantFromCompetition(competitionId, studentId, actorInfo = { role: 'MAIN_ADMIN', name: 'Main Admin' }) {
     const stu = (this.data.registeredStudents || []).find(s => s.id === studentId || s.chestNo === studentId);
     const resolvedStudentId = stu ? stu.id : studentId;
@@ -17417,16 +17576,31 @@ class FestivalStore {
     (targetData.programmeAssignments || []).forEach(comp => {
       const list = byProgramme.get(comp.id) || [];
       const seenStu = new Set();
+      // Enforce official General Programme participation types (Individual vs Group vs Talk Master Arabic 2-team pairs)
+      const officialGenMeta = OFFICIAL_GENERAL_PROGRAMME_TYPES[comp.id];
+      if (officialGenMeta) {
+        comp.type = officialGenMeta.type;
+        comp.participationType = officialGenMeta.type;
+        comp.classification = officialGenMeta.classification;
+        comp.maxEntriesPerTeam = officialGenMeta.maxEntriesPerTeam;
+        if (officialGenMeta.allowTwoTeamEntries) {
+          comp.allowTwoTeamEntries = true;
+        }
+      }
+
       const participants = [];
       const groupSlotMap = new Map();
       const compTax = resolveCompetitionTaxonomy(comp);
       const isGroup = isGroupOrGeneralProgramme(comp);
+      const isTalkMaster = isTalkMasterArabicProgramme(comp);
 
       list.forEach(a => {
         if (seenStu.has(a.studentId)) return;
         seenStu.add(a.studentId);
         const stu = studentsById.get(a.studentId);
-        const isGroup = isGroupOrGeneralProgramme(comp);
+        const resolvedEntryIdx = compTax?.competitionCategory === 'GENERAL' && isGroup && !isTalkMaster
+          ? 1
+          : Number(a.entryIndex || 1);
         const pt = {
           allocationId: a.id,
           studentId: a.studentId,
@@ -17435,10 +17609,10 @@ class FestivalStore {
           teamId: a.teamId || stu?.teamId || null,
           teamName: a.teamName || stu?.teamName || '-',
           category: normalizeCategoryName(a.category || stu?.classCategory, { migrateLegacy: true }),
-          entryIndex: compTax?.competitionCategory === 'GENERAL' && isGroup ? 1 : Number(a.entryIndex || 1),
+          entryIndex: resolvedEntryIdx,
           entryType: isGroup ? 'Group' : (a.entryType || 'Individual'),
           isTeamEntry: Boolean(isGroup),
-          isGroupLeader: Boolean(isGroup),
+          isGroupLeader: Boolean(isGroup && !isTalkMaster),
           leaderStudentId: isGroup ? a.studentId : null,
           leaderName: isGroup ? (a.studentName || stu?.name || 'Unknown') : null,
           leaderChestNo: isGroup ? (a.chestNo || stu?.chestNo || '-') : null,
@@ -17447,31 +17621,36 @@ class FestivalStore {
         participants.push(pt);
 
         if (isGroup && pt.teamId) {
-          const isGenGroup = compTax?.competitionCategory === 'GENERAL';
-          const slotKey = isGenGroup ? pt.teamId : `${pt.teamId}::${pt.entryIndex}`;
+          const isSingleLeaderGenGroup = compTax?.competitionCategory === 'GENERAL' && !isTalkMaster;
+          const slotKey = isSingleLeaderGenGroup ? pt.teamId : `${pt.teamId}::${pt.entryIndex}`;
           if (!groupSlotMap.has(slotKey)) {
             groupSlotMap.set(slotKey, {
-              id: isGenGroup ? `GEN-${pt.teamId}` : `GEN-${pt.teamId}-E${pt.entryIndex}`,
+              id: isSingleLeaderGenGroup ? `GEN-${pt.teamId}` : `GEN-${pt.teamId}-E${pt.entryIndex}`,
               teamId: pt.teamId,
               teamName: pt.teamName,
-              entryIndex: isGenGroup ? 1 : pt.entryIndex,
+              entryIndex: isSingleLeaderGenGroup ? 1 : pt.entryIndex,
               isTeamEntry: true,
-              isGroupLeaderEntry: true,
+              isGroupLeaderEntry: isSingleLeaderGenGroup,
               leaderStudentId: pt.studentId,
               leaderName: pt.name,
               leaderChestNo: pt.chestNo,
               chestNo: pt.chestNo,
-              entryLabel: `${pt.teamName} — Team Entry (Group Leader: ${pt.name})`,
+              entryLabel: isTalkMaster
+                ? `${pt.teamName} — Team ${pt.entryIndex} (${pt.name})`
+                : `${pt.teamName} — Team Entry (Group Leader: ${pt.name})`,
               memberIds: [pt.studentId],
               memberNames: [pt.name],
               chestNos: [pt.chestNo],
               registeredAt: pt.registeredAt
             });
-          } else if (!isGenGroup) {
+          } else if (!isSingleLeaderGenGroup) {
             const ge = groupSlotMap.get(slotKey);
             ge.memberIds.push(pt.studentId);
             ge.memberNames.push(pt.name);
             ge.chestNos.push(pt.chestNo);
+            if (isTalkMaster) {
+              ge.entryLabel = `${pt.teamName} — Team ${pt.entryIndex} (${ge.memberNames.join(' & ')})`;
+            }
           }
         }
       });
@@ -17731,7 +17910,8 @@ class FestivalStore {
 
     const isGroup = isGroupOrGeneralProgramme(comp);
     const compTax = resolveCompetitionTaxonomy(comp);
-    const isGeneralGroup = compTax.competitionCategory === 'GENERAL' && isGroup;
+    const isTalkMaster = isTalkMasterArabicProgramme(comp);
+    const isGeneralGroup = compTax.competitionCategory === 'GENERAL' && isGroup && !isTalkMaster;
     const maxCap = (comp.maxParticipants && Number(comp.maxParticipants) > 0) ? Number(comp.maxParticipants) : null;
     if (maxCap && (comp.participants || []).length >= maxCap) {
       throw new Error(`Programme capacity reached (${maxCap} max participants).`);
@@ -17754,11 +17934,13 @@ class FestivalStore {
     const progType = progCat === 'General' ? 'GENERAL' : compCls === 'Off Stage' ? 'OFF_STAGE' : 'ON_STAGE';
     const now = new Date().toISOString();
 
-    const sameTeamCount = isGroup && !isGeneralGroup
+    const sameTeamCount = isGroup && !isGeneralGroup && !isTalkMaster
       ? currentAllocs.filter(a => a.programmeId === comp.id && a.teamId === student.teamId).length
       : 0;
     const resolvedEntryIndex = isGeneralGroup
       ? 1
+      : isTalkMaster
+      ? (Number(entryIndex) === 2 ? 2 : 1)
       : (isGroup && (!entryIndex || Number(entryIndex) <= 1)
           ? Math.max(1, sameTeamCount + 1)
           : Number(entryIndex || 1));

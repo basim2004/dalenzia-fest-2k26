@@ -6,7 +6,8 @@ import {
   BookOpen, Mic, FileText, Loader2, Lock, Unlock
 } from 'lucide-react';
 import { festivalStore } from '../data/festivalStore';
-import { normalizeCategoryName, resolveCompetitionTaxonomy, resolveEligibleTeamIds, isGroupOrGeneralProgramme } from '../data/scoringEngine';
+import { normalizeCategoryName, resolveCompetitionTaxonomy, resolveEligibleTeamIds, isGroupOrGeneralProgramme, isTalkMasterArabicProgramme } from '../data/scoringEngine';
+import GeneralTeamProgrammesPanel from '../../components/GeneralTeamProgrammesPanel';
 import ProgrammeChartDualModal from '../../components/ProgrammeChartDualModal';
 import UnifiedCompetitionFormModal from '../../components/UnifiedCompetitionFormModal';
 import {
@@ -71,6 +72,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
   const [activeComp, setActiveComp] = useState(null);
   const [activeCompDetails, setActiveCompDetails] = useState(null);
   const [detailsSubTab, setDetailsSubTab] = useState('participants'); // 'basic' | 'participants' | 'judges' | 'criteria' | 'results'
+  const [detailsTeamScope, setDetailsTeamScope] = useState('all'); // 'all' | 'team-1' | 'team-2'
 
   // Form State for Enroll Participant (Supports multi-select + optional quick filters)
   const [enrollSelectedIds, setEnrollSelectedIds] = useState([]);
@@ -304,19 +306,20 @@ export default function CompetitionsModule({ activeSection, userSession }) {
   };
 
   // Open Details Modal
-  const handleOpenDetailsModal = (comp, subTab = 'participants') => {
+  const handleOpenDetailsModal = (comp, subTab = 'participants', teamScope = 'all') => {
     const fullDetails = festivalStore.getCompetitionById(comp.id);
     setActiveCompDetails(fullDetails);
     setDetailsSubTab(subTab);
+    setDetailsTeamScope(teamScope || 'all');
     setIsDetailsModalOpen(true);
   };
 
   // Open Enroll Participant Modal
-  const handleOpenEnrollModal = (comp) => {
+  const handleOpenEnrollModal = (comp, teamScope = 'all') => {
     setActiveComp(comp);
     setEnrollSelectedIds([]);
     setEnrollSearchQuery('');
-    setEnrollTeamFilter('all');
+    setEnrollTeamFilter(teamScope || 'all');
     const compCat = normalizeCategoryName(comp.category, { migrateLegacy: true });
     setEnrollCatFilter(['Sub Junior', 'Junior', 'Senior'].includes(compCat) ? compCat : 'all');
     setFormError('');
@@ -336,7 +339,7 @@ export default function CompetitionsModule({ activeSection, userSession }) {
     setIsParticipantSaving(true);
     try {
       const actor = userSession || { role: 'MAIN_ADMIN', name: 'Main Admin' };
-      const isGroupComp = isGroupOrGeneralProgramme(activeComp);
+      const isGroupComp = isGroupOrGeneralProgramme(activeComp) && !isTalkMasterArabicProgramme(activeComp);
       if (isGroupComp) {
         const leaderId = enrollSelectedIds[0];
         const leaderStu = students.find(s => s.id === leaderId);
@@ -1109,7 +1112,20 @@ export default function CompetitionsModule({ activeSection, userSession }) {
             </select>
           </div>
 
-          {monitoredRegistrations.length === 0 ? (
+          {(regClassificationFilter === 'General' || regCategoryFilter === 'General') ? (
+            <GeneralTeamProgrammesPanel
+              teamSnapshots={festivalStore.getGeneralTeamWiseSnapshot()}
+              searchQuery={regSearchQuery}
+              canSyncOfficial={true}
+              actorSession={userSession || { role: 'MAIN_ADMIN', name: 'Main Admin' }}
+              onInspectTeamRoster={(prog, teamId) => handleOpenDetailsModal(prog, 'participants', teamId)}
+              onOpenTeamEnroll={(prog, teamId) => handleOpenEnrollModal(prog, teamId)}
+              onAfterSync={() => {
+                refreshData();
+                showToast('Official HIKMORA & NAJMOVA General Programme enrollments synced to Firebase!');
+              }}
+            />
+          ) : monitoredRegistrations.length === 0 ? (
             <div className="p-12 text-center bg-stone-50 rounded-2xl border border-dashed border-stone-200 text-xs text-stone-500">
               No competition registrations match your selected filters.
             </div>
@@ -1521,62 +1537,88 @@ export default function CompetitionsModule({ activeSection, userSession }) {
                   </div>
                 </div>
 
-                {activeCompDetails.participants?.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-stone-500 bg-stone-50 rounded-2xl border border-stone-200">
-                    No participants enrolled in this event yet.
-                  </div>
-                ) : (
-                  <div className="rounded-2xl border border-stone-200 overflow-hidden">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-stone-50 font-bold uppercase text-[10px] text-stone-600">
-                        <tr>
-                          <th className="p-3">#</th>
-                          <th className="p-3">Reg ID</th>
-                          <th className="p-3">Chest No</th>
-                          <th className="p-3">{isGroupOrGeneralProgramme(activeCompDetails) ? 'Group Leader' : 'Candidate Name'}</th>
-                          <th className="p-3">{isGroupOrGeneralProgramme(activeCompDetails) ? 'Represented Team' : 'Team'}</th>
-                          <th className="p-3">{isGroupOrGeneralProgramme(activeCompDetails) ? 'Entry Status' : 'Category'}</th>
-                          <th className="p-3 text-right">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-stone-100">
-                        {activeCompDetails.participants.map((pt, i) => (
-                          <tr key={`${pt.studentId}-${i}`} className="hover:bg-stone-50">
-                            <td className="p-3 font-mono text-stone-400">{i + 1}</td>
-                            <td className="p-3 font-mono text-stone-600">{pt.studentId}</td>
-                            <td className="p-3 font-mono font-bold text-[#A91F35]">{pt.chestNo}</td>
-                            <td className="p-3 font-semibold text-stone-900">{pt.name}</td>
-                            <td className="p-3 font-medium text-stone-700">{pt.teamName}</td>
-                            <td className="p-3 text-stone-600">
-                              {isGroupOrGeneralProgramme(activeCompDetails) ? (
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900">
-                                  Team Entry (Group Leader)
-                                </span>
-                              ) : (pt.category || activeCompDetails.category)}
-                            </td>
-                            <td className="p-3 text-right">
-                              {festivalStore.isStudentProgrammeLockedForCompetition(activeCompDetails, userSession || { role: 'MAIN_ADMIN' }) ? (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-stone-400">
-                                  <Lock className="w-3 h-3" /> Locked
-                                </span>
-                              ) : (
-                                <button
-                                  type="button"
-                                  disabled={isParticipantSaving}
-                                  onClick={() => handleRemoveParticipant(activeCompDetails, pt.studentId)}
-                                  className="p-1 rounded text-red-600 hover:bg-red-50 disabled:opacity-40"
-                                  title="Remove Candidate"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                {(() => {
+                  const scopedDetailParticipants = (activeCompDetails.participants || []).filter(
+                    (pt) => detailsTeamScope === 'all' || pt.teamId === detailsTeamScope
+                  );
+                  return (
+                    <>
+                      {detailsTeamScope !== 'all' && (
+                        <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs">
+                          <span className="font-bold text-stone-700">
+                            Showing Enrolled Students for:{' '}
+                            <span className={detailsTeamScope === 'team-2' ? 'text-[#A91F35]' : 'text-[#9A6800]'}>
+                              {detailsTeamScope === 'team-2' ? '🔥 HIKMORA (حكمة) – IRFAN' : '🏆 NAJMOVA (نجم) – NOUFAL'}
+                            </span>
+                          </span>
+                          <span className="text-[11px] font-semibold text-stone-500">
+                            {scopedDetailParticipants.length} record(s)
+                          </span>
+                        </div>
+                      )}
+                      {scopedDetailParticipants.length === 0 ? (
+                        <div className="p-8 text-center text-xs text-stone-500 bg-stone-50 rounded-2xl border border-stone-200">
+                          No participants enrolled for this selection yet.
+                        </div>
+                      ) : (
+                        <div className="rounded-2xl border border-stone-200 overflow-hidden">
+                          <table className="w-full text-left text-xs">
+                            <thead className="bg-stone-50 font-bold uppercase text-[10px] text-stone-600">
+                              <tr>
+                                <th className="p-3">#</th>
+                                <th className="p-3">Reg ID</th>
+                                <th className="p-3">Chest No</th>
+                                <th className="p-3">{isGroupOrGeneralProgramme(activeCompDetails) && !isTalkMasterArabicProgramme(activeCompDetails) ? 'Group Leader' : 'Candidate Name'}</th>
+                                <th className="p-3">{isGroupOrGeneralProgramme(activeCompDetails) ? 'Represented Team' : 'Team'}</th>
+                                <th className="p-3">{isGroupOrGeneralProgramme(activeCompDetails) ? 'Entry Status' : 'Category'}</th>
+                                <th className="p-3 text-right">Actions</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-stone-100">
+                              {scopedDetailParticipants.map((pt, i) => (
+                                <tr key={`${pt.studentId}-${i}`} className="hover:bg-stone-50">
+                                  <td className="p-3 font-mono text-stone-400">{i + 1}</td>
+                                  <td className="p-3 font-mono text-stone-600">{pt.studentId}</td>
+                                  <td className="p-3 font-mono font-bold text-[#A91F35]">{pt.chestNo}</td>
+                                  <td className="p-3 font-semibold text-stone-900">{pt.name}</td>
+                                  <td className="p-3 font-medium text-stone-700">{pt.teamName}</td>
+                                  <td className="p-3 text-stone-600">
+                                    {isTalkMasterArabicProgramme(activeCompDetails) ? (
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-900">
+                                        {pt.teamName} — Team {pt.entryIndex || 1}
+                                      </span>
+                                    ) : isGroupOrGeneralProgramme(activeCompDetails) ? (
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900">
+                                        Team Entry (Group Leader)
+                                      </span>
+                                    ) : (pt.category || activeCompDetails.category)}
+                                  </td>
+                                  <td className="p-3 text-right">
+                                    {festivalStore.isStudentProgrammeLockedForCompetition(activeCompDetails, userSession || { role: 'MAIN_ADMIN' }) ? (
+                                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-stone-400">
+                                        <Lock className="w-3 h-3" /> Locked
+                                      </span>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled={isParticipantSaving}
+                                        onClick={() => handleRemoveParticipant(activeCompDetails, pt.studentId)}
+                                        className="p-1 rounded text-red-600 hover:bg-red-50 disabled:opacity-40"
+                                        title="Remove Candidate"
+                                      >
+                                        <Trash2 className="w-4 h-4" />
+                                      </button>
+                                    )}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             )}
 

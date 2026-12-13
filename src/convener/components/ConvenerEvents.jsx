@@ -16,8 +16,9 @@ import {
   Download
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
-import { resolveCompetitionTaxonomy, resolveEligibleTeamIds, isGroupOrGeneralProgramme } from '../../admin/data/scoringEngine';
+import { resolveCompetitionTaxonomy, resolveEligibleTeamIds, isGroupOrGeneralProgramme, isTalkMasterArabicProgramme } from '../../admin/data/scoringEngine';
 import UnifiedCompetitionFormModal from '../../components/UnifiedCompetitionFormModal';
+import GeneralTeamProgrammesPanel from '../../components/GeneralTeamProgrammesPanel';
 import { generateCompetitionParticipationPdf } from '../../services/dalenziaPdfReportService';
 
 const normalizeCat = (val) => String(val || '').trim().toLowerCase();
@@ -273,8 +274,11 @@ export default function ConvenerEvents({ convenerSession = null }) {
 
   const filteredEnrolledStudents = useMemo(() => {
     const q = enrolledFilterQuery.trim().toLowerCase();
-    if (!q) return activeEnrolledStudents;
-    return activeEnrolledStudents.filter(
+    const teamScoped = studentTeamFilter === 'all'
+      ? activeEnrolledStudents
+      : activeEnrolledStudents.filter((pt) => pt.teamId === studentTeamFilter);
+    if (!q) return teamScoped;
+    return teamScoped.filter(
       (pt) =>
         (pt.name || '').toLowerCase().includes(q) ||
         (pt.chestNo || '').toLowerCase().includes(q) ||
@@ -282,7 +286,7 @@ export default function ConvenerEvents({ convenerSession = null }) {
         (pt.studentId || '').toLowerCase().includes(q) ||
         (pt.category || '').toLowerCase().includes(q)
     );
-  }, [activeEnrolledStudents, enrolledFilterQuery]);
+  }, [activeEnrolledStudents, enrolledFilterQuery, studentTeamFilter]);
 
   const filteredRegistryStudents = useMemo(() => {
     if (!activeEnrollmentComp) return [];
@@ -360,7 +364,7 @@ export default function ConvenerEvents({ convenerSession = null }) {
 
     try {
       const compId = activeEnrollmentComp.id || activeEnrollmentComp.competitionId;
-      const isGroupMode = isGroupOrGeneralProgramme(activeEnrollmentComp);
+      const isGroupMode = isGroupOrGeneralProgramme(activeEnrollmentComp) && !isTalkMasterArabicProgramme(activeEnrollmentComp);
       if (isGroupMode) {
         await festivalStore.registerGeneralTeamEntry(
           {
@@ -652,7 +656,28 @@ export default function ConvenerEvents({ convenerSession = null }) {
         </div>
       ) : null}
 
-      {/* Competitions Grid */}
+      {/* Team-Wise General Programmes View when General is selected */}
+      {(selectedClassification === 'General' || selectedCategory === 'General') ? (
+        <GeneralTeamProgrammesPanel
+          teamSnapshots={festivalStore.getGeneralTeamWiseSnapshot()}
+          searchQuery={searchQuery}
+          canSyncOfficial={false}
+          actorSession={convenerSession}
+          onInspectTeamRoster={(prog, teamId) => {
+            setStudentTeamFilter(teamId || 'all');
+            setEnrolledFilterQuery('');
+            setActiveCompId(prog.id || prog.competitionId);
+            setEnrollmentTab('enrolled');
+          }}
+          onOpenTeamEnroll={(prog, teamId) => {
+            setStudentTeamFilter(teamId || 'all');
+            setStudentSearchQuery('');
+            setActiveCompId(prog.id || prog.competitionId);
+            setEnrollmentTab('add');
+          }}
+        />
+      ) : (
+      /* Competitions Grid */
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {filteredCompetitions.map((comp) => (
           <div
@@ -785,6 +810,7 @@ export default function ConvenerEvents({ convenerSession = null }) {
           </div>
         ))}
       </div>
+      )}
 
       {/* Compact Mobile-Friendly Enrolled Students & Add Students Drawer/Modal */}
       {activeEnrollmentComp && (

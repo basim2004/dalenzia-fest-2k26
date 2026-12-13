@@ -93,6 +93,14 @@ export function resolveCompetitionTaxonomy(competition = {}) {
   };
 }
 
+export function isTalkMasterArabicProgramme(item = {}) {
+  if (!item) return false;
+  const code = String(item.code || item.competitionCode || '').trim().toUpperCase();
+  const id = String(item.id || item.competitionId || '').trim().toUpperCase();
+  const title = String(item.title || item.name || item.competitionTitle || '').trim().toLowerCase();
+  return code === 'GEN-14' || id === 'PRG-GEN-14' || title === 'talk master arabic' || Boolean(item.allowTwoTeamEntries);
+}
+
 /**
  * Determine whether a programme or competition uses Group/Team scoring & membership rules.
  * Respects explicit Individual participation type even under General student category.
@@ -100,11 +108,11 @@ export function resolveCompetitionTaxonomy(competition = {}) {
 export function isGroupOrGeneralProgramme(item = {}) {
   if (!item) return false;
   const type = String(item.type || item.eventType || item.participationType || '').trim().toLowerCase();
+  if (type === 'individual') return false;
   if (type === 'group' || type === 'team' || type === 'general') return true;
   const tax = resolveCompetitionTaxonomy(item);
   const cls = String(item.classification || '').trim().toLowerCase();
   if (tax.competitionCategory === 'GENERAL' || cls === 'general') return true;
-  if (type === 'individual') return false;
   return false;
 }
 
@@ -413,9 +421,12 @@ export function validateParticipantRegistration({
 
   // Team quota & official member capacity checks within this competition
   const teamId = student.teamId;
-  const isGeneralGroup = taxonomy.competitionCategory === 'GENERAL' && isGroup;
+  const isTalkMaster = isTalkMasterArabicProgramme(competition);
+  const isGeneralGroup = taxonomy.competitionCategory === 'GENERAL' && isGroup && !isTalkMaster;
   const limits = getStudentEntryLimits(stuCat, scoringConfig);
-  const maxEntriesPerTeam = isGeneralGroup
+  const maxEntriesPerTeam = isTalkMaster
+    ? 2
+    : isGeneralGroup
     ? 1
     : (Number(competition.maxEntriesPerTeam) > 0
         ? Number(competition.maxEntriesPerTeam)
@@ -480,7 +491,7 @@ export function validateParticipantRegistration({
     let offStageCount = 0;
 
     allCompetitions.forEach((c) => {
-      if (isGroupOrGeneralProgramme(c)) return;
+      if (isGroupOrGeneralProgramme(c) || resolveCompetitionTaxonomy(c).competitionCategory === 'GENERAL') return;
       const inComp = (c.participants || []).some((p) => p.studentId === student.id);
       if (!inComp) return;
       const cCls = normalizeClassification(c.classification || c.format, c.category);

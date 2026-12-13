@@ -47,8 +47,9 @@ const instaSrc = fs.readFileSync(path.join(root, 'src/components/InstagramShowca
 const waSrc = fs.readFileSync(path.join(root, 'src/components/WhatsAppCommunitySection.jsx'), 'utf8');
 const footerSrc = fs.readFileSync(path.join(root, 'src/components/FooterCinematic.jsx'), 'utf8');
 
+assert.ok(!heroSrc.includes('Guests of Honour') && !heroSrc.includes('Academic Sessions'), 'Hero statistics strip must be removed');
 assert.ok(navbarSrc.includes('official_dalenzia_fest_gold.png'), 'Home navbar should display gold logo');
-assert.ok(aboutSrc.includes('About the') && aboutSrc.includes('Knowledge & Integrity') && aboutSrc.includes('FESTIVAL HIGHLIGHTS'));
+assert.ok(aboutSrc.includes('About the') && aboutSrc.includes('Knowledge & Integrity') && !aboutSrc.includes('FESTIVAL HIGHLIGHTS'), 'Festival Highlights card must be removed while keeping About and Vision');
 assert.ok(statsSrc.includes('TOTAL PARTICIPANTS') && statsSrc.includes('TOTAL PROGRAMMES') && statsSrc.includes('TOTAL TEAMS') && statsSrc.includes('FESTIVAL DAYS'));
 assert.ok(statsSrc.includes('#8E182B'), 'Festival Dimensions uses continuous NUEVA ERA crimson palette');
 assert.ok(!instaSrc.includes('bg-gradient-to-b from-stone-950'), 'Generic dark stone background removed from Instagram showcase');

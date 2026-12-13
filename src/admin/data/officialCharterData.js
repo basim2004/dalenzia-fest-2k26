@@ -495,21 +495,21 @@ const rawCharterDefinitions = [
   { id: 'PRG-SEN-OFF-09', code: 'SEN-OFF-09', itemNo: '09', name: 'Calligraphy Arabic', classification: 'Off Stage', category: 'Senior', type: 'Individual', requiredMembers: null, order: 62 },
   { id: 'PRG-SEN-OFF-10', code: 'SEN-OFF-10', itemNo: '10', name: 'Pencil Drawing', classification: 'Off Stage', category: 'Senior', type: 'Individual', requiredMembers: null, order: 63 },
 
-  // GENERAL PROGRAMMES (14 Items: 3 Off Stage, 11 On Stage) — Charter Page 8 & General Tick Chart
+  // GENERAL PROGRAMMES (14 Items: 3 Off Stage, 11 On Stage) — Charter Page 8 & Official Team-Wise Enrollment Specification
   { id: 'PRG-GEN-01', code: 'GEN-01', itemNo: '01', name: 'Spot Magazine', classification: 'Off Stage', category: 'General', type: 'Group', requiredMembers: 5, eligibility: 'NAJMOVA & HIKMORA', eligibleTeamIds: ['team-1', 'team-2'], order: 64 },
   { id: 'PRG-GEN-02', code: 'GEN-02', itemNo: '02', name: 'Group Song', classification: 'Stage', category: 'General', type: 'Group', requiredMembers: 4, eligibility: 'NAJMOVA & HIKMORA', eligibleTeamIds: ['team-1', 'team-2'], order: 65 },
   { id: 'PRG-GEN-03', code: 'GEN-03', itemNo: '03', name: 'Nasheeda', classification: 'Stage', category: 'General', type: 'Group', requiredMembers: 4, eligibility: 'NAJMOVA & HIKMORA', eligibleTeamIds: ['team-1', 'team-2'], order: 66 },
   { id: 'PRG-GEN-04', code: 'GEN-04', itemNo: '04', name: 'Moulid Parayanam', classification: 'Stage', category: 'General', type: 'Group', requiredMembers: 4, eligibility: 'NAJMOVA & HIKMORA', eligibleTeamIds: ['team-1', 'team-2'], order: 67 },
   { id: 'PRG-GEN-05', code: 'GEN-05', itemNo: '05', name: 'Qaseeda Parayanam', classification: 'Stage', category: 'General', type: 'Group', requiredMembers: 4, eligibility: 'NAJMOVA & HIKMORA', eligibleTeamIds: ['team-1', 'team-2'], order: 68 },
   { id: 'PRG-GEN-06', code: 'GEN-06', itemNo: '06', name: 'Qawwali', classification: 'Stage', category: 'General', type: 'Group', requiredMembers: 5, eligibility: 'NAJMOVA & HIKMORA', eligibleTeamIds: ['team-1', 'team-2'], order: 69 },
-  { id: 'PRG-GEN-07', code: 'GEN-07', itemNo: '07', name: 'Mappilappattu Rachana', classification: 'Off Stage', category: 'General', type: 'Group', requiredMembers: 3, eligibility: 'NAJMOVA & HIKMORA', eligibleTeamIds: ['team-1', 'team-2'], order: 70 },
+  { id: 'PRG-GEN-07', code: 'GEN-07', itemNo: '07', name: 'Mappilappattu Rachana', classification: 'Off Stage', category: 'General', type: 'Individual', requiredMembers: null, eligibility: 'NAJMOVA & HIKMORA', eligibleTeamIds: ['team-1', 'team-2'], order: 70 },
   { id: 'PRG-GEN-08', code: 'GEN-08', itemNo: '08', name: "Musha'ara", classification: 'Stage', category: 'General', type: 'Group', requiredMembers: 4, eligibility: 'NAJMOVA & HIKMORA', eligibleTeamIds: ['team-1', 'team-2'], order: 71 },
   { id: 'PRG-GEN-09', code: 'GEN-09', itemNo: '09', name: 'Malappattu', classification: 'Stage', category: 'General', type: 'Group', requiredMembers: 4, eligibility: 'NAJMOVA & HIKMORA', eligibleTeamIds: ['team-1', 'team-2'], order: 72 },
-  { id: 'PRG-GEN-10', code: 'GEN-10', itemNo: '10', name: 'Vayal', classification: 'Stage', category: 'General', type: 'Group', requiredMembers: 3, eligibility: 'NAJMOVA & HIKMORA', eligibleTeamIds: ['team-1', 'team-2'], order: 73 },
-  { id: 'PRG-GEN-11', code: 'GEN-11', itemNo: '11', name: 'Ideal Speech', classification: 'Stage', category: 'General', type: 'Group', requiredMembers: 3, eligibility: 'NAJMOVA & HIKMORA', eligibleTeamIds: ['team-1', 'team-2'], order: 74 },
+  { id: 'PRG-GEN-10', code: 'GEN-10', itemNo: '10', name: 'Vayal', classification: 'Stage', category: 'General', type: 'Individual', requiredMembers: null, eligibility: 'NAJMOVA & HIKMORA', eligibleTeamIds: ['team-1', 'team-2'], order: 73 },
+  { id: 'PRG-GEN-11', code: 'GEN-11', itemNo: '11', name: 'Ideal Speech', classification: 'Stage', category: 'General', type: 'Individual', requiredMembers: null, eligibility: 'NAJMOVA & HIKMORA', eligibleTeamIds: ['team-1', 'team-2'], order: 74 },
   { id: 'PRG-GEN-12', code: 'GEN-12', itemNo: '12', name: 'Collage', classification: 'Off Stage', category: 'General', type: 'Group', requiredMembers: 4, eligibility: 'NAJMOVA & HIKMORA', eligibleTeamIds: ['team-1', 'team-2'], order: 75 },
-  { id: 'PRG-GEN-13', code: 'GEN-13', itemNo: '13', name: 'Khutba', classification: 'Stage', category: 'General', type: 'Group', requiredMembers: 3, eligibility: 'NAJMOVA & HIKMORA', eligibleTeamIds: ['team-1', 'team-2'], order: 76 },
-  { id: 'PRG-GEN-14', code: 'GEN-14', itemNo: '14', name: 'Talk Master Arabic', classification: 'Stage', category: 'General', type: 'Group', requiredMembers: 2, eligibility: 'NAJMOVA & HIKMORA', eligibleTeamIds: ['team-1', 'team-2'], order: 77 }
+  { id: 'PRG-GEN-13', code: 'GEN-13', itemNo: '13', name: 'Khutba', classification: 'Stage', category: 'General', type: 'Individual', requiredMembers: null, eligibility: 'NAJMOVA & HIKMORA', eligibleTeamIds: ['team-1', 'team-2'], order: 76 },
+  { id: 'PRG-GEN-14', code: 'GEN-14', itemNo: '14', name: 'Talk Master Arabic', classification: 'Stage', category: 'General', type: 'Group', requiredMembers: 2, allowTwoTeamEntries: true, eligibility: 'NAJMOVA & HIKMORA', eligibleTeamIds: ['team-1', 'team-2'], order: 77 }
 ];
 
 export const OFFICIAL_CHARTER_PROGRAMMES = rawCharterDefinitions.map(p => ({
@@ -517,7 +517,7 @@ export const OFFICIAL_CHARTER_PROGRAMMES = rawCharterDefinitions.map(p => ({
   source: 'Official Festival Charter 2K26 (12-Page Updated)',
   status: 'Available',
   maxMarks: 100,
-  maxEntriesPerTeam: p.type === 'Group' ? 2 : 3,
+  maxEntriesPerTeam: p.allowTwoTeamEntries ? 2 : p.type === 'Group' ? 1 : 3,
   chartPage: p.category === 'General' ? 2 : 1,
   judgingGuideline: getMatchingGuideline(p.name),
   evaluationCriteria: getDefaultCriteria(p.name, p.category === 'General' ? 'General' : p.classification)

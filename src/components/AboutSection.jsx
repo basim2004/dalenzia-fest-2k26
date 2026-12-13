@@ -1,20 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Sparkles, Eye, Trophy, Users, Layers, Clock, ArrowRight, Hourglass } from 'lucide-react';
-import festivalStore from '../admin/data/festivalStore';
+import { Eye, ArrowRight, Hourglass } from 'lucide-react';
 import HeritageArticlesSection from './HeritageArticles/HeritageArticlesSection';
+import NuevaEraBrochureFlipbook from './NuevaEraBrochureFlipbook';
 
 export default function AboutSection() {
-  const [highlights, setHighlights] = useState(() => festivalStore.getFestivalHighlights());
   const shouldReduceMotion = useReducedMotion();
-
-  useEffect(() => {
-    const updateHighlights = () => {
-      setHighlights(festivalStore.getFestivalHighlights());
-    };
-    const unsubscribe = festivalStore.subscribe(updateHighlights);
-    return () => unsubscribe();
-  }, []);
 
   return (
     <section id="about" className="relative bg-[#F7F3E9] py-16 md:py-24 border-t border-[#A91F35]/15 select-none overflow-hidden">
@@ -117,105 +108,45 @@ export default function AboutSection() {
             </div>
           </motion.div>
 
-          {/* Open Two-Column Editorial Vision & Festival Highlights (No Redundant White Cards) */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-0 divide-y lg:divide-y-0 lg:divide-x divide-[#A91F35]/15 bg-white/65 backdrop-blur-xs rounded-3xl border border-[#A91F35]/15 p-6 sm:p-8 lg:p-10 shadow-xs">
-            {/* Vision Column */}
-            <motion.div
-              initial={{ opacity: 0, y: 24 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: '-50px' }}
-              transition={{ duration: 0.7, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
-              className="lg:col-span-6 lg:pr-10 pb-6 lg:pb-0 flex flex-col justify-between space-y-5"
-            >
-              <div className="space-y-4">
-                <div className="flex items-center gap-2">
-                  <span className="w-6 h-[2px] bg-[#E6A916]" />
-                  <span className="text-[11px] font-extrabold uppercase tracking-widest text-[#A91F35]">
-                    OUR VISION
-                  </span>
-                </div>
+          {/* Interactive NUEVA ERA Official Theme Brochure Flipbook */}
+          <NuevaEraBrochureFlipbook />
 
-                <div className="flex items-start gap-4">
-                  <div className="w-12 h-12 rounded-2xl bg-[#F7F3E9] flex items-center justify-center text-[#E6A916] border border-[#A91F35]/15 shrink-0">
-                    <Eye className="w-6 h-6 text-[#A91F35]" />
-                  </div>
-                  <div className="space-y-2">
-                    <h3 className="text-xl sm:text-2xl font-serif font-black text-[#1c1917] tracking-tight">
-                      Knowledge & Integrity
-                    </h3>
-                    <p className="text-xs sm:text-sm text-[#1c1917]/80 font-medium leading-relaxed">
-                      To nurture a culture of knowledge, creativity and meaningful expression among students and the wider community across Malabar.
-                    </p>
-                  </div>
-                </div>
+          {/* Clean Full-Width Editorial Vision Block */}
+          <motion.div
+            initial={{ opacity: 0, y: 24 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, margin: '-50px' }}
+            transition={{ duration: 0.7, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
+            className="bg-white/65 backdrop-blur-xs rounded-3xl border border-[#A91F35]/15 p-6 sm:p-8 lg:p-10 shadow-xs space-y-5"
+          >
+            <div className="space-y-4">
+              <div className="flex items-center gap-2">
+                <span className="w-6 h-[2px] bg-[#E6A916]" />
+                <span className="text-[11px] font-extrabold uppercase tracking-widest text-[#A91F35]">
+                  OUR VISION
+                </span>
               </div>
 
-              <div className="pt-3 border-t border-[#A91F35]/10 flex items-center justify-between text-xs text-[#A91F35] font-bold">
-                <span>Dars Heritage & Beyond</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </div>
-            </motion.div>
-
-            {/* Festival Highlights Column */}
-            <motion.div
-              initial={{ opacity: 0, y: 24 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: '-50px' }}
-              transition={{ duration: 0.7, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="lg:col-span-6 lg:pl-10 pt-6 lg:pt-0 flex flex-col justify-between space-y-5"
-            >
-              <div>
-                <div className="flex items-center gap-2 mb-4">
-                  <span className="w-6 h-[2px] bg-[#E6A916]" />
-                  <span className="text-[11px] font-extrabold uppercase tracking-widest text-[#A91F35]">
-                    FESTIVAL HIGHLIGHTS
-                  </span>
+              <div className="flex items-start gap-4">
+                <div className="w-12 h-12 rounded-2xl bg-[#F7F3E9] flex items-center justify-center text-[#E6A916] border border-[#A91F35]/15 shrink-0">
+                  <Eye className="w-6 h-6 text-[#A91F35]" />
                 </div>
-
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between border-b border-[#A91F35]/10 pb-2.5">
-                    <span className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#1c1917]">
-                      <Trophy className="w-4 h-4 text-[#E6A916]" />
-                      Competitions
-                    </span>
-                    <span className="font-mono text-sm font-bold text-[#A91F35]">{highlights.competitionsDisplay}</span>
-                  </div>
-
-                  <div className="flex items-center justify-between border-b border-[#A91F35]/10 pb-2.5">
-                    <span className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#1c1917]">
-                      <Users className="w-4 h-4 text-[#E6A916]" />
-                      Guests of Honour
-                    </span>
-                    <span className="font-mono text-xs sm:text-sm font-bold text-[#A91F35] text-right">{highlights.guestsDisplay}</span>
-                  </div>
-
-                  <div className="flex items-center justify-between border-b border-[#A91F35]/10 pb-2.5">
-                    <span className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#1c1917]">
-                      <Layers className="w-4 h-4 text-[#E6A916]" />
-                      Academic Sessions
-                    </span>
-                    <span className="font-mono text-xs sm:text-sm font-bold text-[#A91F35] text-right">{highlights.sessionsDisplay}</span>
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#1c1917]">
-                      <Clock className="w-4 h-4 text-[#E6A916]" />
-                      Vibrant Days
-                    </span>
-                    <span className="font-mono text-sm font-bold text-[#A91F35]">{highlights.vibrantDaysDisplay}</span>
-                  </div>
+                <div className="space-y-2">
+                  <h3 className="text-xl sm:text-2xl font-serif font-black text-[#1c1917] tracking-tight">
+                    Knowledge & Integrity
+                  </h3>
+                  <p className="text-xs sm:text-sm text-[#1c1917]/80 font-medium leading-relaxed max-w-3xl">
+                    To nurture a culture of knowledge, creativity and meaningful expression among students and the wider community across Malabar.
+                  </p>
                 </div>
               </div>
+            </div>
 
-              <a
-                href="#schedule"
-                className="pt-3 border-t border-[#A91F35]/10 flex items-center justify-between text-xs text-[#A91F35] font-bold hover:underline transition-all cursor-pointer group"
-              >
-                <span>View Full Schedule</span>
-                <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1.5 transition-transform" />
-              </a>
-            </motion.div>
-          </div>
+            <div className="pt-3 border-t border-[#A91F35]/10 flex items-center justify-between text-xs text-[#A91F35] font-bold">
+              <span>Dars Heritage & Beyond</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </div>
+          </motion.div>
         </div>
 
         {/* Editorial Malabar Islamic Heritage & Dars Tradition Articles */}

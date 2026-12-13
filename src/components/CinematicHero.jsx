@@ -5,13 +5,8 @@ import {
   Play,
   Sparkles,
   Calendar,
-  MapPin,
-  Trophy,
-  Users,
-  Layers,
-  Clock
+  MapPin
 } from 'lucide-react';
-import { festivalStore } from '../admin/data/festivalStore';
 
 // Lightweight Golden Ambient Dust Canvas for the NUEVA ERA Hero Atmosphere
 function GoldenSandCanvas() {
@@ -123,14 +118,6 @@ export default function CinematicHero({ onOpenTeaser }) {
     typeof document !== 'undefined' ? document.hidden : false
   );
   const [heroFrameLoaded, setHeroFrameLoaded] = useState(false);
-  const [highlights, setHighlights] = useState(() => festivalStore.getFestivalHighlights());
-
-  useEffect(() => {
-    const unsubscribe = festivalStore.subscribe(() => {
-      setHighlights(festivalStore.getFestivalHighlights());
-    });
-    return () => unsubscribe();
-  }, []);
 
   useEffect(() => {
     const el = sectionRef.current;
@@ -336,51 +323,6 @@ export default function CinematicHero({ onOpenTeaser }) {
               </button>
             </motion.div>
           </motion.div>
-        </div>
-
-        {/* Bottom Centered 4-Metric Festival Highlights Strip */}
-        <div className="max-w-4xl mx-auto w-full pt-3 pb-2">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6 items-center">
-            <div className="flex items-center justify-center gap-3">
-              <Trophy className="w-6 h-6 text-[#E6A916] shrink-0" />
-              <div className="text-left min-w-0">
-                <div className="text-sm sm:text-base font-black text-white leading-tight truncate">
-                  {highlights.competitionsDisplay}
-                </div>
-                <div className="text-[11px] font-medium text-[#F7F3E9]/80">Competitions</div>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-center gap-3">
-              <Users className="w-6 h-6 text-[#E6A916] shrink-0" />
-              <div className="text-left min-w-0">
-                <div className="text-xs sm:text-sm font-black text-white leading-tight truncate">
-                  {highlights.guestsDisplay}
-                </div>
-                <div className="text-[11px] font-medium text-[#F7F3E9]/80">Guests of Honour</div>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-center gap-3">
-              <Layers className="w-6 h-6 text-[#E6A916] shrink-0" />
-              <div className="text-left min-w-0">
-                <div className="text-xs sm:text-sm font-black text-white leading-tight truncate">
-                  {highlights.sessionsDisplay}
-                </div>
-                <div className="text-[11px] font-medium text-[#F7F3E9]/80">Academic Sessions</div>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-center gap-3">
-              <Clock className="w-6 h-6 text-[#E6A916] shrink-0" />
-              <div className="text-left min-w-0">
-                <div className="text-sm sm:text-base font-black text-white leading-tight truncate">
-                  {highlights.vibrantDaysDisplay}
-                </div>
-                <div className="text-[11px] font-medium text-[#F7F3E9]/80">Vibrant Days</div>
-              </div>
-            </div>
-          </div>
         </div>
       </div>
 
