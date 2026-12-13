@@ -26,7 +26,7 @@ const HEADER_BOTTOM_Y = 56;
 const FOOTER_TOP_Y = 275;
 const SAFE_BODY_BOTTOM_Y = 271;
 
-// Exact 8-column layout summing to 186 mm
+// Exact 8-column digital attendance layout summing to 186 mm (No signature column)
 const ATTENDANCE_COLUMNS = [
   { key: 'serialNo', label: 'Sl. No.', width: 12, align: 'center' },
   { key: 'studentName', label: 'Student Name', width: 48, align: 'left' },
@@ -35,7 +35,7 @@ const ATTENDANCE_COLUMNS = [
   { key: 'ageCategory', label: 'Category', width: 22, align: 'center' },
   { key: 'present', label: 'Present', width: 15, align: 'center' },
   { key: 'absent', label: 'Absent', width: 15, align: 'center' },
-  { key: 'signature', label: 'Signature', width: 34, align: 'center' }
+  { key: 'remarks', label: 'Remarks', width: 34, align: 'left' }
 ];
 
 function formatGeneratedTimestamp() {
@@ -380,11 +380,13 @@ function drawParticipantRow(doc, y, row, rowIndex) {
       drawCheckbox(doc, curX + col.width / 2, midY, row.attendanceStatus === 'Present', 'present');
     } else if (col.key === 'absent') {
       drawCheckbox(doc, curX + col.width / 2, midY, row.attendanceStatus === 'Absent', 'absent');
-    } else if (col.key === 'signature') {
-      // Subtle dotted baseline inside signature box for handwritten physical signature
-      doc.setDrawColor(215, 208, 198);
-      doc.setLineWidth(0.2);
-      doc.line(curX + 3.5, y + rowH - 2.3, curX + col.width - 3.5, y + rowH - 2.3);
+    } else if (col.key === 'remarks') {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.1);
+      doc.setTextColor(...BRAND_COLORS.muted);
+      const remText = pdfSafeText(row.remarks || '', '-');
+      const remLines = doc.splitTextToSize(remText, col.width - 3.5);
+      doc.text(remLines[0] || '-', curX + 2, textY);
     }
 
     curX += col.width;
@@ -424,78 +426,72 @@ function drawTotalsSummaryStrip(doc, y, summary, teamBreakdown) {
   return y + stripH;
 }
 
-function drawProgrammeSignatureSection(doc, y, sheet) {
-  const boxH = 44;
+function drawDigitalSubmissionSummary(doc, y, sheet) {
+  const boxH = 22;
   doc.setFillColor(...BRAND_COLORS.white);
   doc.setDrawColor(...BRAND_COLORS.border);
   doc.setLineWidth(0.35);
   doc.roundedRect(MARGIN_X, y, CONTENT_W, boxH, 1.8, 1.8, 'FD');
 
-  // Section Banner
   doc.setFillColor(...BRAND_COLORS.crimsonSoft);
-  doc.rect(MARGIN_X + 0.3, y + 0.3, CONTENT_W - 0.6, 6.8, 'F');
+  doc.rect(MARGIN_X + 0.3, y + 0.3, CONTENT_W - 0.6, 6.2, 'F');
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.4);
+  doc.setFontSize(7.2);
   doc.setTextColor(...BRAND_COLORS.crimson);
-  doc.text('OFFICIAL VERIFICATION & PHYSICAL SIGNATURES (END OF PROGRAMME REPORT)', MARGIN_X + 3.5, y + 4.9);
+  doc.text('DIGITAL ATTENDANCE SUBMISSION RECORD', MARGIN_X + 3.5, y + 4.5);
 
-  // Three signature boxes with generous blank space for physical signatures
-  const sigTopY = y + 9.5;
-  const colW = (CONTENT_W - 14) / 3;
+  const statusText = pdfSafeText(sheet?.status || 'Pending');
+  const submittedBy = pdfSafeText(
+    sheet?.submittedBy || sheet?.lastSavedBy || sheet?.schedule?.controllerName || 'Stage Controller'
+  );
+  const controllerId = pdfSafeText(sheet?.submittedById || sheet?.schedule?.controllerId || '', '');
+  const submittedAtStr = sheet?.submittedAt
+    ? new Date(sheet.submittedAt).toLocaleString('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true
+      })
+    : 'Not yet finalized';
+
   const col1 = MARGIN_X + 3.5;
-  const col2 = col1 + colW + 3.5;
-  const col3 = col2 + colW + 3.5;
-  const lineY = sigTopY + 15.5;
-
-  doc.setDrawColor(145, 138, 128);
-  doc.setLineWidth(0.3);
-  doc.line(col1, lineY, col1 + colW, lineY);
-  doc.line(col2, lineY, col2 + colW, lineY);
-  doc.line(col3, lineY, col3 + colW, lineY);
-
-  const ctrlName = pdfSafeText(sheet?.schedule?.controllerName, '');
-  const verifiedBy = pdfSafeText(sheet?.verifiedBy, '');
+  const col2 = MARGIN_X + 96;
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.2);
-  doc.setTextColor(...BRAND_COLORS.ink);
-  doc.text('Stage Controller Name & Signature', col1, lineY + 4.2);
-  doc.text('Attendance Verified By', col2, lineY + 4.2);
-  doc.text('Convener Signature', col3, lineY + 4.2);
-
+  doc.setTextColor(...BRAND_COLORS.crimson);
+  doc.text('Status:', col1, y + 11.8);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.8);
-  doc.setTextColor(...BRAND_COLORS.muted);
-  if (ctrlName) doc.text(`(${ctrlName})`, col1, lineY + 8.0);
-  if (verifiedBy) doc.text(`(${verifiedBy})`, col2, lineY + 8.0);
-
-  // Bottom row inside signature block: Date & Remarks
-  const bottomRowY = y + 38.5;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.2);
-  doc.setTextColor(...BRAND_COLORS.crimson);
-  doc.text('Date:', col1, bottomRowY);
-  doc.setDrawColor(165, 158, 148);
-  doc.line(col1 + 9, bottomRowY + 0.6, col1 + 44, bottomRowY + 0.6);
-  if (sheet?.schedule?.date) {
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(...BRAND_COLORS.ink);
-    doc.text(pdfSafeText(sheet.schedule.date), col1 + 11, bottomRowY - 0.3);
-  }
+  doc.setTextColor(...BRAND_COLORS.ink);
+  doc.text(statusText, col1 + 13, y + 11.8);
 
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_COLORS.crimson);
-  doc.text('Remarks:', col1 + 50, bottomRowY);
-  doc.line(col1 + 64, bottomRowY + 0.6, MARGIN_X + CONTENT_W - 3.5, bottomRowY + 0.6);
-  if (sheet?.generalRemarks || sheet?.verificationRemarks) {
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(...BRAND_COLORS.ink);
-    const rem = pdfSafeText(
-      [sheet.generalRemarks, sheet.verificationRemarks].filter(Boolean).join(' | ')
-    );
-    const truncRem = doc.splitTextToSize(rem, CONTENT_W - 72)[0] || '';
-    doc.text(truncRem, col1 + 66, bottomRowY - 0.3);
-  }
+  doc.text('Submission Time:', col2, y + 11.8);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(...BRAND_COLORS.ink);
+  doc.text(pdfSafeText(submittedAtStr), col2 + 27, y + 11.8);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(...BRAND_COLORS.crimson);
+  doc.text('Stage Controller:', col1, y + 17.6);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(...BRAND_COLORS.ink);
+  doc.text(`${submittedBy}${controllerId ? ` (${controllerId})` : ''}`, col1 + 26, y + 17.6);
+
+  const rem = pdfSafeText(
+    [sheet?.generalRemarks, sheet?.verificationRemarks].filter(Boolean).join(' | '),
+    '-'
+  );
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(...BRAND_COLORS.crimson);
+  doc.text('Notes:', col2, y + 17.6);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(...BRAND_COLORS.ink);
+  const truncRem = doc.splitTextToSize(rem, CONTENT_W - 108)[0] || '-';
+  doc.text(truncRem, col2 + 12, y + 17.6);
 
   return y + boxH;
 }
@@ -556,7 +552,7 @@ export async function generateOffStageAttendancePdf({
     doc.setTextColor(...BRAND_COLORS.muted);
     doc.text('No scheduled Off Stage attendance records match the selected filter criteria.', PAGE_W / 2, curY + 9.5, { align: 'center' });
     curY += 19;
-    drawProgrammeSignatureSection(doc, curY, { schedule: fallbackHeader });
+    drawDigitalSubmissionSummary(doc, curY, { schedule: fallbackHeader });
   } else {
     validSheets.forEach((sheet, sheetIdx) => {
       if (sheetIdx > 0) {
@@ -671,13 +667,13 @@ export async function generateOffStageAttendancePdf({
       }
       curY = drawTotalsSummaryStrip(doc, curY, summary, teamBreakdown);
 
-      // End-of-Programme Signature Section (kept strictly at the end of each programme report, never split)
+      // Digital Attendance Submission Record (No physical signature blocks)
       curY += 3.5;
-      if (curY + 44.5 > SAFE_BODY_BOTTOM_Y) {
+      if (curY + 24 > SAFE_BODY_BOTTOM_Y) {
         doc.addPage();
         curY = startNewProgrammePage(false);
       }
-      drawProgrammeSignatureSection(doc, curY, sheet);
+      drawDigitalSubmissionSummary(doc, curY, sheet);
     });
   }
 

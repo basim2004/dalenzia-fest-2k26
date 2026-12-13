@@ -267,7 +267,7 @@ service cloud.firestore {
     }
 
     match /off_stage_attendance/{attendanceId} {
-      allow read: if isConvener() || (
+      allow read: if isConvener() || isJudge() || (
         isStageController() &&
         callerStageId() != '' &&
         resource.data.get('stageId', '') == callerStageId()

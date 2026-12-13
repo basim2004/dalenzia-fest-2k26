@@ -33,7 +33,7 @@ import {
   RotateCcw
 } from 'lucide-react';
 import { festivalStore } from '../admin/data/festivalStore';
-import { isGroupOrGeneralProgramme, resolveCompetitionTaxonomy } from '../admin/data/scoringEngine';
+import { isGroupOrGeneralProgramme, normalizeOfficialTeamName, resolveCompetitionTaxonomy } from '../admin/data/scoringEngine';
 import ConvenerHelpdesk from '../components/ConvenerHelpdesk';
 import { unifiedLogin, unifiedChangePassword } from '../services/unifiedAuthService';
 import UnifiedPasswordModal from '../components/auth/UnifiedPasswordModal';
@@ -1425,6 +1425,30 @@ export default function JudgePortal({ onNavigatePublic }) {
                       </div>
                     )}
 
+                    {/* Read-Only Stage Attendance Connection Banner (Separate from Judgement Marks) */}
+                    {currentAssignment?.attendanceSummary?.hasRecord && (
+                      <div className="rounded-2xl bg-[#F7F3E9] border border-[#E6A916]/45 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-2 font-bold text-stone-800">
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[#A91F35] text-white">
+                            Stage Attendance · {currentAssignment.attendanceSummary.status}
+                          </span>
+                          <span>
+                            <strong className="text-emerald-700">
+                              {currentAssignment.attendanceSummary.totalPresent} Present
+                            </strong>{' '}
+                            ·{' '}
+                            <strong className="text-[#A91F35]">
+                              {currentAssignment.attendanceSummary.totalAbsent} Absent
+                            </strong>{' '}
+                            (of {currentAssignment.attendanceSummary.totalRegistered} Enrolled)
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-medium text-stone-500">
+                          Attendance is read-only and separate from Judge Marks.
+                        </span>
+                      </div>
+                    )}
+
                     {/* Marking Matrix */}
                     <div className="overflow-x-auto rounded-2xl border border-stone-200">
                       <table className="w-full text-left text-xs">
@@ -1455,14 +1479,41 @@ export default function JudgePortal({ onNavigatePublic }) {
                               const idKey = cand.entryKey || (isGeneral ? cand.teamId : cand.studentId);
                               const pScores = markSheetForm[idKey] || {};
                               const total = calculateParticipantTotal(idKey, evalCriteria);
+                              const attMap = currentAssignment?.attendanceByParticipant || {};
+                              const candAtt =
+                                attMap[cand.studentId] ||
+                                attMap[cand.leaderStudentId] ||
+                                (cand.chestNo ? attMap[`chest:${String(cand.chestNo).trim().toUpperCase()}`] : null) ||
+                                null;
+                              const isAbsentInAttendance = candAtt?.status === 'Absent';
+                              const isPresentInAttendance = candAtt?.status === 'Present';
 
                               return (
-                                <tr key={idKey} className="hover:bg-[#F7F3E9]/40">
+                                <tr
+                                  key={idKey}
+                                  className={
+                                    isAbsentInAttendance
+                                      ? 'bg-rose-50/50 hover:bg-rose-50/70'
+                                      : 'hover:bg-[#F7F3E9]/40'
+                                  }
+                                >
                                   <td className="py-3.5 px-4 font-mono font-black text-sm text-[#A91F35]">
                                     {cand.chestNo || cand.teamId}
                                   </td>
                                   <td className="py-3.5 px-4 font-bold text-stone-900">
-                                    <div>{cand.name}</div>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span>{cand.name}</span>
+                                      {isPresentInAttendance && (
+                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                          Present
+                                        </span>
+                                      )}
+                                      {isAbsentInAttendance && (
+                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-[#A91F35] border border-[#A91F35]/30">
+                                          Absent
+                                        </span>
+                                      )}
+                                    </div>
                                     {isGeneral && (
                                       <span className="mt-1 inline-block px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300">
                                         Team Entry {cand.leaderName ? `• Rep: ${cand.leaderName}` : ''}
@@ -1476,7 +1527,7 @@ export default function JudgePortal({ onNavigatePublic }) {
                                   </td>
                                   {!isGeneral && (
                                     <td className="py-3.5 px-4 text-stone-600 font-medium">
-                                      {cand.teamName}
+                                      {normalizeOfficialTeamName(cand.teamId, cand.teamName)}
                                     </td>
                                   )}
 

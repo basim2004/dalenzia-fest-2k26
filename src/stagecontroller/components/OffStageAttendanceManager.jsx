@@ -8,20 +8,48 @@ import {
   MapPin,
   Users,
   Download,
-  Printer,
   Eye,
   Lock,
   AlertCircle,
-  RotateCcw,
   Save,
   Send,
   History,
   FileText,
-  Filter
+  Search,
+  ArrowLeft,
+  CheckSquare,
+  X,
+  ShieldCheck
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
+import { normalizeOfficialTeamName } from '../../admin/data/scoringEngine';
 import { generateOffStageAttendancePdf } from '../../services/offStageAttendancePdfService';
 import PdfPreviewModal from '../../components/PdfPreviewModal';
+
+const STATUS_BADGE_MAP = {
+  Submitted: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  Verified: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+  Saved: 'bg-amber-50 text-amber-900 border-amber-200',
+  Reopened: 'bg-rose-50 text-[#A91F35] border-[#A91F35]/30',
+  Pending: 'bg-stone-100 text-stone-700 border-stone-200',
+  Draft: 'bg-stone-100 text-stone-700 border-stone-200'
+};
+
+function formatDateTime(iso) {
+  if (!iso) return '—';
+  try {
+    return new Date(iso).toLocaleString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true
+    });
+  } catch {
+    return String(iso);
+  }
+}
 
 export default function OffStageAttendanceManager({
   stageId: propStageId,
@@ -43,16 +71,18 @@ export default function OffStageAttendanceManager({
     [stageId, session?.id, session?.controllerId, session?.name, session?.controllerName, session?.loginUsername]
   );
 
-  const [filters, setFilters] = useState({
-    date: 'all',
-    programmeId: 'all',
-    teamId: 'all',
-    ageCategory: 'all',
-    attendanceStatus: 'all'
-  });
+  // Filters for Scheduled Programme Listing
+  const [selectedDate, setSelectedDate] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Active Programme Attendance Workspace (null => Programme Cards List)
+  const [selectedScheduleId, setSelectedScheduleId] = useState('');
+
+  // Participant-level filter inside active programme
+  const [teamFilter, setTeamFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
 
   const [overview, setOverview] = useState({ schedules: [], sheets: [], totals: null });
-  const [selectedScheduleId, setSelectedScheduleId] = useState('');
   const [draftEntries, setDraftEntries] = useState({});
   const [generalRemarks, setGeneralRemarks] = useState('');
   const [toast, setToast] = useState(null);
@@ -73,20 +103,13 @@ export default function OffStageAttendanceManager({
     if (!stageId) return;
     try {
       const res = festivalStore.getOffStageAttendanceOverview(
-        {
-          stageId,
-          date: filters.date,
-          programmeId: filters.programmeId,
-          teamId: filters.teamId,
-          ageCategory: filters.ageCategory,
-          attendanceStatus: filters.attendanceStatus
-        },
+        { stageId, date: selectedDate },
         actorSession
       );
       setOverview(res);
       setErrorMsg('');
     } catch (err) {
-      setErrorMsg(err?.message || 'Unable to load Off Stage attendance data for this stage.');
+      setErrorMsg(err?.message || 'Unable to load scheduled attendance data for this stage.');
     }
   };
 
@@ -95,34 +118,48 @@ export default function OffStageAttendanceManager({
     const unsub = festivalStore.subscribe(loadAttendanceData);
     return () => unsub();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stageId, filters.date, filters.programmeId, filters.teamId, filters.ageCategory, filters.attendanceStatus]);
+  }, [stageId, selectedDate]);
 
-  // All schedules on this stage (unfiltered by programmeId for the programme dropdown)
+  // All scheduled programmes assigned strictly to this Stage Controller's stage
   const allStageSchedules = useMemo(() => {
     if (!stageId) return [];
     try {
-      return festivalStore.getOffStageSchedules({ stageId }, actorSession);
+      return festivalStore.getOffStageSchedules({ stageId }, actorSession) || [];
     } catch {
       return [];
     }
   }, [stageId, actorSession, overview]);
 
   const availableDates = useMemo(() => {
-    const set = new Set(allStageSchedules.map(s => s.date).filter(Boolean));
+    const set = new Set(allStageSchedules.map((s) => s.date).filter(Boolean));
     return Array.from(set);
   }, [allStageSchedules]);
 
-  // Keep selectedScheduleId valid
-  useEffect(() => {
+  // Filter programme cards by search query
+  const filteredSheets = useMemo(() => {
     const sheets = overview.sheets || [];
-    if (sheets.length === 0) {
-      setSelectedScheduleId('');
-      return;
-    }
-    if (!selectedScheduleId || !sheets.some(s => s.scheduleId === selectedScheduleId)) {
-      setSelectedScheduleId(sheets[0].scheduleId);
-    }
-  }, [overview.sheets, selectedScheduleId]);
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return sheets;
+    return sheets.filter((sh) => {
+      const sc = sh.schedule || {};
+      return (
+        String(sc.programmeName || '').toLowerCase().includes(q) ||
+        String(sc.programmeCode || '').toLowerCase().includes(q) ||
+        String(sc.stageName || sc.venue || '').toLowerCase().includes(q) ||
+        String(sc.date || '').toLowerCase().includes(q)
+      );
+    });
+  }, [overview.sheets, searchQuery]);
+
+  // Summary KPIs across assigned scheduled programmes
+  const programmeStats = useMemo(() => {
+    const sheets = overview.sheets || [];
+    const total = sheets.length;
+    const submitted = sheets.filter((s) => s.status === 'Submitted' || s.status === 'Verified').length;
+    const saved = sheets.filter((s) => s.status === 'Saved' || s.status === 'Reopened').length;
+    const pending = Math.max(0, total - submitted - saved);
+    return { total, submitted, saved, pending };
+  }, [overview.sheets]);
 
   const activeSheet = useMemo(() => {
     if (!selectedScheduleId) return null;
@@ -141,7 +178,7 @@ export default function OffStageAttendanceManager({
       return;
     }
     const nextDraft = {};
-    (activeSheet.participants || []).forEach(p => {
+    (activeSheet.participants || []).forEach((p) => {
       nextDraft[p.participantKey] = {
         participantKey: p.participantKey,
         studentId: p.studentId,
@@ -152,94 +189,132 @@ export default function OffStageAttendanceManager({
     });
     setDraftEntries(nextDraft);
     setGeneralRemarks(activeSheet.generalRemarks || '');
+    setTeamFilter('all');
+    setStatusFilter('all');
+    setErrorMsg('');
   }, [activeSheet?.scheduleId, activeSheet?.status, activeSheet?.lastSavedAt]);
 
-  // Compute live counts including unsaved local draft toggles
+  // Live merged participant rows (with normalized official team names)
   const liveParticipants = useMemo(() => {
     if (!activeSheet) return [];
     return (activeSheet.participants || []).map((p, idx) => {
       const d = draftEntries[p.participantKey];
+      const canonicalTeam = normalizeOfficialTeamName(p.teamId, p.teamName);
       return {
         ...p,
         serialNo: idx + 1,
+        teamName: canonicalTeam,
         attendanceStatus: d?.attendanceStatus || p.attendanceStatus || 'Unmarked',
-        reportingTime: d?.reportingTime ?? p.reportingTime ?? '',
+        reportingTime: d?.reportingTime ?? p.reportingTime ?? activeSheet.schedule?.reportingTime ?? '',
         remarks: d?.remarks ?? p.remarks ?? ''
       };
     });
   }, [activeSheet, draftEntries]);
 
   const displayedParticipants = useMemo(() => {
-    return liveParticipants.filter(p => {
-      if (filters.teamId !== 'all' && p.teamName !== filters.teamId) return false;
-      if (filters.ageCategory !== 'all' && String(p.ageCategory || '').toLowerCase() !== filters.ageCategory.toLowerCase()) return false;
-      if (filters.attendanceStatus !== 'all' && p.attendanceStatus !== filters.attendanceStatus) return false;
+    return liveParticipants.filter((p) => {
+      if (teamFilter !== 'all' && p.teamName !== teamFilter) return false;
+      if (statusFilter !== 'all' && p.attendanceStatus !== statusFilter) return false;
       return true;
     });
-  }, [liveParticipants, filters.teamId, filters.ageCategory, filters.attendanceStatus]);
+  }, [liveParticipants, teamFilter, statusFilter]);
 
+  // Live overall & team-wise attendance counts
   const liveCounts = useMemo(() => {
-    const vic = liveParticipants.filter(p => p.teamName === 'NAJMOVA');
-    const pho = liveParticipants.filter(p => p.teamName === 'HIKMORA');
+    const hik = liveParticipants.filter((p) => p.teamName === 'HIKMORA');
+    const naj = liveParticipants.filter((p) => p.teamName === 'NAJMOVA');
     const totalRegistered = liveParticipants.length;
-    const totalPresent = liveParticipants.filter(p => p.attendanceStatus === 'Present').length;
-    const totalAbsent = liveParticipants.filter(p => p.attendanceStatus === 'Absent').length;
+    const totalPresent = liveParticipants.filter((p) => p.attendanceStatus === 'Present').length;
+    const totalAbsent = liveParticipants.filter((p) => p.attendanceStatus === 'Absent').length;
     const totalUnmarked = Math.max(0, totalRegistered - totalPresent - totalAbsent);
-    const completionPct = totalRegistered > 0 ? Math.round(((totalPresent + totalAbsent) / totalRegistered) * 100) : 0;
+    const completionPct =
+      totalRegistered > 0 ? Math.round(((totalPresent + totalAbsent) / totalRegistered) * 100) : 0;
+
     return {
       totalRegistered,
       totalPresent,
       totalAbsent,
       totalUnmarked,
       completionPct,
-      victoria: {
-        registered: vic.length,
-        present: vic.filter(p => p.attendanceStatus === 'Present').length,
-        absent: vic.filter(p => p.attendanceStatus === 'Absent').length
+      hikmora: {
+        registered: hik.length,
+        present: hik.filter((p) => p.attendanceStatus === 'Present').length,
+        absent: hik.filter((p) => p.attendanceStatus === 'Absent').length,
+        unmarked: hik.filter((p) => p.attendanceStatus !== 'Present' && p.attendanceStatus !== 'Absent').length
       },
-      phoenix: {
-        registered: pho.length,
-        present: pho.filter(p => p.attendanceStatus === 'Present').length,
-        absent: pho.filter(p => p.attendanceStatus === 'Absent').length
+      najmova: {
+        registered: naj.length,
+        present: naj.filter((p) => p.attendanceStatus === 'Present').length,
+        absent: naj.filter((p) => p.attendanceStatus === 'Absent').length,
+        unmarked: naj.filter((p) => p.attendanceStatus !== 'Present' && p.attendanceStatus !== 'Absent').length
       }
     };
   }, [liveParticipants]);
 
-  const updateParticipantDraft = (participantKey, patch) => {
+  const setParticipantStatus = (participantKey, status) => {
     if (activeSheet?.isLocked) return;
-    setDraftEntries(prev => ({
+    setDraftEntries((prev) => ({
       ...prev,
       [participantKey]: {
         ...(prev[participantKey] || { participantKey }),
-        ...patch
+        attendanceStatus: status
       }
     }));
   };
 
-  const handleMarkAllUnmarked = (targetStatus) => {
+  const updateParticipantRemarks = (participantKey, remarks) => {
+    if (activeSheet?.isLocked) return;
+    setDraftEntries((prev) => ({
+      ...prev,
+      [participantKey]: {
+        ...(prev[participantKey] || { participantKey }),
+        remarks
+      }
+    }));
+  };
+
+  const handleMarkUnmarkedAsPresent = () => {
     if (!activeSheet || activeSheet.isLocked) return;
-    setDraftEntries(prev => {
+    setDraftEntries((prev) => {
       const next = { ...prev };
-      liveParticipants.forEach(p => {
+      liveParticipants.forEach((p) => {
         const cur = next[p.participantKey]?.attendanceStatus || 'Unmarked';
-        if (cur === 'Unmarked') {
+        if (cur !== 'Present' && cur !== 'Absent') {
           next[p.participantKey] = {
             ...(next[p.participantKey] || { participantKey: p.participantKey, studentId: p.studentId }),
-            attendanceStatus: targetStatus
+            attendanceStatus: 'Present'
           };
         }
       });
       return next;
     });
+    showToast('Marked all unmarked participants as Present. Save or Submit to record.');
   };
 
   const handleSaveOrSubmit = (submitFinal = false) => {
     if (!activeSheet) return;
+    if (activeSheet.isLocked) {
+      setErrorMsg('Attendance is already submitted and locked. Only authorized Admin or Convener can reopen it for correction.');
+      return;
+    }
+
     if (submitFinal) {
-      if (!window.confirm(`Submit final attendance for "${activeSheet.schedule.programmeName}"? Once submitted, editing will be locked unless reopened by Admin or Convener.`)) {
+      if (liveCounts.totalRegistered === 0) {
+        setErrorMsg('Cannot submit final attendance when zero participants are enrolled.');
         return;
       }
+      if (liveCounts.totalUnmarked > 0) {
+        setErrorMsg(
+          `Please mark Present or Absent for all ${liveCounts.totalRegistered} enrolled participants before final submission (${liveCounts.totalUnmarked} unmarked remaining).`
+        );
+        return;
+      }
+      const ok = window.confirm(
+        `Submit Final Attendance for "${activeSheet.schedule?.programmeName}"?\n\nPresent: ${liveCounts.totalPresent} | Absent: ${liveCounts.totalAbsent}\n\nOnce submitted, editing will be locked unless reopened by authorized Admin or Convener.`
+      );
+      if (!ok) return;
     }
+
     setErrorMsg('');
     try {
       const entriesPayload = Object.values(draftEntries);
@@ -255,734 +330,762 @@ export default function OffStageAttendanceManager({
       );
       showToast(
         submitFinal
-          ? `Attendance submitted and locked for "${activeSheet.schedule.programmeName}".`
-          : `Saved attendance progress for "${activeSheet.schedule.programmeName}".`
+          ? `Final Attendance submitted for "${activeSheet.schedule?.programmeName}".`
+          : `Attendance progress saved for "${activeSheet.schedule?.programmeName}".`
       );
       loadAttendanceData();
     } catch (err) {
-      setErrorMsg(err?.message || 'Failed to save attendance.');
+      setErrorMsg(err?.message || 'Unable to save attendance.');
     }
   };
 
-  const handleGeneratePdf = async ({ mode = 'individual', download = false, groupByTeam = false } = {}) => {
+  // PDF Report Generation (Programme-wise, Stage-wise, Date-wise)
+  const handleRunPdf = async (mode, download = false) => {
     setPdfBusy(true);
     setErrorMsg('');
     try {
-      let targetSheets = overview.sheets || [];
-      const meta = {
-        stageName: stageInfo?.stageName || stageInfo?.name || activeSheet?.schedule?.stageName || stageId,
-        stageCode: stageId,
-        date: filters.date !== 'all' ? filters.date : activeSheet?.schedule?.date,
-        teamName: filters.teamId
+      let targetSheets = [];
+      let meta = {
+        stageName: stageInfo?.name || session?.stageName || '',
+        stageCode: stageInfo?.code || session?.stageCode || '',
+        controllerName: actorSession.name
       };
 
       if (mode === 'individual') {
-        if (!activeSheet) throw new Error('Select a scheduled Off Stage programme first.');
-        const singleOverview = festivalStore.getOffStageAttendanceOverview(
-          {
-            stageId,
-            programmeId: activeSheet.scheduleId,
-            teamId: filters.teamId,
-            ageCategory: filters.ageCategory,
-            attendanceStatus: filters.attendanceStatus
-          },
-          actorSession
-        );
-        targetSheets = singleOverview.sheets;
+        if (!activeSheet) return;
+        targetSheets = [activeSheet];
+        meta = {
+          ...meta,
+          programmeName: activeSheet.schedule?.programmeName,
+          programmeCode: activeSheet.schedule?.programmeCode,
+          date: activeSheet.schedule?.date
+        };
+      } else if (mode === 'stage') {
+        const res = festivalStore.getOffStageAttendanceOverview({ stageId }, actorSession);
+        targetSheets = res.sheets || [];
       } else if (mode === 'date') {
-        const targetDate = filters.date !== 'all' ? filters.date : (activeSheet?.schedule?.date || 'Dec 21, 2026');
-        meta.date = targetDate;
-        const dateOverview = festivalStore.getOffStageAttendanceOverview(
-          {
-            stageId,
-            date: targetDate,
-            teamId: filters.teamId,
-            ageCategory: filters.ageCategory,
-            attendanceStatus: filters.attendanceStatus
-          },
+        const dateToExport =
+          selectedDate !== 'all'
+            ? selectedDate
+            : activeSheet?.schedule?.date || availableDates[0] || 'all';
+        const res = festivalStore.getOffStageAttendanceOverview(
+          { stageId, date: dateToExport },
           actorSession
         );
-        targetSheets = dateOverview.sheets;
+        targetSheets = res.sheets || [];
+        meta = { ...meta, date: dateToExport === 'all' ? 'All Scheduled Dates' : dateToExport };
       }
 
       const res = await generateOffStageAttendancePdf({
         mode,
         sheets: targetSheets,
         meta,
-        groupByTeam: groupByTeam || mode === 'team',
         download
       });
 
       if (!download) {
         setPdfResult(res);
         setPdfModalOpen(true);
+      } else {
+        showToast(`Downloaded ${res.filename}`);
       }
     } catch (err) {
-      setErrorMsg(err?.message || 'Failed to generate Attendance PDF.');
+      setErrorMsg(err?.message || 'Failed to generate attendance PDF report.');
     } finally {
       setPdfBusy(false);
     }
   };
 
-  // Today's vs upcoming separation on this stage
-  const todayStr = new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' });
-  const activeFocusDate = allStageSchedules.some(s => s.date === todayStr)
-    ? todayStr
-    : (allStageSchedules[0]?.date || 'Dec 21, 2026');
-  const todayCount = allStageSchedules.filter(s => s.date === activeFocusDate).length;
-  const upcomingCount = Math.max(0, allStageSchedules.length - todayCount);
-  const completedReportsCount = (overview.sheets || []).filter(s => s.status === 'Submitted' || s.status === 'Verified').length;
-  const pendingReportsCount = Math.max(0, (overview.sheets || []).length - completedReportsCount);
+  if (!stageId) {
+    return (
+      <div className="rounded-3xl bg-white border border-[#A91F35]/20 p-10 text-center space-y-2">
+        <AlertCircle className="w-8 h-8 text-[#A91F35] mx-auto" />
+        <h3 className="text-base font-serif font-bold text-stone-900">No Stage Assigned</h3>
+        <p className="text-xs text-stone-600">
+          Your Stage Controller account is not currently linked to an active stage.
+        </p>
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {/* Toast Notification */}
       {toast && (
-        <div className="fixed top-5 right-5 z-50 px-4 py-3 rounded-2xl bg-emerald-700 text-white text-xs font-bold shadow-xl flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4" />
-          <span>{toast}</span>
+        <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs font-bold text-emerald-900 flex items-center justify-between gap-2 shadow-xs">
+          <span className="inline-flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span>{toast}</span>
+          </span>
+          <button type="button" onClick={() => setToast(null)} className="text-emerald-700 cursor-pointer">
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
-      {/* 1. STAGE ATTENDANCE HEADER & EXPORT CONTROLS */}
-      <div className="bg-gradient-to-r from-[#A91F35] via-[#8B1A2C] to-[#5c0f1b] rounded-3xl p-6 text-white shadow-lg flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 text-[#E6A916] text-[10px] font-black uppercase tracking-wider">
-            <ClipboardCheck className="w-3.5 h-3.5" />
-            <span>Off Stage Participant Attendance Console • Stage {stageInfo?.stageNumber || stageId}</span>
-          </div>
-          <h2 className="text-xl sm:text-2xl font-serif font-black">
-            {stageInfo?.stageName || stageInfo?.name || 'Assigned Stage'} — Off Stage Attendance
-          </h2>
-          <p className="text-xs text-white/80 max-w-2xl">
-            Controller: <strong>{actorSession.name}</strong> • Strict Stage Isolation Active ({stageId}). Attendance is a standalone operational record and never modifies Judge Marks or Results.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            disabled={pdfBusy || !activeSheet}
-            onClick={() => handleGeneratePdf({ mode: 'individual', download: false })}
-            className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-          >
-            <Printer className="w-3.5 h-3.5 text-[#E6A916]" />
-            <span>Preview / Print Sheet</span>
-          </button>
-          <button
-            type="button"
-            disabled={pdfBusy || !activeSheet}
-            onClick={() => handleGeneratePdf({ mode: 'individual', download: true })}
-            className="px-4 py-2 rounded-xl bg-[#E6A916] hover:bg-[#f0b52b] text-[#A91F35] text-xs font-black flex items-center gap-1.5 shadow-sm disabled:opacity-50 cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Programme PDF</span>
-          </button>
-          <button
-            type="button"
-            disabled={pdfBusy || allStageSchedules.length === 0}
-            onClick={() => handleGeneratePdf({ mode: 'stage', download: true })}
-            className="px-3.5 py-2 rounded-xl bg-white text-[#A91F35] hover:bg-stone-100 text-xs font-black flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-          >
-            <FileText className="w-3.5 h-3.5" />
-            <span>Stage-wise PDF</span>
-          </button>
-        </div>
-      </div>
-
-      {/* 2. STAGE OPERATIONAL ATTENDANCE KPI STRIP */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <div className="bg-white rounded-2xl p-4 border border-stone-200">
-          <div className="text-[10px] font-bold uppercase text-stone-500">Today&apos;s Scheduled</div>
-          <div className="text-xl font-serif font-black text-stone-900 mt-0.5">{todayCount}</div>
-          <div className="text-[10px] text-stone-500 truncate">{activeFocusDate}</div>
-        </div>
-        <div className="bg-white rounded-2xl p-4 border border-stone-200">
-          <div className="text-[10px] font-bold uppercase text-stone-500">Upcoming Sessions</div>
-          <div className="text-xl font-serif font-black text-[#A91F35] mt-0.5">{upcomingCount}</div>
-          <div className="text-[10px] text-stone-500">{allStageSchedules.length} Total Assigned</div>
-        </div>
-        <div className="bg-white rounded-2xl p-4 border border-stone-200">
-          <div className="text-[10px] font-bold uppercase text-stone-500">Enrolled Students</div>
-          <div className="text-xl font-serif font-black text-stone-900 mt-0.5">{overview.totals?.totalRegistered || 0}</div>
-          <div className="text-[10px] text-stone-500">Filtered Scope</div>
-        </div>
-        <div className="bg-white rounded-2xl p-4 border border-stone-200">
-          <div className="text-[10px] font-bold uppercase text-stone-500">Attendance Progress</div>
-          <div className="text-xl font-serif font-black text-emerald-700 mt-0.5">{overview.totals?.completionPercentage || 0}%</div>
-          <div className="text-[10px] text-stone-500">
-            {overview.totals?.totalPresent || 0} Present • {overview.totals?.totalAbsent || 0} Absent
-          </div>
-        </div>
-        <div className="bg-white rounded-2xl p-4 border border-stone-200">
-          <div className="text-[10px] font-bold uppercase text-stone-500">Completed Reports</div>
-          <div className="text-xl font-serif font-black text-emerald-700 mt-0.5">{completedReportsCount}</div>
-          <div className="text-[10px] text-stone-500">Submitted / Verified</div>
-        </div>
-        <div className="bg-white rounded-2xl p-4 border border-stone-200">
-          <div className="text-[10px] font-bold uppercase text-stone-500">Pending Reports</div>
-          <div className="text-xl font-serif font-black text-amber-700 mt-0.5">{pendingReportsCount}</div>
-          <div className="text-[10px] text-stone-500">Awaiting Submission</div>
-        </div>
-      </div>
-
+      {/* Error Alert */}
       {errorMsg && (
-        <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{errorMsg}</span>
+        <div className="rounded-2xl bg-rose-50 border border-[#A91F35]/30 px-4 py-3 text-xs font-bold text-[#A91F35] flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{errorMsg}</span>
+          </span>
+          <button type="button" onClick={() => setErrorMsg('')} className="cursor-pointer">
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
-      {/* 3. FILTER & MULTI-MODE PDF EXPORT BAR */}
-      <div className="bg-white rounded-3xl p-4 sm:p-5 border border-stone-200 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-[#A91F35]">
-            <Filter className="w-3.5 h-3.5" />
-            <span>Attendance Filters &amp; PDF Report Exports</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={pdfBusy || (overview.sheets || []).length === 0}
-              onClick={() => handleGeneratePdf({ mode: 'date', download: true })}
-              className="px-3 py-1.5 rounded-xl bg-[#FAF7F0] hover:bg-stone-200 border border-stone-200 text-stone-800 text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
-            >
-              <Download className="w-3 h-3 text-[#A91F35]" />
-              <span>Date-wise PDF</span>
-            </button>
-            <button
-              type="button"
-              disabled={pdfBusy || (overview.sheets || []).length === 0}
-              onClick={() => handleGeneratePdf({ mode: 'team', groupByTeam: true, download: true })}
-              className="px-3 py-1.5 rounded-xl bg-[#FAF7F0] hover:bg-stone-200 border border-stone-200 text-stone-800 text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
-            >
-              <Download className="w-3 h-3 text-[#A91F35]" />
-              <span>Team-wise PDF</span>
-            </button>
-            <button
-              type="button"
-              disabled={pdfBusy || (overview.sheets || []).length === 0}
-              onClick={() => handleGeneratePdf({ mode: 'filtered', download: true })}
-              className="px-3 py-1.5 rounded-xl bg-[#FAF7F0] hover:bg-stone-200 border border-stone-200 text-stone-800 text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
-            >
-              <Download className="w-3 h-3 text-[#A91F35]" />
-              <span>Filtered PDF</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                setFilters({
-                  date: 'all',
-                  programmeId: 'all',
-                  teamId: 'all',
-                  ageCategory: 'all',
-                  attendanceStatus: 'all'
-                })
-              }
-              className="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-[11px] font-bold cursor-pointer"
-            >
-              Reset
-            </button>
-          </div>
-        </div>
+      {/* ===================================================================== */}
+      {/* VIEW 1: SCHEDULED PROGRAMMES DASHBOARD (CARD GRID)                    */}
+      {/* ===================================================================== */}
+      {!selectedScheduleId ? (
+        <div className="space-y-5">
+          {/* DALENZIA Attendance Header Banner */}
+          <div className="rounded-3xl bg-gradient-to-r from-[#7A1426] via-[#A91F35] to-[#6D1121] text-white p-6 sm:p-7 shadow-md border border-[#E6A916]/35">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[0.22em] text-[#E6A916]">
+                  <ClipboardCheck className="w-3.5 h-3.5" />
+                  <span>DALENZIA 2K26 · STAGE ATTENDANCE CONTROL</span>
+                </div>
+                <h2 className="text-xl sm:text-2xl font-serif font-black tracking-tight">
+                  Scheduled Programmes Attendance
+                </h2>
+                <p className="text-xs text-[#F7F3E9]/85">
+                  Stage: <strong>{stageInfo?.name || session?.stageName || stageId}</strong> · Controller:{' '}
+                  <strong>{actorSession.name}</strong> · Showing only scheduled programmes assigned to your stage.
+                </p>
+              </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
-          <select
-            value={filters.programmeId}
-            onChange={(e) => setFilters(prev => ({ ...prev, programmeId: e.target.value }))}
-            className="px-3 py-2 rounded-xl border border-stone-300 bg-[#FAF7F0] font-semibold"
-          >
-            <option value="all">All Assigned Programmes ({allStageSchedules.length})</option>
-            {allStageSchedules.map(s => (
-              <option key={s.id} value={s.id}>
-                {s.programmeCode} — {s.programmeName}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={filters.date}
-            onChange={(e) => setFilters(prev => ({ ...prev, date: e.target.value }))}
-            className="px-3 py-2 rounded-xl border border-stone-300 bg-[#FAF7F0] font-semibold"
-          >
-            <option value="all">All Dates</option>
-            {availableDates.map(d => (
-              <option key={d} value={d}>{d}</option>
-            ))}
-          </select>
-
-          <select
-            value={filters.teamId}
-            onChange={(e) => setFilters(prev => ({ ...prev, teamId: e.target.value }))}
-            className="px-3 py-2 rounded-xl border border-stone-300 bg-[#FAF7F0] font-semibold"
-          >
-            <option value="all">All Teams (NAJMOVA &amp; HIKMORA)</option>
-            <option value="NAJMOVA">🏆 NAJMOVA</option>
-            <option value="HIKMORA">🔥 HIKMORA</option>
-          </select>
-
-          <select
-            value={filters.ageCategory}
-            onChange={(e) => setFilters(prev => ({ ...prev, ageCategory: e.target.value }))}
-            className="px-3 py-2 rounded-xl border border-stone-300 bg-[#FAF7F0] font-semibold"
-          >
-            <option value="all">All Age Categories</option>
-            <option value="Sub Junior">Sub Junior</option>
-            <option value="Junior">Junior</option>
-            <option value="Senior">Senior</option>
-          </select>
-
-          <select
-            value={filters.attendanceStatus}
-            onChange={(e) => setFilters(prev => ({ ...prev, attendanceStatus: e.target.value }))}
-            className="px-3 py-2 rounded-xl border border-stone-300 bg-[#FAF7F0] font-semibold"
-          >
-            <option value="all">All Attendance Statuses</option>
-            <option value="Present">Present</option>
-            <option value="Absent">Absent</option>
-            <option value="Unmarked">Unmarked</option>
-          </select>
-        </div>
-      </div>
-
-      {/* 4. SCHEDULED PROGRAMMES LIST & ACTIVE ATTENDANCE REGISTER */}
-      {(overview.sheets || []).length === 0 ? (
-        <div className="bg-white rounded-3xl p-12 text-center border border-dashed border-stone-300 space-y-2">
-          <ClipboardCheck className="w-10 h-10 text-stone-300 mx-auto" />
-          <div className="text-sm font-serif font-black text-stone-800">
-            No Off Stage Programmes Scheduled for This Stage Yet
-          </div>
-          <p className="text-xs text-stone-500 max-w-md mx-auto">
-            When Main Admin or Festival Convener schedules Off Stage competitions for <strong>{stageInfo?.stageName || stageId}</strong>, they appear here automatically with live enrolled participant rosters.
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Left Column: Scheduled Programmes Queue */}
-          <div className="lg:col-span-4 space-y-2.5">
-            <div className="text-xs font-black uppercase tracking-wider text-stone-500 px-1">
-              Assigned Off Stage Programmes ({overview.sheets.length})
-            </div>
-            {overview.sheets.map((sh) => {
-              const isSelected = sh.scheduleId === selectedScheduleId;
-              const badgeStyle =
-                sh.status === 'Verified'
-                  ? 'bg-emerald-100 text-emerald-800'
-                  : sh.status === 'Submitted'
-                  ? 'bg-blue-100 text-blue-800'
-                  : sh.status === 'Reopened'
-                  ? 'bg-rose-100 text-rose-800'
-                  : sh.status === 'Saved'
-                  ? 'bg-amber-100 text-amber-800'
-                  : 'bg-stone-100 text-stone-700';
-
-              return (
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
-                  key={sh.scheduleId}
                   type="button"
-                  onClick={() => setSelectedScheduleId(sh.scheduleId)}
-                  className={`w-full text-left p-4 rounded-2xl border transition-all cursor-pointer ${
-                    isSelected
-                      ? 'bg-white border-[#A91F35] ring-2 ring-[#A91F35]/15 shadow-sm'
-                      : 'bg-white/90 border-stone-200 hover:border-stone-300'
+                  disabled={pdfBusy || (overview.sheets || []).length === 0}
+                  onClick={() => handleRunPdf('stage', true)}
+                  className="px-3.5 py-2 rounded-xl bg-[#E6A916] hover:bg-[#d89c0e] text-[#4B0B16] text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shadow-xs"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Stage-Wise PDF</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={pdfBusy || (overview.sheets || []).length === 0}
+                  onClick={() => handleRunPdf('date', true)}
+                  className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                >
+                  <Calendar className="w-3.5 h-3.5 text-[#E6A916]" />
+                  <span>Date-Wise PDF</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* KPI Summary Cards */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="rounded-2xl bg-white border border-[#A91F35]/15 p-4 shadow-2xs">
+              <div className="text-[10px] font-extrabold uppercase tracking-wider text-stone-500">
+                Scheduled Programmes
+              </div>
+              <div className="text-2xl font-black text-[#A91F35] mt-1">{programmeStats.total}</div>
+              <div className="text-[11px] text-stone-500 mt-0.5">Assigned to your stage</div>
+            </div>
+            <div className="rounded-2xl bg-white border border-emerald-200 p-4 shadow-2xs">
+              <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">
+                Submitted Reports
+              </div>
+              <div className="text-2xl font-black text-emerald-700 mt-1">{programmeStats.submitted}</div>
+              <div className="text-[11px] text-stone-500 mt-0.5">Finalized &amp; synced</div>
+            </div>
+            <div className="rounded-2xl bg-white border border-[#E6A916]/40 p-4 shadow-2xs">
+              <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#926200]">
+                Saved In Progress
+              </div>
+              <div className="text-2xl font-black text-[#B37800] mt-1">{programmeStats.saved}</div>
+              <div className="text-[11px] text-stone-500 mt-0.5">Ready to finalize</div>
+            </div>
+            <div className="rounded-2xl bg-white border border-stone-200 p-4 shadow-2xs">
+              <div className="text-[10px] font-extrabold uppercase tracking-wider text-stone-500">
+                Pending Attendance
+              </div>
+              <div className="text-2xl font-black text-stone-800 mt-1">{programmeStats.pending}</div>
+              <div className="text-[11px] text-stone-500 mt-0.5">Not started yet</div>
+            </div>
+          </div>
+
+          {/* Date Filter Pills + Programme Search Bar */}
+          <div className="rounded-2xl bg-[#F7F3E9] border border-[#A91F35]/15 p-3.5 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setSelectedDate('all')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                  selectedDate === 'all'
+                    ? 'bg-[#A91F35] text-white shadow-2xs'
+                    : 'bg-white text-stone-700 border border-stone-200 hover:border-[#A91F35]/40'
+                }`}
+              >
+                All Dates ({allStageSchedules.length})
+              </button>
+              {availableDates.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setSelectedDate(d)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                    selectedDate === d
+                      ? 'bg-[#A91F35] text-white shadow-2xs'
+                      : 'bg-white text-stone-700 border border-stone-200 hover:border-[#A91F35]/40'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[11px] font-black text-[#A91F35]">
-                      #{sh.schedule.serialNumber} • {sh.schedule.programmeCode}
-                    </span>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${badgeStyle}`}>
-                      {sh.status}
-                    </span>
-                  </div>
-                  <div className="font-serif font-black text-sm text-stone-900 mt-1">
-                    {sh.schedule.programmeName}
-                  </div>
-                  <div className="text-[11px] text-stone-500 mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span>{sh.schedule.date}</span>
-                    <span>• Start: <strong>{sh.schedule.startingTime}</strong></span>
-                    <span>• Report: <strong>{sh.schedule.reportingTime}</strong></span>
-                  </div>
-                  <div className="mt-2.5 flex items-center justify-between text-[11px]">
-                    <span className="font-semibold text-stone-700">
-                      Participants: <strong>{sh.summary.totalRegistered}</strong> ({sh.summary.totalPresent}P / {sh.summary.totalAbsent}A)
-                    </span>
-                    <span className="font-black text-[#A91F35]">{sh.summary.completionPercentage}%</span>
-                  </div>
+                  {d}
                 </button>
-              );
-            })}
+              ))}
+            </div>
+
+            <div className="relative w-full md:w-72">
+              <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search programme name or code..."
+                className="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-stone-200 text-xs font-medium text-stone-800 focus:outline-none focus:border-[#A91F35]"
+              />
+            </div>
           </div>
 
-          {/* Right Column: Active Programme Participant Attendance Sheet */}
-          <div className="lg:col-span-8 space-y-4">
-            {activeSheet && (
-              <div className="bg-white rounded-3xl border border-stone-200 overflow-hidden shadow-xs">
-                {/* Programme Sheet Header */}
-                <div className="p-5 bg-[#FAF7F0] border-b border-stone-200 space-y-3">
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="px-2.5 py-0.5 rounded-full bg-[#A91F35] text-white font-mono text-[11px] font-black">
-                          {activeSheet.schedule.programmeCode}
+          {/* Scheduled Programme Cards Grid */}
+          {filteredSheets.length === 0 ? (
+            <div className="rounded-3xl bg-white border border-dashed border-[#A91F35]/25 p-12 text-center space-y-2">
+              <Calendar className="w-8 h-8 text-[#A91F35]/50 mx-auto" />
+              <h3 className="text-sm font-serif font-bold text-stone-800">
+                No Scheduled Programmes Found
+              </h3>
+              <p className="text-xs text-stone-500 max-w-md mx-auto">
+                Only programmes scheduled and assigned to your stage appear here. Try selecting another date or clearing your search.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {filteredSheets.map((sheet) => {
+                const sc = sheet.schedule || {};
+                const sum = sheet.summary || {};
+                const status = sheet.status || 'Pending';
+                const badgeCls = STATUS_BADGE_MAP[status] || STATUS_BADGE_MAP.Pending;
+                const enrolled = sum.totalRegistered ?? (sheet.participants || []).length;
+                const present = sum.totalPresent ?? 0;
+                const absent = sum.totalAbsent ?? 0;
+                const pct = enrolled > 0 ? Math.round(((present + absent) / enrolled) * 100) : 0;
+                const isSubmitted = status === 'Submitted' || status === 'Verified';
+
+                return (
+                  <div
+                    key={sheet.scheduleId}
+                    className="rounded-2xl bg-white border border-[#A91F35]/15 hover:border-[#E6A916] shadow-2xs hover:shadow-md transition-all p-5 flex flex-col justify-between gap-4"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-mono text-[11px] font-extrabold px-2.5 py-0.5 rounded-lg bg-[#F7F3E9] text-[#A91F35] border border-[#A91F35]/15">
+                          {sc.programmeCode || 'OFF-STG'}
                         </span>
-                        <span className="px-2.5 py-0.5 rounded-full bg-[#E6A916]/25 text-[#A91F35] text-[10px] font-black uppercase">
-                          {activeSheet.schedule.competitionCategory} • OFF STAGE • {activeSheet.schedule.ageCategory}
+                        <span className={`text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${badgeCls}`}>
+                          {status}
                         </span>
-                        {activeSheet.isLocked && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
-                            <Lock className="w-3 h-3" />
-                            <span>{activeSheet.status} (Locked)</span>
-                          </span>
-                        )}
                       </div>
-                      <h3 className="text-lg font-serif font-black text-stone-900 mt-1.5">
-                        {activeSheet.schedule.programmeName}
-                      </h3>
-                      <div className="text-xs text-stone-600 flex flex-wrap items-center gap-x-4 gap-y-1 mt-1">
-                        <span className="inline-flex items-center gap-1">
-                          <Calendar className="w-3.5 h-3.5 text-[#A91F35]" />
-                          {activeSheet.schedule.date}
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <Clock className="w-3.5 h-3.5 text-[#A91F35]" />
-                          Start: <strong>{activeSheet.schedule.startingTime}</strong> | Reporting: <strong>{activeSheet.schedule.reportingTime}</strong>
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <MapPin className="w-3.5 h-3.5 text-[#A91F35]" />
-                          {activeSheet.schedule.stageName}
-                        </span>
+
+                      <div>
+                        <h3 className="text-base font-serif font-bold text-stone-900 leading-snug">
+                          {sc.programmeName}
+                        </h3>
+                        <p className="text-[11px] font-semibold text-stone-500 mt-0.5">
+                          {sc.ageCategory || sc.competitionCategory || 'Students'} · {sc.participationType || 'Individual'}
+                        </p>
+                      </div>
+
+                      <div className="rounded-xl bg-[#F7F3E9]/80 border border-[#A91F35]/10 p-3 space-y-1.5 text-xs text-stone-700">
+                        <div className="flex items-center gap-2">
+                          <Calendar className="w-3.5 h-3.5 text-[#A91F35] shrink-0" />
+                          <span className="font-semibold">{sc.date || 'Date Scheduled'}</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Clock className="w-3.5 h-3.5 text-[#E6A916] shrink-0" />
+                          <span>
+                            Report: <strong>{sc.reportingTime || '—'}</strong> · Start:{' '}
+                            <strong>
+                              {sc.startingTime || '—'}
+                              {sc.endingTime ? ` – ${sc.endingTime}` : ''}
+                            </strong>
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <MapPin className="w-3.5 h-3.5 text-[#A91F35] shrink-0" />
+                          <span className="truncate">{sc.stageName || sc.venue || 'Assigned Stage'}</span>
+                        </div>
+                      </div>
+
+                      {/* Enrolled & Progress */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px] font-bold">
+                          <span className="inline-flex items-center gap-1.5 text-stone-700">
+                            <Users className="w-3.5 h-3.5 text-[#A91F35]" />
+                            <span>{enrolled} Enrolled</span>
+                          </span>
+                          <span className="text-stone-600">
+                            <span className="text-emerald-700">{present}P</span> ·{' '}
+                            <span className="text-[#A91F35]">{absent}A</span> ({pct}%)
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-stone-100 overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all"
+                            style={{
+                              width: `${pct}%`,
+                              backgroundColor: isSubmitted ? '#047857' : '#A91F35'
+                            }}
+                          />
+                        </div>
                       </div>
                     </div>
 
                     <button
                       type="button"
-                      onClick={() => setShowAuditModal(true)}
-                      className="px-3 py-1.5 rounded-xl bg-white border border-stone-300 hover:bg-stone-100 text-stone-700 text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                      onClick={() => setSelectedScheduleId(sheet.scheduleId)}
+                      className={`w-full py-2.5 px-4 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                        isSubmitted
+                          ? 'bg-[#F7F3E9] hover:bg-[#E6A916]/25 text-[#A91F35] border border-[#A91F35]/20'
+                          : 'bg-[#A91F35] hover:bg-[#8E182B] text-white shadow-2xs'
+                      }`}
                     >
-                      <History className="w-3.5 h-3.5 text-[#A91F35]" />
-                      <span>Audit &amp; History ({activeSheet.auditTrail.length})</span>
+                      {isSubmitted ? (
+                        <>
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>View Submitted Attendance &amp; Report</span>
+                        </>
+                      ) : (
+                        <>
+                          <ClipboardCheck className="w-3.5 h-3.5 text-[#E6A916]" />
+                          <span>Open &amp; Mark Attendance</span>
+                        </>
+                      )}
                     </button>
                   </div>
-
-                  {activeSheet.schedule.specialInstructions && (
-                    <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950">
-                      <strong>Special Instructions:</strong> {activeSheet.schedule.specialInstructions}
-                    </div>
-                  )}
-
-                  {activeSheet.status === 'Reopened' && activeSheet.returnReason && (
-                    <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-900 flex items-start gap-2">
-                      <RotateCcw className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
-                      <div>
-                        <div className="font-black uppercase text-[11px]">Returned for Correction by {activeSheet.reopenedBy || 'Admin/Convener'}</div>
-                        <div className="mt-0.5">Reason: <strong>{activeSheet.returnReason}</strong></div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Perivadi / Team Tracking Summary Strip (NAJMOVA & HIKMORA) */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
-                    <div className="p-3 rounded-2xl bg-white border border-stone-200">
-                      <div className="text-[11px] font-black text-[#A91F35]">🏆 NAJMOVA</div>
-                      <div className="text-xs text-stone-700 mt-1 flex items-center justify-between">
-                        <span>Reg: <strong>{liveCounts.victoria.registered}</strong></span>
-                        <span className="text-emerald-700">Pres: <strong>{liveCounts.victoria.present}</strong></span>
-                        <span className="text-rose-700">Abs: <strong>{liveCounts.victoria.absent}</strong></span>
-                      </div>
-                    </div>
-
-                    <div className="p-3 rounded-2xl bg-white border border-stone-200">
-                      <div className="text-[11px] font-black text-amber-800">🔥 HIKMORA</div>
-                      <div className="text-xs text-stone-700 mt-1 flex items-center justify-between">
-                        <span>Reg: <strong>{liveCounts.phoenix.registered}</strong></span>
-                        <span className="text-emerald-700">Pres: <strong>{liveCounts.phoenix.present}</strong></span>
-                        <span className="text-rose-700">Abs: <strong>{liveCounts.phoenix.absent}</strong></span>
-                      </div>
-                    </div>
-
-                    <div className="p-3 rounded-2xl bg-white border border-stone-200">
-                      <div className="text-[11px] font-black text-stone-800">OVERALL SUMMARY ({liveCounts.completionPct}%)</div>
-                      <div className="text-xs text-stone-700 mt-1 flex items-center justify-between">
-                        <span>Total: <strong>{liveCounts.totalRegistered}</strong></span>
-                        <span className="text-emerald-700">Pres: <strong>{liveCounts.totalPresent}</strong></span>
-                        <span className="text-rose-700">Abs: <strong>{liveCounts.totalAbsent}</strong></span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Quick Bulk Helper Bar (When Unlocked) */}
-                {!activeSheet.isLocked && liveParticipants.length > 0 && (
-                  <div className="px-5 py-2.5 bg-white border-b border-stone-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="text-stone-500">
-                      Mark each enrolled participant Present or Absent and save/submit below.
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleMarkAllUnmarked('Present')}
-                        className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-[11px] cursor-pointer"
-                      >
-                        Mark Unmarked as Present
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Participant Attendance Table */}
-                {displayedParticipants.length === 0 ? (
-                  <div className="p-10 text-center text-xs text-stone-500">
-                    No enrolled participants found for this programme under the current filter.
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-stone-50 border-b border-stone-200 text-[10px] font-black uppercase text-stone-600">
-                        <tr>
-                          <th className="py-3 px-3 text-center">Sl.</th>
-                          <th className="py-3 px-3">Student Name</th>
-                          <th className="py-3 px-3 text-center">Chest No.</th>
-                          <th className="py-3 px-3 text-center">Team</th>
-                          <th className="py-3 px-3 text-center">Age Category</th>
-                          <th className="py-3 px-3 text-center">Reporting</th>
-                          <th className="py-3 px-3 text-center">Attendance Status</th>
-                          <th className="py-3 px-3">Remarks</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-stone-100">
-                        {displayedParticipants.map((p) => {
-                          const isPresent = p.attendanceStatus === 'Present';
-                          const isAbsent = p.attendanceStatus === 'Absent';
-                          return (
-                            <tr key={p.participantKey} className="hover:bg-[#FAF7F0]/60">
-                              <td className="py-3 px-3 text-center font-mono font-bold text-stone-500">
-                                {String(p.serialNo).padStart(2, '0')}
-                              </td>
-                              <td className="py-3 px-3">
-                                <div className="font-bold text-stone-900">{p.studentName}</div>
-                                {p.markedBy && (
-                                  <div className="text-[10px] text-stone-400">
-                                    Marked by {p.markedBy}
-                                  </div>
-                                )}
-                              </td>
-                              <td className="py-3 px-3 text-center font-mono font-black text-[#A91F35]">
-                                {p.chestNo || '-'}
-                              </td>
-                              <td className="py-3 px-3 text-center">
-                                <span
-                                  className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                                    p.teamName === 'NAJMOVA'
-                                      ? 'bg-rose-50 text-[#A91F35] border border-rose-200'
-                                      : 'bg-amber-50 text-amber-800 border border-amber-200'
-                                  }`}
-                                >
-                                  {p.teamName}
-                                </span>
-                              </td>
-                              <td className="py-3 px-3 text-center text-stone-600 font-medium">
-                                {p.ageCategory}
-                              </td>
-                              <td className="py-3 px-3 text-center font-mono text-[11px] text-stone-600">
-                                {p.reportingTime || activeSheet.schedule.reportingTime || '-'}
-                              </td>
-                              <td className="py-3 px-3 text-center">
-                                <div className="inline-flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    disabled={activeSheet.isLocked}
-                                    onClick={() =>
-                                      updateParticipantDraft(p.participantKey, {
-                                        studentId: p.studentId,
-                                        attendanceStatus: 'Present'
-                                      })
-                                    }
-                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 transition-all cursor-pointer disabled:cursor-not-allowed ${
-                                      isPresent
-                                        ? 'bg-emerald-600 text-white shadow-2xs'
-                                        : 'bg-stone-100 text-stone-600 hover:bg-emerald-50 hover:text-emerald-700'
-                                    }`}
-                                  >
-                                    <CheckCircle2 className="w-3.5 h-3.5" />
-                                    <span>Present</span>
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    disabled={activeSheet.isLocked}
-                                    onClick={() =>
-                                      updateParticipantDraft(p.participantKey, {
-                                        studentId: p.studentId,
-                                        attendanceStatus: 'Absent'
-                                      })
-                                    }
-                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 transition-all cursor-pointer disabled:cursor-not-allowed ${
-                                      isAbsent
-                                        ? 'bg-rose-600 text-white shadow-2xs'
-                                        : 'bg-stone-100 text-stone-600 hover:bg-rose-50 hover:text-rose-700'
-                                    }`}
-                                  >
-                                    <XCircle className="w-3.5 h-3.5" />
-                                    <span>Absent</span>
-                                  </button>
-                                </div>
-                              </td>
-                              <td className="py-3 px-3">
-                                <input
-                                  type="text"
-                                  disabled={activeSheet.isLocked}
-                                  value={p.remarks || ''}
-                                  onChange={(e) =>
-                                    updateParticipantDraft(p.participantKey, {
-                                      studentId: p.studentId,
-                                      remarks: e.target.value
-                                    })
-                                  }
-                                  placeholder="Optional remark..."
-                                  className="w-full min-w-[120px] px-2.5 py-1 rounded-lg border border-stone-200 bg-[#FAF7F0] text-[11px] disabled:opacity-60"
-                                />
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-
-                {/* Controller Remarks & Save / Submit Footer */}
-                <div className="p-5 bg-[#FAF7F0] border-t border-stone-200 space-y-3">
-                  <div>
-                    <label className="text-[11px] font-bold text-stone-700 block mb-1">
-                      Stage Controller General Remarks (Printed on Official PDF Signature Block)
-                    </label>
-                    <input
-                      type="text"
-                      disabled={activeSheet.isLocked}
-                      value={generalRemarks}
-                      onChange={(e) => setGeneralRemarks(e.target.value)}
-                      placeholder="Enter session notes or attendance verification remarks..."
-                      className="w-full px-3.5 py-2 rounded-xl border border-stone-300 bg-white text-xs disabled:opacity-60"
-                    />
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="text-[11px] text-stone-500">
-                      {activeSheet.submittedAt ? (
-                        <span>
-                          Submitted by <strong>{activeSheet.submittedBy}</strong> on{' '}
-                          {new Date(activeSheet.submittedAt).toLocaleString()}
-                        </span>
-                      ) : activeSheet.lastSavedAt ? (
-                        <span>
-                          Last saved by <strong>{activeSheet.lastSavedBy}</strong> on{' '}
-                          {new Date(activeSheet.lastSavedAt).toLocaleString()}
-                        </span>
-                      ) : (
-                        <span>Not yet saved.</span>
-                      )}
-                    </div>
-
-                    {!activeSheet.isLocked ? (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleSaveOrSubmit(false)}
-                          className="px-4 py-2 rounded-xl bg-white border border-stone-300 hover:bg-stone-100 text-stone-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Save className="w-3.5 h-3.5 text-[#A91F35]" />
-                          <span>Save Attendance</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSaveOrSubmit(true)}
-                          className="px-4 py-2 rounded-xl bg-[#A91F35] hover:bg-[#851627] text-white text-xs font-black flex items-center gap-1.5 shadow-sm cursor-pointer"
-                        >
-                          <Send className="w-3.5 h-3.5 text-[#E6A916]" />
-                          <span>Submit Final Attendance</span>
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 bg-emerald-50 px-3.5 py-2 rounded-xl border border-emerald-200">
-                        <Lock className="w-3.5 h-3.5" />
-                        <span>Attendance Locked ({activeSheet.status})</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </div>
-      )}
-
-      {/* AUDIT TRAIL & VERSION HISTORY MODAL */}
-      {showAuditModal && activeSheet && (
-        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 border border-stone-200 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-stone-100 pb-3">
-              <div>
-                <h3 className="font-serif font-black text-base text-stone-900">
-                  Attendance Audit Trail &amp; Archived Versions
-                </h3>
-                <p className="text-xs text-stone-500">
-                  {activeSheet.schedule.programmeCode} — {activeSheet.schedule.programmeName}
-                </p>
-              </div>
+      ) : (
+        /* ===================================================================== */
+        /* VIEW 2: MARK ATTENDANCE & REPORT WORKSPACE                            */
+        /* ===================================================================== */
+        activeSheet && (
+          <div className="space-y-5">
+            {/* Top Back + Report Actions Strip */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
-                onClick={() => setShowAuditModal(false)}
-                className="px-3 py-1.5 rounded-xl bg-stone-100 text-xs font-bold text-stone-700 cursor-pointer"
+                onClick={() => setSelectedScheduleId('')}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-[#A91F35]/20 text-xs font-bold text-[#A91F35] hover:bg-[#F7F3E9] cursor-pointer"
               >
-                Close
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to Scheduled Programmes</span>
+              </button>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAuditModal(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-stone-200 text-xs font-bold text-stone-700 hover:border-[#A91F35] cursor-pointer"
+                >
+                  <History className="w-3.5 h-3.5 text-[#A91F35]" />
+                  <span>Audit History ({(activeSheet.auditTrail || []).length})</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={pdfBusy}
+                  onClick={() => handleRunPdf('individual', false)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-[#A91F35]/25 text-xs font-bold text-[#A91F35] hover:bg-[#F7F3E9] cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>Preview Report</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={pdfBusy}
+                  onClick={() => handleRunPdf('individual', true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E6A916] hover:bg-[#d69b0f] text-[#4B0B16] text-xs font-extrabold cursor-pointer shadow-2xs"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Programme PDF</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={pdfBusy}
+                  onClick={() => handleRunPdf('stage', true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-stone-200 text-xs font-bold text-stone-700 hover:border-[#A91F35] cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5 text-[#A91F35]" />
+                  <span>Stage PDF</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={pdfBusy}
+                  onClick={() => handleRunPdf('date', true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-stone-200 text-xs font-bold text-stone-700 hover:border-[#A91F35] cursor-pointer"
+                >
+                  <Calendar className="w-3.5 h-3.5 text-[#E6A916]" />
+                  <span>Date PDF</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Programme Details Banner */}
+            <div className="rounded-3xl bg-gradient-to-r from-[#7A1426] via-[#A91F35] to-[#6D1121] text-white p-5 sm:p-6 shadow-md border border-[#E6A916]/35">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-[11px] font-black px-2.5 py-0.5 rounded-lg bg-[#E6A916] text-[#4B0B16]">
+                      {activeSheet.schedule?.programmeCode}
+                    </span>
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-white/15 border border-white/25">
+                      {activeSheet.status || 'Pending'}
+                    </span>
+                    {activeSheet.isLocked && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-300/40 text-emerald-100">
+                        <Lock className="w-3 h-3" />
+                        Locked After Final Submission
+                      </span>
+                    )}
+                  </div>
+                  <h2 className="text-xl sm:text-2xl font-serif font-black">
+                    {activeSheet.schedule?.programmeName}
+                  </h2>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#F7F3E9]/90">
+                    <span className="inline-flex items-center gap-1">
+                      <Calendar className="w-3.5 h-3.5 text-[#E6A916]" />
+                      {activeSheet.schedule?.date || 'Scheduled Date'}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="w-3.5 h-3.5 text-[#E6A916]" />
+                      Report: {activeSheet.schedule?.reportingTime || '—'} · Start:{' '}
+                      {activeSheet.schedule?.startingTime || '—'}
+                      {activeSheet.schedule?.endingTime ? ` – ${activeSheet.schedule.endingTime}` : ''}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin className="w-3.5 h-3.5 text-[#E6A916]" />
+                      {activeSheet.schedule?.stageName || activeSheet.schedule?.venue}
+                    </span>
+                  </div>
+                </div>
+
+                {activeSheet.submittedAt && (
+                  <div className="rounded-2xl bg-black/20 border border-white/15 px-4 py-2.5 text-xs shrink-0 space-y-0.5">
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#E6A916]">
+                      Submitted Record
+                    </div>
+                    <div className="font-bold">
+                      {activeSheet.submittedBy || actorSession.name}
+                      {activeSheet.submittedById ? ` (${activeSheet.submittedById})` : ''}
+                    </div>
+                    <div className="text-[11px] text-[#F7F3E9]/80">
+                      {formatDateTime(activeSheet.submittedAt)}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Live Attendance Totals + Team-Wise Counts */}
+            <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
+              <div className="rounded-2xl bg-white border border-stone-200 p-3.5">
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-stone-500">Enrolled</div>
+                <div className="text-2xl font-black text-stone-900 mt-0.5">{liveCounts.totalRegistered}</div>
+              </div>
+              <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-3.5">
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">Present</div>
+                <div className="text-2xl font-black text-emerald-700 mt-0.5">{liveCounts.totalPresent}</div>
+              </div>
+              <div className="rounded-2xl bg-rose-50/70 border border-[#A91F35]/25 p-3.5">
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#A91F35]">Absent</div>
+                <div className="text-2xl font-black text-[#A91F35] mt-0.5">{liveCounts.totalAbsent}</div>
+              </div>
+              <div className="rounded-2xl bg-amber-50/70 border border-[#E6A916]/45 p-3.5">
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#8A5A00]">Unmarked</div>
+                <div className="text-2xl font-black text-[#A86B00] mt-0.5">{liveCounts.totalUnmarked}</div>
+              </div>
+              <div className="rounded-2xl bg-white border border-[#A91F35]/30 p-3.5">
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#A91F35]">
+                  🔥 HIKMORA
+                </div>
+                <div className="text-sm font-black text-stone-900 mt-1">
+                  <span className="text-emerald-700">{liveCounts.hikmora.present}P</span> /{' '}
+                  <span className="text-[#A91F35]">{liveCounts.hikmora.absent}A</span>
+                  <span className="text-xs font-semibold text-stone-500 ml-1">
+                    (of {liveCounts.hikmora.registered})
+                  </span>
+                </div>
+              </div>
+              <div className="rounded-2xl bg-white border border-[#E6A916]/60 p-3.5">
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#8A5A00]">
+                  🏆 NAJMOVA
+                </div>
+                <div className="text-sm font-black text-stone-900 mt-1">
+                  <span className="text-emerald-700">{liveCounts.najmova.present}P</span> /{' '}
+                  <span className="text-[#A91F35]">{liveCounts.najmova.absent}A</span>
+                  <span className="text-xs font-semibold text-stone-500 ml-1">
+                    (of {liveCounts.najmova.registered})
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Action & Filter Toolbar */}
+            <div className="rounded-2xl bg-[#F7F3E9] border border-[#A91F35]/15 p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={teamFilter}
+                  onChange={(e) => setTeamFilter(e.target.value)}
+                  className="px-3 py-1.5 rounded-xl bg-white border border-stone-200 text-xs font-bold text-stone-700"
+                >
+                  <option value="all">All Teams</option>
+                  <option value="HIKMORA">🔥 HIKMORA</option>
+                  <option value="NAJMOVA">🏆 NAJMOVA</option>
+                </select>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="px-3 py-1.5 rounded-xl bg-white border border-stone-200 text-xs font-bold text-stone-700"
+                >
+                  <option value="all">All Statuses</option>
+                  <option value="Present">Present</option>
+                  <option value="Absent">Absent</option>
+                  <option value="Unmarked">Unmarked</option>
+                </select>
+              </div>
+
+              {!activeSheet.isLocked && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={liveCounts.totalUnmarked === 0}
+                    onClick={handleMarkUnmarkedAsPresent}
+                    className="px-3.5 py-2 rounded-xl bg-white hover:bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer"
+                  >
+                    <CheckSquare className="w-3.5 h-3.5" />
+                    <span>Mark Unmarked as Present ({liveCounts.totalUnmarked})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSaveOrSubmit(false)}
+                    className="px-4 py-2 rounded-xl bg-white hover:bg-stone-50 border border-[#A91F35]/30 text-[#A91F35] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>Save Attendance</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSaveOrSubmit(true)}
+                    className="px-4 py-2 rounded-xl bg-[#A91F35] hover:bg-[#8E182B] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5 text-[#E6A916]" />
+                    <span>Submit Final Attendance</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Participant Attendance Table */}
+            <div className="rounded-3xl bg-white border border-[#A91F35]/15 shadow-xs overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-[#A91F35] text-white text-[11px] uppercase tracking-wider">
+                      <th className="py-3 px-3.5 text-center w-12">#</th>
+                      <th className="py-3 px-3.5">Student Name</th>
+                      <th className="py-3 px-3.5">Chest No.</th>
+                      <th className="py-3 px-3.5">Team</th>
+                      <th className="py-3 px-3.5">Category</th>
+                      <th className="py-3 px-3.5">Reporting Time</th>
+                      <th className="py-3 px-3.5 text-center">Attendance Status</th>
+                      <th className="py-3 px-3.5">Remarks (Optional)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100 text-xs">
+                    {displayedParticipants.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="py-10 text-center text-stone-500 italic">
+                          No enrolled participants match the selected filter.
+                        </td>
+                      </tr>
+                    ) : (
+                      displayedParticipants.map((p) => {
+                        const isPresent = p.attendanceStatus === 'Present';
+                        const isAbsent = p.attendanceStatus === 'Absent';
+                        const isHikmora = p.teamName === 'HIKMORA';
+
+                        return (
+                          <tr
+                            key={p.participantKey}
+                            className={`transition-colors ${
+                              isPresent
+                                ? 'bg-emerald-50/25'
+                                : isAbsent
+                                ? 'bg-rose-50/35'
+                                : 'hover:bg-[#F7F3E9]/50'
+                            }`}
+                          >
+                            <td className="py-3 px-3.5 text-center font-mono font-bold text-stone-400">
+                              {p.serialNo}
+                            </td>
+                            <td className="py-3 px-3.5 font-bold text-stone-900">
+                              {p.studentName}
+                            </td>
+                            <td className="py-3 px-3.5 font-mono font-extrabold text-[#A91F35]">
+                              {p.chestNo || '—'}
+                            </td>
+                            <td className="py-3 px-3.5">
+                              <span
+                                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                                  isHikmora
+                                    ? 'bg-[#A91F35]/10 text-[#A91F35] border-[#A91F35]/25'
+                                    : 'bg-[#E6A916]/20 text-[#8A5A00] border-[#E6A916]/50'
+                                }`}
+                              >
+                                {p.teamName}
+                              </span>
+                            </td>
+                            <td className="py-3 px-3.5 text-stone-600 font-medium">
+                              {p.ageCategory || '—'}
+                            </td>
+                            <td className="py-3 px-3.5 font-mono text-[11px] text-stone-600">
+                              {p.reportingTime || activeSheet.schedule?.reportingTime || '—'}
+                            </td>
+                            <td className="py-3 px-3.5">
+                              <div className="flex items-center justify-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={activeSheet.isLocked}
+                                  onClick={() => setParticipantStatus(p.participantKey, 'Present')}
+                                  className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold inline-flex items-center gap-1 border transition-all ${
+                                    isPresent
+                                      ? 'bg-emerald-600 text-white border-emerald-700 shadow-2xs'
+                                      : 'bg-white text-stone-600 border-stone-200 hover:border-emerald-400 hover:text-emerald-700'
+                                  } ${activeSheet.isLocked ? 'cursor-not-allowed opacity-80' : 'cursor-pointer'}`}
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  <span>PRESENT</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={activeSheet.isLocked}
+                                  onClick={() => setParticipantStatus(p.participantKey, 'Absent')}
+                                  className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold inline-flex items-center gap-1 border transition-all ${
+                                    isAbsent
+                                      ? 'bg-[#A91F35] text-white border-[#8E182B] shadow-2xs'
+                                      : 'bg-white text-stone-600 border-stone-200 hover:border-[#A91F35]/50 hover:text-[#A91F35]'
+                                  } ${activeSheet.isLocked ? 'cursor-not-allowed opacity-80' : 'cursor-pointer'}`}
+                                >
+                                  <XCircle className="w-3.5 h-3.5" />
+                                  <span>ABSENT</span>
+                                </button>
+                              </div>
+                            </td>
+                            <td className="py-3 px-3.5 min-w-[160px]">
+                              <input
+                                type="text"
+                                value={p.remarks || ''}
+                                disabled={activeSheet.isLocked}
+                                onChange={(e) => updateParticipantRemarks(p.participantKey, e.target.value)}
+                                placeholder="Optional note..."
+                                className="w-full px-2.5 py-1.5 rounded-lg bg-[#F7F3E9]/60 border border-stone-200 text-xs text-stone-800 focus:outline-none focus:border-[#A91F35] disabled:bg-stone-50"
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Programme Remarks & Footer Submission Info (No Signature Fields) */}
+              <div className="p-4 sm:p-5 bg-[#F7F3E9]/70 border-t border-[#A91F35]/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex-1 max-w-xl">
+                  <label className="block text-[10px] font-extrabold uppercase tracking-wider text-stone-500 mb-1">
+                    Programme Attendance Notes (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={generalRemarks}
+                    disabled={activeSheet.isLocked}
+                    onChange={(e) => setGeneralRemarks(e.target.value)}
+                    placeholder="Add any stage controller observations for this programme..."
+                    className="w-full px-3 py-2 rounded-xl bg-white border border-stone-200 text-xs text-stone-800 focus:outline-none focus:border-[#A91F35] disabled:bg-stone-100"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2 text-xs text-stone-600 shrink-0">
+                  <ShieldCheck className="w-4 h-4 text-[#A91F35]" />
+                  <span>Digital submission recorded with Controller ID &amp; timestamp</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )
+      )}
+
+      {/* Audit History Modal */}
+      {showAuditModal && activeSheet && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[80vh] overflow-hidden shadow-2xl border border-[#A91F35]/20 flex flex-col">
+            <div className="px-6 py-4 bg-[#A91F35] text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <History className="w-4 h-4 text-[#E6A916]" />
+                <h3 className="font-serif font-bold text-base">
+                  Attendance Audit History — {activeSheet.schedule?.programmeCode}
+                </h3>
+              </div>
+              <button type="button" onClick={() => setShowAuditModal(false)} className="cursor-pointer">
+                <X className="w-5 h-5" />
               </button>
             </div>
 
-            {activeSheet.versionHistory.length > 0 && (
-              <div className="space-y-2">
-                <div className="text-xs font-black uppercase text-[#A91F35]">
-                  Preserved Previous Versions ({activeSheet.versionHistory.length})
-                </div>
-                {activeSheet.versionHistory.map((v) => (
-                  <div key={v.version} className="p-3.5 rounded-2xl bg-[#FAF7F0] border border-stone-200 text-xs space-y-1">
-                    <div className="flex items-center justify-between font-bold text-stone-900">
-                      <span>Version #{v.version} (Status: {v.previousStatus})</span>
-                      <span className="text-[11px] text-stone-500">{new Date(v.archivedAt).toLocaleString()}</span>
-                    </div>
-                    <div className="text-stone-700">
-                      Present: <strong>{v.summary?.totalPresent ?? 0}</strong> • Absent: <strong>{v.summary?.totalAbsent ?? 0}</strong> / Registered: <strong>{v.summary?.totalRegistered ?? 0}</strong>
-                    </div>
-                    <div className="text-rose-800">
-                      Returned by <strong>{v.archivedBy}</strong> — Reason: {v.returnReason}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div className="space-y-2">
-              <div className="text-xs font-black uppercase text-stone-600">
-                Action Audit Log ({activeSheet.auditTrail.length})
-              </div>
-              {activeSheet.auditTrail.length === 0 ? (
-                <div className="p-4 text-center text-xs text-stone-400 bg-stone-50 rounded-2xl">
+            <div className="p-5 overflow-y-auto space-y-3">
+              {(activeSheet.auditTrail || []).length === 0 ? (
+                <p className="text-xs text-stone-500 italic text-center py-6">
                   No attendance actions recorded yet.
-                </div>
+                </p>
               ) : (
-                [...activeSheet.auditTrail].reverse().map((log) => (
-                  <div key={log.id} className="p-3.5 rounded-2xl bg-stone-50 border border-stone-200 text-xs space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-black text-[#A91F35]">{log.action}</span>
-                      <span className="text-[11px] text-stone-500">{new Date(log.timestamp).toLocaleString()}</span>
+                [...(activeSheet.auditTrail || [])].reverse().map((ev) => (
+                  <div
+                    key={ev.id}
+                    className="rounded-2xl bg-[#F7F3E9]/70 border border-[#A91F35]/15 p-3.5 space-y-1.5 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-extrabold text-[#A91F35]">{ev.action}</span>
+                      <span className="font-mono text-[11px] text-stone-500">
+                        {formatDateTime(ev.timestamp)}
+                      </span>
                     </div>
-                    <div className="text-stone-800 font-semibold">
-                      By {log.actorName} ({log.actorRole}) — {log.summary}
+                    <div className="text-stone-700 font-semibold">
+                      By: {ev.actorName} ({ev.actorRole}{ev.actorId ? ` · ${ev.actorId}` : ''})
+                      {ev.previousStatus && ev.updatedStatus && (
+                        <span className="ml-2 text-[#8A5A00]">
+                          [{ev.previousStatus} → {ev.updatedStatus}]
+                        </span>
+                      )}
                     </div>
-                    {Array.isArray(log.changes) && log.changes.length > 0 && (
-                      <div className="text-[11px] text-stone-500 pt-1 border-t border-stone-200/70">
-                        {log.changes.slice(0, 8).join(' • ')}
-                        {log.changes.length > 8 ? ` (+${log.changes.length - 8} more)` : ''}
-                      </div>
+                    {ev.summary && <div className="text-stone-600">{ev.summary}</div>}
+                    {Array.isArray(ev.changes) && ev.changes.length > 0 && (
+                      <ul className="list-disc pl-5 text-[11px] text-stone-600 space-y-0.5 pt-1">
+                        {ev.changes.slice(0, 12).map((ch, idx) => (
+                          <li key={idx}>{ch}</li>
+                        ))}
+                        {ev.changes.length > 12 && (
+                          <li className="italic">+{ev.changes.length - 12} more changes</li>
+                        )}
+                      </ul>
                     )}
                   </div>
                 ))
@@ -992,11 +1095,12 @@ export default function OffStageAttendanceManager({
         </div>
       )}
 
+      {/* PDF Report Preview Modal */}
       <PdfPreviewModal
         isOpen={pdfModalOpen}
         onClose={() => setPdfModalOpen(false)}
         pdfResult={pdfResult}
-        title="Official DALENZIA FEST 2K26 — Off Stage Attendance PDF"
+        title="Official Attendance Report Preview"
       />
     </div>
   );

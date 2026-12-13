@@ -96,17 +96,41 @@ const CATEGORY_STYLES = {
 
 function resolveCategoryBucket(item) {
   if (item.entrySource === 'competition') return 'competition';
-  const raw = String(item.category || item.title || '').toLowerCase();
-  if (raw.includes('ceremony') || raw.includes('inaug') || raw.includes('closing')) return 'ceremony';
-  if (raw.includes('session') || raw.includes('alumni') || raw.includes('parent') || raw.includes('meeting') || raw.includes('conclave')) return 'sessions';
+  const raw = `${item.category || ''} ${item.categoryCode || ''} ${item.title || ''} ${item.programmeTitle || ''}`.toLowerCase();
+  if (
+    raw.includes('ceremony') ||
+    raw.includes('inaug') ||
+    raw.includes('closing') ||
+    raw.includes('valedictory') ||
+    raw.includes('award')
+  ) {
+    return 'ceremony';
+  }
+  if (
+    raw.includes('session') ||
+    raw.includes('alumni') ||
+    raw.includes('parent') ||
+    raw.includes('meeting') ||
+    raw.includes('conclave') ||
+    raw.includes('seminar') ||
+    raw.includes('symposium') ||
+    raw.includes('academic')
+  ) {
+    return 'sessions';
+  }
   return 'cultural';
 }
 
 function resolveDayId(item) {
-  const d = String(item.date || item.day || '').toLowerCase();
-  if (d.includes('21') || d.includes('01')) return 'day1';
-  if (d.includes('22') || d.includes('02')) return 'day2';
-  if (d.includes('23') || d.includes('03')) return 'day3';
+  const rawDate = String(item.date || '').toLowerCase().trim();
+  const rawDay = String(item.day || '').toLowerCase().trim();
+  const combined = `${rawDate} ${rawDay}`;
+  if (/\b21\b/.test(combined) || rawDate.includes('12-21') || /\bday\s*0?1\b/.test(combined)) return 'day1';
+  if (/\b22\b/.test(combined) || rawDate.includes('12-22') || /\bday\s*0?2\b/.test(combined)) return 'day2';
+  if (/\b23\b/.test(combined) || rawDate.includes('12-23') || /\bday\s*0?3\b/.test(combined)) return 'day3';
+  if (combined.includes('21') || combined.includes('01')) return 'day1';
+  if (combined.includes('22') || combined.includes('02')) return 'day2';
+  if (combined.includes('23') || combined.includes('03')) return 'day3';
   return 'day1';
 }
 
@@ -181,21 +205,26 @@ export default function SchedulePage({ onNavigateHome, onNavigateEvents, onNavig
     [enrichedItems]
   );
 
-  const filteredItems = useMemo(() => {
+  const categoryAndSearchItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return enrichedItems.filter(item => {
-      if (activeDay !== 'all' && item.dayId !== activeDay) return false;
       if (selectedCategory !== 'all' && item.bucket !== selectedCategory) return false;
       if (q) {
         const hitTitle = (item.programmeTitle || item.title || '').toLowerCase().includes(q);
         const hitCat = (item.category || '').toLowerCase().includes(q);
         const hitVenue = (item.venue || item.stage || '').toLowerCase().includes(q);
         const hitMal = (item.malayalamTitle || '').toLowerCase().includes(q);
-        return hitTitle || hitCat || hitVenue || hitMal;
+        const hitDesc = (item.desc || item.description || '').toLowerCase().includes(q);
+        return hitTitle || hitCat || hitVenue || hitMal || hitDesc;
       }
       return true;
     });
-  }, [enrichedItems, activeDay, selectedCategory, searchQuery]);
+  }, [enrichedItems, selectedCategory, searchQuery]);
+
+  const filteredItems = useMemo(() => {
+    if (activeDay === 'all') return categoryAndSearchItems;
+    return categoryAndSearchItems.filter(item => item.dayId === activeDay);
+  }, [categoryAndSearchItems, activeDay]);
 
   // Distinct sorted time rows for Calendar Matrix
   const timeSlots = useMemo(() => {
@@ -432,14 +461,29 @@ export default function SchedulePage({ onNavigateHome, onNavigateEvents, onNavig
             {/* Search + Calendar / List Switcher */}
             <div className="flex flex-wrap items-center gap-2.5">
               <div className="relative flex-1 sm:w-56">
-                <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
-                  type="text"
+                  type="search"
+                  name="dalenzia_schedule_search"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search schedule..."
-                  className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-stone-50 border border-stone-200 text-xs font-medium text-stone-800 focus:outline-none focus:border-[#A91F35]"
+                  className="w-full pl-8 pr-7 py-1.5 rounded-xl bg-stone-50 border border-stone-200 text-xs font-medium text-stone-800 focus:outline-none focus:border-[#A91F35]"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-stone-400 hover:text-[#A91F35] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
 
               <div className="inline-flex rounded-xl bg-[#F7F3E9] p-1 border border-stone-200 text-xs font-bold">
@@ -533,7 +577,7 @@ export default function SchedulePage({ onNavigateHome, onNavigateEvents, onNavig
                   Festival Day Navigation
                 </div>
                 {FESTIVAL_DAYS.map(day => {
-                  const count = enrichedItems.filter(i => i.dayId === day.id).length;
+                  const count = categoryAndSearchItems.filter(i => i.dayId === day.id).length;
                   const isActive = activeDay === day.id;
                   return (
                     <button
@@ -598,7 +642,7 @@ export default function SchedulePage({ onNavigateHome, onNavigateEvents, onNavig
                       activeDay === 'all' ? 'bg-[#A91F35] text-white' : 'bg-[#F7F3E9] text-stone-700 hover:bg-stone-200'
                     }`}
                   >
-                    All 3 Days ({filteredItems.length})
+                    All 3 Days ({categoryAndSearchItems.length})
                   </button>
                   {FESTIVAL_DAYS.map(d => (
                     <button
@@ -620,7 +664,7 @@ export default function SchedulePage({ onNavigateHome, onNavigateEvents, onNavig
               </div>
 
               {filteredItems.length === 0 ? (
-                <div className="p-12 text-center bg-[#F7F3E9]/60 rounded-3xl border border-dashed border-stone-300 space-y-2">
+                <div className="p-12 text-center bg-[#F7F3E9]/60 rounded-3xl border border-dashed border-stone-300 space-y-3">
                   <Calendar className="w-10 h-10 text-stone-300 mx-auto" />
                   <h3 className="font-serif font-bold text-base text-stone-800">
                     No Programmes Match Filter
@@ -628,6 +672,19 @@ export default function SchedulePage({ onNavigateHome, onNavigateEvents, onNavig
                   <p className="text-xs text-stone-500">
                     Adjust your day tab, category filter, or search query to inspect confirmed programmes.
                   </p>
+                  {(activeDay !== 'all' || selectedCategory !== 'all' || searchQuery.trim() !== '') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveDay('all');
+                        setSelectedCategory('all');
+                        setSearchQuery('');
+                      }}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#A91F35] hover:bg-[#8E182B] text-white text-xs font-bold cursor-pointer shadow-xs"
+                    >
+                      Reset All Filters
+                    </button>
+                  )}
                 </div>
               ) : viewMode === 'calendar' ? (
                 /* CALENDAR VIEW: Multi-Column Day Columns & Time Grid (Desktop & Tablet) / Clean Stack (Mobile) */
