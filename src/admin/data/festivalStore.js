@@ -1018,23 +1018,31 @@ class FestivalStore {
     return changed;
   }
 
-  _mergeCloudScheduleArray(listKey, cloudSchedules = [], role = '', stageId = '') {
-    if (!Array.isArray(cloudSchedules) || cloudSchedules.length === 0) return false;
+  _mergeCloudScheduleArray(listKey, cloudSchedules = [], role = '', stageId = '', { authoritative = false } = {}) {
+    if (!Array.isArray(cloudSchedules)) return false;
+    if (!authoritative && cloudSchedules.length === 0) return false;
     const current = Array.isArray(this.data[listKey]) ? this.data[listKey] : [];
     const map = new Map(current.map(s => [s.id, s]));
+    const upperRole = String(role || '').toUpperCase();
+    const normScopeStageId = String(stageId || '').trim();
+    const remoteIds = new Set();
     let changed = false;
+
     cloudSchedules.forEach(cs => {
       if (!cs?.id) return;
-      if (role === 'STAGE_CONTROLLER' && stageId && cs.stageId !== stageId) return;
+      const csStageId = String(cs.stageId || '').trim();
+      if (upperRole === 'STAGE_CONTROLLER' && normScopeStageId && csStageId !== normScopeStageId) return;
+      remoteIds.add(cs.id);
       const prev = map.get(cs.id);
-      const mappedStageName = normalizeOfficialStageName(cs.stageName, cs.stageId);
-      const mappedVenue = normalizeOfficialStageName(cs.venue || mappedStageName, cs.stageId);
+      const mappedStageName = normalizeOfficialStageName(cs.stageName, csStageId);
+      const mappedVenue = normalizeOfficialStageName(cs.venue || mappedStageName, csStageId);
       const stageCtrl = (this.data.stageControllers || []).find(
-        sc => sc && ((cs.stageId && sc.stageId === cs.stageId) || (cs.controllerId && sc.id === cs.controllerId))
+        sc => sc && ((csStageId && String(sc.stageId || '').trim() === csStageId) || (cs.controllerId && sc.id === cs.controllerId))
       );
       const nextItem = {
         ...(prev || {}),
         ...cs,
+        stageId: csStageId || prev?.stageId || '',
         stageName: mappedStageName || cs.stageName,
         venue: mappedVenue || cs.venue,
         controllerId: stageCtrl?.id || cs.controllerId || '',
@@ -1049,6 +1057,18 @@ class FestivalStore {
         changed = true;
       }
     });
+
+    // When authoritative snapshot arrives for a Stage Controller, prune stale schedules
+    // that were reassigned to another stage or deleted in Firebase.
+    if (authoritative && upperRole === 'STAGE_CONTROLLER' && normScopeStageId) {
+      for (const [existingId, existingItem] of Array.from(map.entries())) {
+        if (String(existingItem?.stageId || '').trim() === normScopeStageId && !remoteIds.has(existingId)) {
+          map.delete(existingId);
+          changed = true;
+        }
+      }
+    }
+
     if (changed) {
       this.data[listKey] = Array.from(map.values());
       this.saveData();
@@ -1057,12 +1077,12 @@ class FestivalStore {
     return changed;
   }
 
-  _mergeCloudOffStageSchedules(cloudSchedules = [], role = '', stageId = '') {
-    return this._mergeCloudScheduleArray('offStageSchedules', cloudSchedules, role, stageId);
+  _mergeCloudOffStageSchedules(cloudSchedules = [], role = '', stageId = '', opts = {}) {
+    return this._mergeCloudScheduleArray('offStageSchedules', cloudSchedules, role, stageId, opts);
   }
 
-  _mergeCloudOnStageSchedules(cloudSchedules = [], role = '', stageId = '') {
-    return this._mergeCloudScheduleArray('onStageSchedules', cloudSchedules, role, stageId);
+  _mergeCloudOnStageSchedules(cloudSchedules = [], role = '', stageId = '', opts = {}) {
+    return this._mergeCloudScheduleArray('onStageSchedules', cloudSchedules, role, stageId, opts);
   }
 
   _mergeCloudOffStageAttendance(cloudAtt = [], role = '', stageId = '') {
@@ -1189,7 +1209,7 @@ class FestivalStore {
       this._mergeCloudStageControllers(ctrlRes.controllers);
     }
     if (offSchRes?.success && Array.isArray(offSchRes.schedules)) {
-      this._mergeCloudOffStageSchedules(offSchRes.schedules, role, stageId);
+      this._mergeCloudOffStageSchedules(offSchRes.schedules, role, stageId, { authoritative: isStageCtrl });
     }
     if (offAttRes?.success && Array.isArray(offAttRes.attendance)) {
       this._mergeCloudOffStageAttendance(offAttRes.attendance, role, stageId);
@@ -1205,6 +1225,26 @@ class FestivalStore {
 
     if (this._reconcileStagesAndOffStageSchedulesFromAssignments(this.data)) {
       this.saveData();
+    }
+
+    // Ensure every valid Admin/Convener Off Stage schedule missing from or out-of-sync with
+    // the canonical Firebase off_stage_schedules collection is pushed so Stage Controllers see 100% of them.
+    if (isAdminOrConv && offSchRes?.success && Array.isArray(offSchRes.schedules)) {
+      const remoteOffMap = new Map(offSchRes.schedules.map(s => [s.id, s]));
+      (this.data.offStageSchedules || []).forEach(localSch => {
+        if (!localSch?.id || !localSch?.stageId) return;
+        const remote = remoteOffMap.get(localSch.id);
+        if (
+          !remote ||
+          String(remote.stageId || '') !== String(localSch.stageId || '') ||
+          String(remote.date || '') !== String(localSch.date || '') ||
+          String(remote.startingTime || '') !== String(localSch.startingTime || '') ||
+          String(remote.reportingTime || '') !== String(localSch.reportingTime || '') ||
+          String(remote.controllerId || '') !== String(localSch.controllerId || '')
+        ) {
+          localSch.syncedToFirebase = false;
+        }
+      });
     }
 
     if (isAdminOrConv) {
@@ -1322,7 +1362,9 @@ class FestivalStore {
         }, noop);
 
         const unsubOffSchedules = subscribeToOffStageSchedules((cloudSchedules) => {
-          this._mergeCloudOffStageSchedules(cloudSchedules, role, resolvedScope.stageId);
+          this._mergeCloudOffStageSchedules(cloudSchedules, role, resolvedScope.stageId, {
+            authoritative: role === 'STAGE_CONTROLLER'
+          });
         }, noop, resolvedScope);
 
         const unsubOffAttendance = subscribeToOffStageAttendance((cloudAtt) => {

@@ -19,7 +19,8 @@ import {
   ArrowLeft,
   CheckSquare,
   X,
-  ShieldCheck
+  ShieldCheck,
+  RefreshCw
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
 import { normalizeOfficialTeamName } from '../../admin/data/scoringEngine';
@@ -93,6 +94,22 @@ export default function OffStageAttendanceManager({
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
   const [pdfResult, setPdfResult] = useState(null);
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [syncingCloud, setSyncingCloud] = useState(false);
+
+  const handleSyncFromFirebase = async () => {
+    if (!stageId || syncingCloud) return;
+    setSyncingCloud(true);
+    setErrorMsg('');
+    try {
+      await festivalStore.refreshOperationalCloudData(actorSession);
+      loadAttendanceData();
+      showToast('Synced latest scheduled programmes from Firebase.');
+    } catch (err) {
+      setErrorMsg(err?.message || 'Unable to sync schedules from Firebase.');
+    } finally {
+      setSyncingCloud(false);
+    }
+  };
 
   const showToast = (msg) => {
     setToast(msg);
@@ -459,6 +476,15 @@ export default function OffStageAttendanceManager({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={syncingCloud}
+                  onClick={handleSyncFromFirebase}
+                  className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 text-[#E6A916] ${syncingCloud ? 'animate-spin' : ''}`} />
+                  <span>{syncingCloud ? 'Syncing...' : 'Sync Schedules'}</span>
+                </button>
                 <button
                   type="button"
                   disabled={pdfBusy || (overview.sheets || []).length === 0}

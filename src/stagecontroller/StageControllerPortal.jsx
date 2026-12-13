@@ -32,15 +32,17 @@ export default function StageControllerPortal({ onNavigatePublic }) {
   const [selectedCompetitionId, setSelectedCompetitionId] = useState(null);
   const [refreshProfileKey, setRefreshProfileKey] = useState(0);
 
-  // Sync session to localStorage & scope Firebase listeners to assigned stage
+  // Sync session to localStorage, scope Firebase listeners, and hydrate live schedules for assigned stage
   useEffect(() => {
     if (session) {
       localStorage.setItem(STAGE_SESSION_KEY, JSON.stringify(session));
-      festivalStore.setCloudSyncScope({
+      const scope = {
         role: 'STAGE_CONTROLLER',
         stageId: session.stageId || '',
         controllerId: session.id || ''
-      });
+      };
+      festivalStore.setCloudSyncScope(scope);
+      festivalStore.refreshOperationalCloudData(scope).catch(() => {});
     } else {
       localStorage.removeItem(STAGE_SESSION_KEY);
       festivalStore.setCloudSyncScope({ role: 'PUBLIC' });
