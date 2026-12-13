@@ -4,9 +4,6 @@ import PageLoader from './components/PageLoader';
 import Navbar from './components/Navbar';
 import CinematicHero from './components/CinematicHero';
 import AboutSection from './components/AboutSection';
-import NuevaEraEditorialSection from './components/editorial/NuevaEraEditorialSection';
-import EditorialArticlePage from './components/editorial/EditorialArticlePage';
-import { getEditorialArticleBySlug } from './data/nuevaEraEditorialArticles';
 import FestivalNumbers from './components/FestivalNumbers';
 import FestivalCountdownStage from './components/FestivalCountdownStage';
 import FooterCinematic from './components/FooterCinematic';
@@ -73,19 +70,6 @@ export function isVerificationRoute(hash, path) {
   return false;
 }
 
-// Utility: Extract editorial article slug from #editorial/<slug> or /editorial/<slug>
-function extractEditorialSlug(hash, path) {
-  const h = (hash || '').toLowerCase();
-  const p = (path || '').toLowerCase();
-  if (h.startsWith('#editorial/')) {
-    return decodeURIComponent(h.slice('#editorial/'.length).split('?')[0]);
-  }
-  if (p.startsWith('/editorial/')) {
-    return decodeURIComponent(p.slice('/editorial/'.length).split('?')[0]);
-  }
-  return null;
-}
-
 export default function App() {
   const [loading, setLoading] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -99,14 +83,12 @@ export default function App() {
         hash.includes('previous') || hash.includes('dalenzia2k25') ||
         hash.includes('register') || hash.includes('verify') ||
         hash.includes('instagram') || hash.includes('community') || hash.includes('home') ||
-        hash.includes('editorial') ||
         path.includes('admin') || path.includes('developer') || path.includes('convener') ||
         path.includes('judge') || path.includes('teamleader') ||
         path.includes('student') || path.includes('stage') ||
         path.includes('previous') || path.includes('dalenzia2k25') ||
         path.includes('register') || path.includes('verify') ||
-        path.includes('instagram') || path.includes('community') ||
-        path.includes('editorial')
+        path.includes('instagram') || path.includes('community')
       ) {
         return false;
       }
@@ -123,18 +105,10 @@ export default function App() {
       setShowUpdateToast(true);
     });
   }, []);
-  const [activeEditorialSlug, setActiveEditorialSlug] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return extractEditorialSlug(window.location.hash, window.location.pathname);
-    }
-    return null;
-  });
-
   const [currentPage, setCurrentPage] = useState(() => {
     if (typeof window !== 'undefined') {
       const hash = window.location.hash.toLowerCase();
       const path = window.location.pathname.toLowerCase();
-      if (extractEditorialSlug(hash, path)) return 'editorial-article';
       if (isVerificationRoute(hash, path)) return 'verify';
       if (hash === '#previous' || hash === '#dalenzia2k25' || hash === '#2k25' || hash.startsWith('#2k25') || hash.startsWith('#previous') || path === '/previous' || path === '/dalenzia2k25') return 'previous';
       if (hash === '#stagedisplay' || hash === '#display' || path === '/stagedisplay' || path === '/display') return 'stagedisplay';
@@ -161,13 +135,6 @@ export default function App() {
     const handleHashChange = () => {
       const hash = window.location.hash.toLowerCase();
       const path = window.location.pathname.toLowerCase();
-
-      const editorialSlug = extractEditorialSlug(hash, path);
-      if (editorialSlug && getEditorialArticleBySlug(editorialSlug)) {
-        setActiveEditorialSlug(editorialSlug);
-        setCurrentPage('editorial-article');
-        return;
-      }
 
       // Public QR Participant Verification Route Guard (Supports #/verify, #verify, /verify, tokens, query params)
       if (isVerificationRoute(hash, path)) {
@@ -221,8 +188,7 @@ export default function App() {
         setCurrentPage('events');
       } else if (hash === '#countdown' || path === '/countdown') {
         setCurrentPage('countdown');
-      } else if (hash === '#home' || hash === '' || hash === '#editorial') {
-        setActiveEditorialSlug(null);
+      } else if (hash === '#home' || hash === '') {
         setCurrentPage('home');
       }
     };
@@ -235,27 +201,9 @@ export default function App() {
   }, []);
 
   const navigateToHome = () => {
-    setActiveEditorialSlug(null);
     setCurrentPage('home');
     window.location.hash = '#home';
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const openEditorialArticle = (article) => {
-    if (!article?.slug) return;
-    setActiveEditorialSlug(article.slug);
-    setCurrentPage('editorial-article');
-    window.location.hash = `#editorial/${article.slug}`;
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const backToEditorial = () => {
-    setActiveEditorialSlug(null);
-    setCurrentPage('home');
-    window.location.hash = '#editorial';
-    setTimeout(() => {
-      document.getElementById('editorial')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 80);
   };
 
   const navigateToRegister = () => {
@@ -418,15 +366,6 @@ export default function App() {
           onNavigateHome={navigateToHome}
           onNavigateRegister={navigateToRegister}
         />
-      ) : currentPage === 'editorial-article' && getEditorialArticleBySlug(activeEditorialSlug) ? (
-        <>
-          <EditorialArticlePage
-            article={getEditorialArticleBySlug(activeEditorialSlug)}
-            onBackToEditorial={backToEditorial}
-            onSelectArticle={openEditorialArticle}
-          />
-          <FooterCinematic />
-        </>
       ) : currentPage === 'help' || currentPage === 'help-resources' ? (
         <>
           <HelpResourcesPage onNavigateHome={navigateToHome} />
@@ -441,9 +380,6 @@ export default function App() {
 
             {/* Section 04: About Dalenzia & Nueva Era Theme Concept */}
             <AboutSection />
-
-            {/* Section 04B: NUEVA ERA – The Editorial & Knowledge Reading Section */}
-            <NuevaEraEditorialSection onOpenArticle={openEditorialArticle} />
 
             {/* Section 05: Dimensional Statistics with Animated Counters */}
             <FestivalNumbers />
