@@ -509,7 +509,7 @@ const rawCharterDefinitions = [
   { id: 'PRG-GEN-11', code: 'GEN-11', itemNo: '11', name: 'Ideal Speech', classification: 'Stage', category: 'General', type: 'Individual', requiredMembers: null, eligibility: 'NAJMOVA & HIKMORA', eligibleTeamIds: ['team-1', 'team-2'], order: 74 },
   { id: 'PRG-GEN-12', code: 'GEN-12', itemNo: '12', name: 'Collage', classification: 'Off Stage', category: 'General', type: 'Group', requiredMembers: 4, eligibility: 'NAJMOVA & HIKMORA', eligibleTeamIds: ['team-1', 'team-2'], order: 75 },
   { id: 'PRG-GEN-13', code: 'GEN-13', itemNo: '13', name: 'Khutba', classification: 'Stage', category: 'General', type: 'Individual', requiredMembers: null, eligibility: 'NAJMOVA & HIKMORA', eligibleTeamIds: ['team-1', 'team-2'], order: 76 },
-  { id: 'PRG-GEN-14', code: 'GEN-14', itemNo: '14', name: 'Talk Master Arabic', classification: 'Stage', category: 'General', type: 'Group', requiredMembers: 2, allowTwoTeamEntries: true, eligibility: 'NAJMOVA & HIKMORA', eligibleTeamIds: ['team-1', 'team-2'], order: 77 }
+  { id: 'PRG-GEN-14', code: 'GEN-14', itemNo: '14', name: 'Talk Master Arabic', classification: 'Stage', category: 'General', type: 'Group', requiredMembers: 1, eligibility: 'NAJMOVA & HIKMORA', eligibleTeamIds: ['team-1', 'team-2'], order: 77 }
 ];
 
 export const OFFICIAL_CHARTER_PROGRAMMES = rawCharterDefinitions.map(p => ({

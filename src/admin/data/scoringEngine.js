@@ -464,12 +464,9 @@ export function validateParticipantRegistration({
 
   // Team quota & official member capacity checks within this competition
   const teamId = student.teamId;
-  const isTalkMaster = isTalkMasterArabicProgramme(competition);
-  const isGeneralGroup = taxonomy.competitionCategory === 'GENERAL' && isGroup && !isTalkMaster;
+  const isGeneralGroup = taxonomy.competitionCategory === 'GENERAL' && isGroup;
   const limits = getStudentEntryLimits(stuCat, scoringConfig);
-  const maxEntriesPerTeam = isTalkMaster
-    ? 2
-    : isGeneralGroup
+  const maxEntriesPerTeam = isGeneralGroup
     ? 1
     : (Number(competition.maxEntriesPerTeam) > 0
         ? Number(competition.maxEntriesPerTeam)

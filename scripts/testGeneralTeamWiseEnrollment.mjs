@@ -67,7 +67,7 @@ const beforeNonGeneralCount = (festivalStore.getStudentProgrammeAllocations() ||
 
 const syncRes = await festivalStore.syncOfficialGeneralTeamEnrollments({ role: 'MAIN_ADMIN', name: 'Main Admin' });
 assert.equal(syncRes.success, true, `Sync errors: ${JSON.stringify(syncRes.errors)}`);
-assert.equal(syncRes.totalOfficialRecords, 50, '9 group leaders + 12 individuals + 4 talk master = 25 per team x 2 = 50 records');
+assert.equal(syncRes.totalOfficialRecords, 44, '10 group leaders (incl. Talk Master Arabic) + 12 individuals = 22 per team x 2 = 44 records');
 
 const afterNonGeneralCount = (festivalStore.getStudentProgrammeAllocations() || []).filter(
   a => !String(a.programmeId || '').startsWith('PRG-GEN-')
@@ -86,9 +86,9 @@ assert.ok(hikmora && najmova);
 for (const team of [hikmora, najmova]) {
   assert.equal(team.offStage.length, 3);
   assert.equal(team.onStage.length, 11);
-  assert.equal(team.summary.totalGroupEntries, 11, `${team.name}: 9 single-leader group items + 2 Talk Master team entries = 11`);
+  assert.equal(team.summary.totalGroupEntries, 10, `${team.name}: 10 single-leader group items (1 entry per team, incl. Talk Master Arabic) = 10`);
   assert.equal(team.summary.totalIndividualEntries, 12, `${team.name}: 4 individual items x 3 scholars = 12`);
-  assert.equal(team.summary.totalParticipantRecords, 25, `${team.name}: 9 + 12 + 4 = 25 records`);
+  assert.equal(team.summary.totalParticipantRecords, 22, `${team.name}: 10 + 12 = 22 records`);
   for (const p of team.programmes) {
     for (const pt of p.teamParticipants) {
       assert.equal(pt.teamId, team.teamId, `Cross-team leak detected in ${p.id}: ${pt.studentId}`);
@@ -96,22 +96,24 @@ for (const team of [hikmora, najmova]) {
   }
 }
 
-// Verify exact HIKMORA Group Leaders & Talk Master Arabic pairs
+// Verify exact HIKMORA Group Leaders & Talk Master Arabic (1 Group Entry per team)
 assert.equal(hikmora.programmes.find(p => p.id === 'PRG-GEN-01').groupLeader.leaderStudentId, 'STU-1005'); // Hashim
 assert.equal(hikmora.programmes.find(p => p.id === 'PRG-GEN-12').groupLeader.leaderStudentId, 'STU-1008'); // Irfan Edayyur
 assert.equal(hikmora.programmes.find(p => p.id === 'PRG-GEN-02').groupLeader.leaderStudentId, 'STU-1020'); // Athif
 assert.equal(hikmora.programmes.find(p => p.id === 'PRG-GEN-08').groupLeader.leaderStudentId, 'STU-1006'); // Aslam Sha
-const hikTm = hikmora.programmes.find(p => p.id === 'PRG-GEN-14').talkMasterTeams;
-assert.deepEqual(hikTm[0].members.map(m => m.studentId).sort(), ['STU-1043', 'STU-1045']); // Sinan Edakkara & Abdul Haq
-assert.deepEqual(hikTm[1].members.map(m => m.studentId).sort(), ['STU-1016', 'STU-1019']); // Rayyan Razi & Aflah AK
+const hikTmProg = hikmora.programmes.find(p => p.id === 'PRG-GEN-14');
+assert.equal(hikTmProg.teamParticipants.length, 1, 'Talk Master Arabic must have strictly 1 Group Entry for HIKMORA');
+assert.equal(hikTmProg.groupLeader.leaderStudentId, 'STU-1043'); // Sinan Edakkara
+assert.equal(hikTmProg.groupPoints.first, 15);
 
-// Verify exact NAJMOVA Group Leaders & Talk Master Arabic pairs
+// Verify exact NAJMOVA Group Leaders & Talk Master Arabic (1 Group Entry per team)
 assert.equal(najmova.programmes.find(p => p.id === 'PRG-GEN-01').groupLeader.leaderStudentId, 'STU-1001'); // Noufal
 assert.equal(najmova.programmes.find(p => p.id === 'PRG-GEN-12').groupLeader.leaderStudentId, 'STU-1001'); // Noufal
 assert.equal(najmova.programmes.find(p => p.id === 'PRG-GEN-08').groupLeader.leaderStudentId, 'STU-1001'); // Noufal
-const najTm = najmova.programmes.find(p => p.id === 'PRG-GEN-14').talkMasterTeams;
-assert.deepEqual(najTm[0].members.map(m => m.studentId).sort(), ['STU-1017', 'STU-1018']); // Aflah Tirur & Anshid T
-assert.deepEqual(najTm[1].members.map(m => m.studentId).sort(), ['STU-1032', 'STU-1042']); // Sayyid Dilbar & Yaseen
+const najTmProg = najmova.programmes.find(p => p.id === 'PRG-GEN-14');
+assert.equal(najTmProg.teamParticipants.length, 1, 'Talk Master Arabic must have strictly 1 Group Entry for NAJMOVA');
+assert.equal(najTmProg.groupLeader.leaderStudentId, 'STU-1018'); // Aflah Tirur
+assert.equal(najTmProg.groupPoints.first, 15);
 
 console.log('ALL GENERAL PROGRAMMES TEAM-WISE ENROLLMENT TESTS PASSED!');
 process.exit(0);

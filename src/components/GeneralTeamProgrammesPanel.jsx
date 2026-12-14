@@ -56,7 +56,7 @@ export default function GeneralTeamProgrammesPanel({
             badgeIcon: team.badgeIcon,
             teamParticipants: prog.teamParticipants || [],
             groupLeader: prog.groupLeader || null,
-            talkMasterTeams: prog.talkMasterTeams || []
+            groupPoints: prog.groupPoints || { first: 15, second: 10, third: 5, awardedPoints: 0, rank: null, isPublished: false }
           });
         }
       }
@@ -112,6 +112,7 @@ export default function GeneralTeamProgrammesPanel({
 
   const renderTeamBlock = (prog, t) => {
     const isCrimson = t.teamId === 'team-2';
+    const gp = t.groupPoints || { first: 15, second: 10, third: 5, awardedPoints: 0, rank: null, isPublished: false };
     return (
       <div
         key={t.teamId}
@@ -127,37 +128,24 @@ export default function GeneralTeamProgrammesPanel({
             style={{ color: isCrimson ? '#A91F35' : '#8A5A00' }}
           >
             <span>{t.badgeIcon}</span>
-            <span>{t.displayTitle}</span>
-            <span className="font-semibold opacity-75">· {t.leader}</span>
+            <span>{t.name}</span>
           </span>
-          <span className="text-[10px] font-bold text-stone-500">
-            {t.teamParticipants.length} enrolled
-          </span>
+          {prog.isGroup ? (
+            <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-white border border-stone-200 text-stone-700">
+              {gp.isPublished && gp.awardedPoints > 0
+                ? `${gp.awardedPoints} pts${gp.rank ? ` (#${gp.rank})` : ''}`
+                : `Group Points: ${gp.first}/${gp.second}/${gp.third}`}
+            </span>
+          ) : (
+            <span className="text-[10px] font-bold text-stone-500">
+              {t.teamParticipants.length} enrolled
+            </span>
+          )}
         </div>
 
-        {prog.isTalkMaster ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-            {(t.talkMasterTeams || []).map((slot) => (
-              <div
-                key={slot.entryIndex}
-                className="rounded-lg bg-white border border-stone-200/80 px-2.5 py-1.5 text-xs"
-              >
-                <div className="font-bold text-[10px] uppercase tracking-wider text-stone-500">
-                  {slot.label}
-                </div>
-                {slot.members.length === 0 ? (
-                  <div className="text-[11px] text-stone-400 italic mt-0.5">Not assigned</div>
-                ) : (
-                  <div className="font-semibold text-stone-900 mt-0.5">
-                    {slot.members.map((m) => `${m.name} (${m.chestNo})`).join(' & ')}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        ) : prog.isGroup ? (
+        {prog.isGroup ? (
           t.groupLeader ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-white rounded-lg px-2.5 py-1.5 border border-stone-200/80">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-white rounded-lg px-2.5 py-2 border border-stone-200/80">
               <span className="font-semibold text-stone-800 inline-flex items-center gap-1.5">
                 <UserCheck className="w-3.5 h-3.5 shrink-0" style={{ color: t.colorHex }} />
                 <span>
@@ -165,13 +153,13 @@ export default function GeneralTeamProgrammesPanel({
                   <strong>{t.groupLeader.leaderName || t.groupLeader.name}</strong>
                 </span>
               </span>
-              <span className="font-mono text-[10px] text-stone-500">
-                {t.groupLeader.leaderChestNo || t.groupLeader.chestNo} · 1 Team Entry
+              <span className="text-[10px] font-bold text-stone-500">
+                1 Group Entry
               </span>
             </div>
           ) : (
             <div className="text-[11px] text-stone-400 italic">
-              No Group Leader enrolled for {t.name}.
+              No Group Leader assigned for {t.name}.
             </div>
           )
         ) : t.teamParticipants.length === 0 ? (
@@ -212,18 +200,14 @@ export default function GeneralTeamProgrammesPanel({
               </span>
               <span
                 className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                  prog.isTalkMaster
-                    ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
-                    : prog.isGroup
+                  prog.isGroup
                     ? 'bg-[#A91F35]/10 text-[#A91F35] border-[#A91F35]/25'
                     : 'bg-emerald-50 text-emerald-800 border-emerald-200'
                 }`}
               >
-                {prog.isTalkMaster
-                  ? 'Talk Master · 2 Team Entries per Team'
-                  : prog.isGroup
-                  ? 'Group · Leader Only (15/10/5)'
-                  : 'Individual (5/3/1)'}
+                {prog.isGroup
+                  ? 'Group · 1 Entry per Team (15/10/5 pts)'
+                  : 'Individual (5/3/1 pts)'}
               </span>
             </div>
             <h5 className="text-sm sm:text-base font-bold text-stone-900 mt-1">
@@ -283,7 +267,7 @@ export default function GeneralTeamProgrammesPanel({
               General Programmes — HIKMORA (حكمة) &amp; NAJMOVA (نجم)
             </h3>
             <p className="text-xs text-stone-600">
-              Enroll from one unified list just like Sub Junior, Junior, and Senior. Teams are automatically separated inside each programme (1 Group Leader per team for Group items; team-specific entries for Individual &amp; Talk Master).
+              Group Items require only Team Name + 1 Group Leader Name + Group Points (15/10/5 awarded once per team — including Talk Master Arabic). Individual Items preserve student-level entries.
             </p>
           </div>
 

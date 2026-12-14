@@ -43,7 +43,7 @@ export const OFFICIAL_GENERAL_PROGRAMME_TYPES = {
   'PRG-GEN-10': { code: 'GEN-10', name: 'Vayal', classification: 'Stage', type: 'Individual', maxEntriesPerTeam: 3 },
   'PRG-GEN-11': { code: 'GEN-11', name: 'Ideal Speech', classification: 'Stage', type: 'Individual', maxEntriesPerTeam: 3 },
   'PRG-GEN-13': { code: 'GEN-13', name: 'Khutba', classification: 'Stage', type: 'Individual', maxEntriesPerTeam: 3 },
-  'PRG-GEN-14': { code: 'GEN-14', name: 'Talk Master Arabic', classification: 'Stage', type: 'Group', maxEntriesPerTeam: 2, allowTwoTeamEntries: true }
+  'PRG-GEN-14': { code: 'GEN-14', name: 'Talk Master Arabic', classification: 'Stage', type: 'Group', maxEntriesPerTeam: 1 }
 };
 
 export const OFFICIAL_GENERAL_TEAM_ENROLLMENTS = {
@@ -64,14 +64,7 @@ export const OFFICIAL_GENERAL_TEAM_ENROLLMENTS = {
     { programmeId: 'PRG-GEN-10', mode: 'individual', studentIds: ['STU-1008', 'STU-1021', 'STU-1015'] },
     { programmeId: 'PRG-GEN-11', mode: 'individual', studentIds: ['STU-1005', 'STU-1008', 'STU-1011'] },
     { programmeId: 'PRG-GEN-13', mode: 'individual', studentIds: ['STU-1008', 'STU-1006', 'STU-1015'] },
-    {
-      programmeId: 'PRG-GEN-14',
-      mode: 'talk_master_pairs',
-      entries: [
-        { entryIndex: 1, label: 'Team 1', studentIds: ['STU-1043', 'STU-1045'] }, // Sinan Edakkara & Abdul Haq
-        { entryIndex: 2, label: 'Team 2', studentIds: ['STU-1016', 'STU-1019'] }  // Rayyan Razi & Aflah A.K.
-      ]
-    }
+    { programmeId: 'PRG-GEN-14', mode: 'group_leader', studentId: 'STU-1043', label: 'Sinan Edakkara', entryIndex: 1 }
   ],
 
   // TEAM 2: NAJMOVA (نجم) – NOUFAL (Gold, team-1)
@@ -91,14 +84,7 @@ export const OFFICIAL_GENERAL_TEAM_ENROLLMENTS = {
     { programmeId: 'PRG-GEN-10', mode: 'individual', studentIds: ['STU-1001', 'STU-1003', 'STU-1013'] },
     { programmeId: 'PRG-GEN-11', mode: 'individual', studentIds: ['STU-1003', 'STU-1013', 'STU-1002'] },
     { programmeId: 'PRG-GEN-13', mode: 'individual', studentIds: ['STU-1001', 'STU-1003', 'STU-1013'] },
-    {
-      programmeId: 'PRG-GEN-14',
-      mode: 'talk_master_pairs',
-      entries: [
-        { entryIndex: 1, label: 'Team 1', studentIds: ['STU-1018', 'STU-1017'] }, // Aflah Tirur & Anshid T
-        { entryIndex: 2, label: 'Team 2', studentIds: ['STU-1032', 'STU-1042'] }  // Sayyid Dilbar & Yaseen
-      ]
-    }
+    { programmeId: 'PRG-GEN-14', mode: 'group_leader', studentId: 'STU-1018', label: 'Aflah Tirur', entryIndex: 1 }
   ]
 };
 
