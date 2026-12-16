@@ -7,6 +7,7 @@ import {
 import { festivalStore } from '../admin/data/festivalStore';
 import { ID_CARD_CONFIG } from '../config/idCardConfig';
 import { fetchStudentsFromFirebase } from '../firebase/firebaseService';
+import OfficialResultPosterGrid from '../components/OfficialResultPosterGrid';
 
 /**
  * Robust URL parameter parser supporting all historical and current QR URL structures:
@@ -104,9 +105,13 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
   const [participant, setParticipant] = useState(null);
   const [scheduleData, setScheduleData] = useState({
     today: [],
+    onStage: [],
+    offStage: [],
+    general: [],
     allCompetitions: []
   });
   const [results, setResults] = useState([]);
+  const [studentPosters, setStudentPosters] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorTitle, setErrorTitle] = useState('');
   const [error, setError] = useState(null);
@@ -114,6 +119,24 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
   useEffect(() => {
     loadParticipant();
   }, []);
+
+  // Keep published results & personal result posters live-synced with festivalStore
+  useEffect(() => {
+    if (!participant?.id) return undefined;
+    const syncStudentResults = () => {
+      try {
+        setResults(festivalStore.getStudentPublishedResults(participant.id) || []);
+        setStudentPosters(festivalStore.getStudentPublishedResultPosters(participant) || []);
+      } catch {
+        // non-fatal
+      }
+    };
+    syncStudentResults();
+    const unsub = festivalStore.subscribe(syncStudentResults);
+    return () => {
+      if (typeof unsub === 'function') unsub();
+    };
+  }, [participant]);
 
   const loadParticipant = async () => {
     setIsLoading(true);
@@ -169,11 +192,11 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
         }
 
         if (chestParam && idParam) {
-          if (!byChest && !byId) return { candidate: null, mismatch: false };
-          if (byChest && byId && byChest.id !== byId.id) {
+          if (!byChest || !byId) return { candidate: null, mismatch: true };
+          if (byChest.id !== byId.id) {
             return { candidate: null, mismatch: true };
           }
-          return { candidate: byChest || byId, mismatch: false };
+          return { candidate: byChest, mismatch: false };
         }
 
         return { candidate: byChest || byId, mismatch: false };
@@ -260,13 +283,34 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
         return s === 'completed' || s === 'concluded' || s === 'evaluated';
       });
 
+      // Separate On-Stage, Off-Stage, and General Programmes cleanly
+      const isGeneralItem = (comp) => {
+        const cat = String(comp.category || comp.competitionCategory || '').toLowerCase();
+        const code = String(comp.code || comp.competitionCode || '').toUpperCase();
+        return cat.includes('general') || code.startsWith('GEN');
+      };
+      const isOffStageItem = (comp) => {
+        const cls = String(comp.classification || comp.format || '').toLowerCase();
+        const code = String(comp.code || comp.competitionCode || '').toUpperCase();
+        return cls.includes('off') || code.includes('OFF');
+      };
+
+      const general = studentCompetitions.filter((c) => isGeneralItem(c));
+      const nonGeneral = studentCompetitions.filter((c) => !isGeneralItem(c));
+      const offStage = nonGeneral.filter((c) => isOffStageItem(c));
+      const onStage = nonGeneral.filter((c) => !isOffStageItem(c));
+
       setScheduleData({
         today,
         upcoming,
         previous,
+        onStage,
+        offStage,
+        general,
         allCompetitions: studentCompetitions
       });
       setResults(studentResults);
+      setStudentPosters(festivalStore.getStudentPublishedResultPosters(foundStudent) || []);
 
     } catch (err) {
       console.error('Participant verification error:', err);
@@ -429,12 +473,12 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
               )}
             </div>
 
-            {/* SECTION 2: Enrolled Competitions & Schedule */}
-            <div className="bg-white rounded-3xl p-6 border border-stone-200/90 shadow-sm space-y-4">
+            {/* SECTION 2: Enrolled Competitions — Separated On-Stage, Off-Stage & General */}
+            <div className="bg-white rounded-3xl p-6 border border-stone-200/90 shadow-sm space-y-5">
               <div className="flex items-center justify-between pb-3 border-b border-stone-100">
                 <div className="flex items-center gap-2">
                   <Calendar className="w-5 h-5 text-[#E5A91A]" />
-                  <h2 className="text-base font-black text-stone-900">Enrolled Competitions & Schedule</h2>
+                  <h2 className="text-base font-black text-stone-900">Enrolled Programmes &amp; Schedule</h2>
                 </div>
                 <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-stone-100 text-stone-600">
                   {scheduleData.allCompetitions.length} Enrolled
@@ -442,20 +486,105 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
               </div>
 
               {scheduleData.allCompetitions.length > 0 ? (
-                <div className="space-y-3">
-                  {scheduleData.allCompetitions.map((comp, idx) => (
-                    <div key={idx} className="p-4 rounded-2xl bg-stone-50/70 border border-stone-200 flex items-center justify-between gap-3 text-xs">
-                      <div>
-                        <div className="font-bold text-stone-900">{comp.title || comp.name || comp.competitionTitle}</div>
-                        <div className="text-[11px] text-stone-500 mt-0.5">
-                          Stage: <strong>{comp.venue || comp.stage || 'To Be Announced'}</strong> • {comp.date || '21, 22, 23 DEC 2026'} ({comp.time || 'Scheduled'})
-                        </div>
-                      </div>
-                      <span className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-stone-200 text-stone-700">
-                        {comp.type || 'Confirmed'}
+                <div className="space-y-5">
+                  {/* On-Stage Programmes */}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-black uppercase tracking-wider text-[#A91F35]">
+                        On-Stage Programmes
+                      </span>
+                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-[#A91F35]/10 text-[#A91F35]">
+                        {(scheduleData.onStage || []).length}
                       </span>
                     </div>
-                  ))}
+                    {(scheduleData.onStage || []).length > 0 ? (
+                      <div className="space-y-2">
+                        {scheduleData.onStage.map((comp, idx) => (
+                          <div key={`on-${idx}`} className="p-3.5 rounded-2xl bg-[#FAF7F0] border border-[#A91F35]/15 flex items-center justify-between gap-3 text-xs">
+                            <div className="min-w-0">
+                              <div className="font-bold text-stone-900 truncate">{comp.title || comp.name || comp.competitionTitle}</div>
+                              <div className="text-[11px] text-stone-500 mt-0.5">
+                                Stage: <strong>{comp.venue || comp.stage || 'To Be Announced'}</strong> • {comp.date || 'Dec 21–23, 2026'} {comp.time ? `(${comp.time})` : ''}
+                              </div>
+                            </div>
+                            <span className="shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-[#A91F35] text-white">
+                              On Stage
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="p-3 rounded-xl bg-stone-50 text-[11px] text-stone-500">
+                        No On-Stage programmes enrolled.
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Off-Stage Programmes */}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-black uppercase tracking-wider text-amber-800">
+                        Off-Stage Programmes
+                      </span>
+                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">
+                        {(scheduleData.offStage || []).length}
+                      </span>
+                    </div>
+                    {(scheduleData.offStage || []).length > 0 ? (
+                      <div className="space-y-2">
+                        {scheduleData.offStage.map((comp, idx) => (
+                          <div key={`off-${idx}`} className="p-3.5 rounded-2xl bg-amber-50/50 border border-amber-200/80 flex items-center justify-between gap-3 text-xs">
+                            <div className="min-w-0">
+                              <div className="font-bold text-stone-900 truncate">{comp.title || comp.name || comp.competitionTitle}</div>
+                              <div className="text-[11px] text-stone-500 mt-0.5">
+                                Venue: <strong>{comp.venue || comp.stage || 'To Be Announced'}</strong> • {comp.date || 'Pre-Festival Schedule'} {comp.time ? `(${comp.time})` : ''}
+                              </div>
+                            </div>
+                            <span className="shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-[#E6A916] text-[#4B0B16]">
+                              Off Stage
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="p-3 rounded-xl bg-stone-50 text-[11px] text-stone-500">
+                        No Off-Stage programmes enrolled.
+                      </div>
+                    )}
+                  </div>
+
+                  {/* General Programmes (Separate Section) */}
+                  <div className="space-y-2.5 pt-2 border-t border-stone-100">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-black uppercase tracking-wider text-stone-800">
+                        General Programmes
+                      </span>
+                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-stone-200 text-stone-800">
+                        {(scheduleData.general || []).length}
+                      </span>
+                    </div>
+                    {(scheduleData.general || []).length > 0 ? (
+                      <div className="space-y-2">
+                        {scheduleData.general.map((comp, idx) => (
+                          <div key={`gen-${idx}`} className="p-3.5 rounded-2xl bg-stone-50 border border-stone-200 flex items-center justify-between gap-3 text-xs">
+                            <div className="min-w-0">
+                              <div className="font-bold text-stone-900 truncate">{comp.title || comp.name || comp.competitionTitle}</div>
+                              <div className="text-[11px] text-stone-500 mt-0.5">
+                                {comp.type || 'General'} • Venue: <strong>{comp.venue || comp.stage || 'To Be Announced'}</strong> {comp.date ? `• ${comp.date}` : ''}
+                              </div>
+                            </div>
+                            <span className="shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-stone-800 text-white">
+                              General
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="p-3 rounded-xl bg-stone-50 text-[11px] text-stone-500">
+                        No General Programmes enrolled.
+                      </div>
+                    )}
+                  </div>
                 </div>
               ) : (
                 <div className="py-8 text-center bg-stone-50 rounded-2xl border border-dashed border-stone-200 space-y-1">
@@ -558,6 +687,26 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
                   Competition results are verified and published live by the judging committee after stage completion.
                 </div>
               )}
+            </div>
+
+            {/* SECTION 4: My Result Posters (Strictly Scoped to Verified Student) */}
+            <div className="bg-white rounded-3xl p-6 border border-stone-200/90 shadow-sm space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-stone-100">
+                <div className="flex items-center gap-2">
+                  <Award className="w-5 h-5 text-[#A91F35]" />
+                  <h2 className="text-base font-black text-stone-900">My Result Posters</h2>
+                </div>
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#A91F35]/10 text-[#A91F35]">
+                  {studentPosters.length} {studentPosters.length === 1 ? 'Poster' : 'Posters'}
+                </span>
+              </div>
+
+              <OfficialResultPosterGrid
+                posters={studentPosters}
+                compact
+                emptyTitle="No Personal Result Posters Yet"
+                emptyDescription="Once your competition results are officially verified and published, your personalized 1080 × 1440 px result posters will appear here for viewing and download."
+              />
             </div>
 
             {/* Festival Security Footer Stamp */}

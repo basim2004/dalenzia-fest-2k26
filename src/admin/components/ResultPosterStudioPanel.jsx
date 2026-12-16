@@ -255,6 +255,46 @@ export default function ResultPosterStudioPanel({ posters = [], onToast }) {
     []
   );
 
+  // Automatically render live 1080x1440 thumbnails for newly published or updated posters
+  useEffect(() => {
+    let cancelled = false;
+    const autoRender = async () => {
+      for (const item of publishedProgrammes) {
+        if (cancelled) return;
+        const ver = item.poster?.version || item.poster?.publishedAtIso || '1';
+        const existing = generatedMap[item.compId];
+        if (existing && existing.templateId === item.templateId && existing.version === ver) {
+          continue;
+        }
+        try {
+          const payload = buildPosterDataPayload(item.poster, item.comp, item.resultNumber);
+          const dataUrl = await renderResultPosterToDataUrl({
+            templateId: item.templateId,
+            data: payload
+          });
+          if (cancelled) return;
+          setGeneratedMap((prev) => ({
+            ...prev,
+            [item.compId]: {
+              dataUrl,
+              templateId: item.templateId,
+              version: ver,
+              generatedAt: new Date().toISOString()
+            }
+          }));
+        } catch {
+          // non-fatal thumbnail fallback
+        }
+      }
+    };
+    if (publishedProgrammes.length > 0) {
+      autoRender();
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [publishedProgrammes]);
+
   const handleOpenPreview = async (item, overrideTemplateId = null) => {
     if (!item?.isPublished) return;
     const tplId = overrideTemplateId || item.templateId;
@@ -656,6 +696,11 @@ export default function ResultPosterStudioPanel({ posters = [], onToast }) {
                       <div className="text-[11px] font-semibold text-stone-500">
                         {item.category} · {item.type}
                       </div>
+                      {item.isPublished && item.poster?.publishedAt && (
+                        <div className="text-[10px] font-medium text-emerald-700">
+                          Generated: {item.poster.publishedAt}
+                        </div>
+                      )}
 
                       {/* Per-Programme Template Selector */}
                       <div className="pt-1 flex items-center gap-1.5">

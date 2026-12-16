@@ -144,7 +144,7 @@ export default function TeamLeaderPortal({ onNavigatePublic }) {
       ) : activeModule === 'gallery' ? (
         <TeamLeaderGallery />
       ) : activeModule === 'posters' ? (
-        <TeamLeaderPosters />
+        <TeamLeaderPosters teamId={teamId} leaderSession={leaderSession} />
       ) : activeModule === 'reports' ? (
         <TeamLeaderReports teamId={teamId} />
       ) : activeModule === 'helpdesk' ? (

@@ -4319,6 +4319,42 @@ class FestivalStore {
       });
     }
 
+    const formattedFirst = formatPrize(p1);
+    const formattedSecond = formatPrize(p2);
+    const formattedThird = formatPrize(p3);
+    const podiumEntries = [formattedFirst, formattedSecond, formattedThird].filter(Boolean);
+
+    const resolvedTemplateIds = ['r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8'];
+    let savedTplMap = {};
+    if (typeof window !== 'undefined') {
+      try {
+        savedTplMap = JSON.parse(localStorage.getItem('dalenzia_2k26_result_poster_templates_v1') || '{}') || {};
+      } catch {
+        savedTplMap = {};
+      }
+    }
+    const existingPublishedCount = (this.data.resultPosters || []).filter(
+      (p) => p && p.isPublished !== false && String(p.status || '').toLowerCase() !== 'cancelled'
+    ).length;
+    const autoResultNumber = poster?.resultNumber || existingPublishedCount + 1;
+    const autoTemplateId =
+      poster?.templateId ||
+      savedTplMap[assignment.competitionId] ||
+      savedTplMap[assignment.id] ||
+      resolvedTemplateIds[(Math.max(1, Number(assignment.order || autoResultNumber)) - 1) % resolvedTemplateIds.length];
+
+    const winnerStudentIds = Array.from(
+      new Set(
+        podiumEntries.flatMap((entry) => [
+          entry.studentId,
+          ...(Array.isArray(entry.memberIds) ? entry.memberIds : [])
+        ]).filter(Boolean)
+      )
+    );
+    const winnerTeams = Array.from(
+      new Set(podiumEntries.map((entry) => entry.teamName).filter(Boolean))
+    );
+
     const posterData = {
       id: poster ? poster.id : `POS-${((this.data.resultPosters || []).length + 1).toString().padStart(2, '0')}`,
       competitionId: assignment.competitionId,
@@ -4336,6 +4372,13 @@ class FestivalStore {
       publishedBy: actor.name,
       publishedByRole: actor.role,
       templateStyle: 'editorial_crimson',
+      templateId: autoTemplateId,
+      resultNumber: autoResultNumber,
+      posterWidth: 1080,
+      posterHeight: 1440,
+      posterGeneratedAt: nowIso,
+      winnerStudentIds,
+      winnerTeams,
       status: 'Published',
       isPublished: true,
       version: nextVersion,
@@ -4344,9 +4387,9 @@ class FestivalStore {
       versionHistory: prevVersionHistory,
       revertedAt: null,
       revertReason: null,
-      firstPrize: formatPrize(p1),
-      secondPrize: formatPrize(p2),
-      thirdPrize: formatPrize(p3)
+      firstPrize: formattedFirst,
+      secondPrize: formattedSecond,
+      thirdPrize: formattedThird
     };
 
     posterData.podium = {
@@ -19796,6 +19839,118 @@ class FestivalStore {
   }
 
   // =========================================================================
+  // ROLE-SCOPED OFFICIAL RESULT POSTER QUERIES (TEAM LEADER & STUDENT / QR)
+  // =========================================================================
+  _normalizeTeamKey(val) {
+    const raw = String(val || '').trim().toUpperCase();
+    if (!raw) return '';
+    if (raw === 'TEAM-1' || raw === 'TEAM 1' || raw.includes('NAJMOVA') || raw.includes('VICTORIA') || raw.includes('DAZZLERS') || raw.includes('NOUFAL')) {
+      return 'NAJMOVA';
+    }
+    if (raw === 'TEAM-2' || raw === 'TEAM 2' || raw.includes('HIKMORA') || raw.includes('PHOENIX') || raw.includes('DYNAMOS') || raw.includes('IRFAN') || raw.includes('HASHIM')) {
+      return 'HIKMORA';
+    }
+    return raw;
+  }
+
+  getTeamPublishedResultPosters(teamIdOrName) {
+    const targetTeam = this._normalizeTeamKey(teamIdOrName);
+    if (!targetTeam) return [];
+
+    const published = this.getPublishedResultPosters({ includeUnpublished: false });
+    const totalCount = published.length;
+
+    return published
+      .map((poster, idx) => {
+        const slots = [
+          { rank: 1, label: '1st Place', prize: poster.firstPrize || poster.podium?.first },
+          { rank: 2, label: '2nd Place', prize: poster.secondPrize || poster.podium?.second },
+          { rank: 3, label: '3rd Place', prize: poster.thirdPrize || poster.podium?.third }
+        ];
+        const matchingSlots = slots.filter(({ prize }) => {
+          if (!prize) return false;
+          const prizeTeam = this._normalizeTeamKey(prize.teamId || prize.teamName || prize.team);
+          return prizeTeam === targetTeam;
+        });
+
+        if (matchingSlots.length === 0) return null;
+
+        return {
+          ...poster,
+          resultNumber: poster.resultNumber || (totalCount - idx),
+          matchedPositions: matchingSlots.map((s) => ({
+            rank: s.rank,
+            label: s.label,
+            winnerName: s.prize?.name || '',
+            teamName: targetTeam,
+            points: s.prize?.points ?? null
+          }))
+        };
+      })
+      .filter(Boolean);
+  }
+
+  getStudentPublishedResultPosters(studentOrId) {
+    if (!studentOrId) return [];
+    const studentObj =
+      typeof studentOrId === 'string'
+        ? (this.data.registeredStudents || []).find(
+            (s) => s && (s.id === studentOrId || String(s.chestNo || '').toLowerCase() === studentOrId.toLowerCase())
+          ) || { id: studentOrId }
+        : studentOrId;
+
+    const targetId = String(studentObj.id || studentObj.studentId || '').trim().toLowerCase();
+    const targetChest = String(studentObj.chestNo || '').replace(/^C-?/i, '').trim().toLowerCase();
+    const targetName = String(studentObj.name || studentObj.fullName || '').trim().toLowerCase();
+
+    if (!targetId && !targetChest) return [];
+
+    const matchesStudent = (prize) => {
+      if (!prize) return false;
+      const pId = String(prize.studentId || '').trim().toLowerCase();
+      const pChest = String(prize.chestNo || '').replace(/^C-?/i, '').trim().toLowerCase();
+      const memberIds = Array.isArray(prize.memberIds)
+        ? prize.memberIds.map((m) => String(m || '').trim().toLowerCase())
+        : [];
+      const memberNames = Array.isArray(prize.memberNames)
+        ? prize.memberNames.map((m) => String(m || '').trim().toLowerCase())
+        : [];
+
+      if (targetId && (pId === targetId || memberIds.includes(targetId))) return true;
+      if (targetChest && pChest && pChest === targetChest) return true;
+      if (targetName && memberNames.includes(targetName)) return true;
+      return false;
+    };
+
+    const published = this.getPublishedResultPosters({ includeUnpublished: false });
+    const totalCount = published.length;
+
+    return published
+      .map((poster, idx) => {
+        const slots = [
+          { rank: 1, label: '1st Place', prize: poster.firstPrize || poster.podium?.first },
+          { rank: 2, label: '2nd Place', prize: poster.secondPrize || poster.podium?.second },
+          { rank: 3, label: '3rd Place', prize: poster.thirdPrize || poster.podium?.third }
+        ];
+        const matchingSlots = slots.filter(({ prize }) => matchesStudent(prize));
+        if (matchingSlots.length === 0) return null;
+
+        return {
+          ...poster,
+          resultNumber: poster.resultNumber || (totalCount - idx),
+          matchedPositions: matchingSlots.map((s) => ({
+            rank: s.rank,
+            label: s.label,
+            winnerName: s.prize?.name || studentObj.name || '',
+            teamName: this._normalizeTeamKey(s.prize?.teamId || s.prize?.teamName || studentObj.teamName),
+            points: s.prize?.points ?? null
+          }))
+        };
+      })
+      .filter(Boolean);
+  }
+
+  // =========================================================================
   // EPHEMERAL DEMO TEST PROGRAMME (#79) — ONE-CLICK ADD & ONE-CLICK DELETE
   // Strictly isolated from the 78 official programmes for live result testing.
   // =========================================================================
@@ -19960,6 +20115,13 @@ class FestivalStore {
       publishedBy: actorName,
       publishedByRole: 'MAIN_ADMIN',
       templateStyle: 'editorial_crimson',
+      templateId: 'r1',
+      resultNumber: (this.data.resultPosters || []).filter((p) => p && p.isPublished !== false).length + 1,
+      posterWidth: 1080,
+      posterHeight: 1440,
+      posterGeneratedAt: nowIso,
+      winnerStudentIds: [participants[0].studentId, participants[1].studentId, participants[2].studentId].filter(Boolean),
+      winnerTeams: Array.from(new Set([participants[0].teamName, participants[1].teamName, participants[2].teamName].filter(Boolean))),
       status: 'Published',
       isPublished: true,
       isDemoTestProgramme: true,

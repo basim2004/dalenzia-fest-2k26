@@ -166,7 +166,7 @@ export default function StudentPortal({ onNavigatePublic }) {
         <StudentGallery />
       )}
       {activeModule === 'posters' && (
-        <StudentPosters />
+        <StudentPosters studentSession={studentSession} />
       )}
       {activeModule === 'reports' && (
         <StudentReports studentSession={studentSession} />

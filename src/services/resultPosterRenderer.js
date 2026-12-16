@@ -232,15 +232,19 @@ export function loadMetropolisFonts() {
     { weight: '600', file: 'Metropolis-SemiBold.otf' },
     { weight: '700', file: 'Metropolis-Bold.otf' },
     { weight: '800', file: 'Metropolis-ExtraBold.otf' },
-    { weight: '900', file: 'Metropolis-Black.otf' }
+    { family: 'Metropolis', weight: '900', file: 'Metropolis-Black.otf', format: 'opentype' },
+    { family: 'Montserrat', weight: '400', file: 'Montserrat-Regular.ttf', format: 'truetype' },
+    { family: 'Montserrat', weight: '600', file: 'Montserrat-SemiBold.ttf', format: 'truetype' },
+    { family: 'Montserrat', weight: '700', file: 'Montserrat-Bold.ttf', format: 'truetype' },
+    { family: 'Montserrat', weight: '800', file: 'Montserrat-ExtraBold.ttf', format: 'truetype' }
   ];
 
   fontsLoadPromise = Promise.all(
     defs.map(async (d) => {
       try {
         const ff = new FontFace(
-          'Metropolis',
-          `url(/assets/result-posters/fonts/${d.file}) format("opentype")`,
+          d.family || 'Metropolis',
+          `url(/assets/result-posters/fonts/${d.file}) format("${d.format || 'opentype'}")`,
           { weight: d.weight, style: 'normal' }
         );
         const loaded = await ff.load();
