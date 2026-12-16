@@ -1,0 +1,673 @@
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import {
+  Image as ImageIcon,
+  Download,
+  Printer,
+  Eye,
+  RefreshCw,
+  CheckCircle2,
+  Sparkles,
+  Search,
+  Layers,
+  Package,
+  X,
+  Loader2,
+  AlertCircle
+} from 'lucide-react';
+import { festivalStore } from '../data/festivalStore';
+import {
+  POSTER_WIDTH,
+  POSTER_HEIGHT,
+  RESULT_POSTER_TEMPLATES,
+  getSavedTemplateMap,
+  saveProgrammeTemplateChoice,
+  resolveTemplateForProgramme,
+  buildPosterDataPayload,
+  renderResultPosterToDataUrl,
+  downloadResultPosterPng,
+  printResultPosterPng,
+  downloadBatchResultPostersZip
+} from '../../services/resultPosterRenderer';
+
+export default function ResultPosterStudioPanel({ posters = [], onToast }) {
+  const [competitions, setCompetitions] = useState(() =>
+    festivalStore.getCompetitions({ sortBy: 'order', sortOrder: 'asc' })
+  );
+  const [templateMap, setTemplateMap] = useState(() => getSavedTemplateMap());
+  const [selectedGalleryTemplateId, setSelectedGalleryTemplateId] = useState('r1');
+  const [programmeFilter, setProgrammeFilter] = useState('published'); // 'published' | 'all'
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Generated poster preview cache: { [programmeId]: { dataUrl, templateId, generatedAt } }
+  const [generatedMap, setGeneratedMap] = useState({});
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState({ done: 0, total: 0 });
+  const [batchZipBusy, setBatchZipBusy] = useState(false);
+  const [busyCompId, setBusyCompId] = useState('');
+
+  // Full Preview Modal
+  const [previewModal, setPreviewModal] = useState(null); // { comp, poster, resultNumber, templateId, dataUrl }
+  const [previewRendering, setPreviewRendering] = useState(false);
+
+  useEffect(() => {
+    const sync = () => {
+      setCompetitions(festivalStore.getCompetitions({ sortBy: 'order', sortOrder: 'asc' }));
+    };
+    const unsub = festivalStore.subscribe(sync);
+    return () => unsub();
+  }, []);
+
+  // Map published posters cleanly to official 78 programmes (1 poster per published programme, deduplicated)
+  const publishedByCompId = useMemo(() => {
+    const map = new Map();
+    const sorted = [...(posters || [])].sort(
+      (a, b) => new Date(a.publishedAt || 0).getTime() - new Date(b.publishedAt || 0).getTime()
+    );
+    sorted.forEach((p, idx) => {
+      if (!p) return;
+      const cid = p.competitionId || p.id;
+      if (!cid || map.has(cid)) return;
+      map.set(cid, {
+        poster: p,
+        resultNumber: p.resultNumber || idx + 1
+      });
+    });
+    return map;
+  }, [posters]);
+
+  // All 78 official programmes enriched with published result status + assigned template
+  const enrichedProgrammes = useMemo(() => {
+    return (competitions || []).map((comp, idx) => {
+      const compId = comp.competitionId || comp.id;
+      const pubEntry =
+        publishedByCompId.get(compId) ||
+        publishedByCompId.get(comp.id) ||
+        Array.from(publishedByCompId.values()).find(
+          (v) => v.poster?.competitionCode && v.poster.competitionCode === (comp.competitionCode || comp.code)
+        ) ||
+        null;
+      const assignedTpl = resolveTemplateForProgramme(compId, idx, templateMap);
+      return {
+        comp,
+        compId,
+        code: comp.competitionCode || comp.code || `PRG-${idx + 1}`,
+        title: comp.competitionTitle || comp.title || comp.name || 'Programme',
+        category: comp.category || 'Students',
+        type: comp.type || 'Individual',
+        isPublished: Boolean(pubEntry),
+        poster: pubEntry?.poster || null,
+        resultNumber: pubEntry?.resultNumber || idx + 1,
+        templateId: assignedTpl.id,
+        templateName: assignedTpl.shortName
+      };
+    });
+  }, [competitions, publishedByCompId, templateMap]);
+
+  const publishedProgrammes = useMemo(
+    () => enrichedProgrammes.filter((p) => p.isPublished),
+    [enrichedProgrammes]
+  );
+
+  const visibleProgrammes = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return enrichedProgrammes.filter((p) => {
+      if (programmeFilter === 'published' && !p.isPublished) return false;
+      if (categoryFilter !== 'all' && String(p.category).toLowerCase() !== categoryFilter.toLowerCase()) {
+        return false;
+      }
+      if (q) {
+        return (
+          p.title.toLowerCase().includes(q) ||
+          p.code.toLowerCase().includes(q) ||
+          p.category.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [enrichedProgrammes, programmeFilter, categoryFilter, searchQuery]);
+
+  const handleAssignTemplate = useCallback(
+    (compId, templateId) => {
+      const next = saveProgrammeTemplateChoice(compId, templateId);
+      setTemplateMap({ ...next });
+      // Clear cached preview for this programme so Regenerate/Preview uses the new template immediately
+      setGeneratedMap((prev) => {
+        if (!prev[compId]) return prev;
+        const copy = { ...prev };
+        delete copy[compId];
+        return copy;
+      });
+    },
+    []
+  );
+
+  const handleRenderSingle = useCallback(
+    async (item, overrideTemplateId = null) => {
+      if (!item?.isPublished || !item?.poster) return null;
+      const tplId = overrideTemplateId || item.templateId;
+      const payload = buildPosterDataPayload(item.poster, item.comp, item.resultNumber);
+      const dataUrl = await renderResultPosterToDataUrl({ templateId: tplId, data: payload });
+      setGeneratedMap((prev) => ({
+        ...prev,
+        [item.compId]: {
+          dataUrl,
+          templateId: tplId,
+          generatedAt: new Date().toISOString()
+        }
+      }));
+      return { dataUrl, payload, templateId: tplId };
+    },
+    []
+  );
+
+  const handleOpenPreview = async (item, overrideTemplateId = null) => {
+    if (!item?.isPublished) return;
+    const tplId = overrideTemplateId || item.templateId;
+    setPreviewRendering(true);
+    setPreviewModal({
+      item,
+      templateId: tplId,
+      dataUrl: generatedMap[item.compId]?.templateId === tplId ? generatedMap[item.compId].dataUrl : null
+    });
+    try {
+      const rendered = await handleRenderSingle(item, tplId);
+      if (rendered) {
+        setPreviewModal({
+          item,
+          templateId: tplId,
+          dataUrl: rendered.dataUrl
+        });
+      }
+    } catch (err) {
+      onToast?.(err?.message || 'Unable to render poster preview.');
+    } finally {
+      setPreviewRendering(false);
+    }
+  };
+
+  const handleDownloadSingle = async (item, overrideTemplateId = null) => {
+    if (!item?.isPublished || !item?.poster) return;
+    setBusyCompId(item.compId);
+    try {
+      const tplId = overrideTemplateId || item.templateId;
+      const payload = buildPosterDataPayload(item.poster, item.comp, item.resultNumber);
+      const res = await downloadResultPosterPng({ templateId: tplId, data: payload });
+      onToast?.(`Downloaded ${res.filename} (${POSTER_WIDTH}×${POSTER_HEIGHT} px)`);
+    } catch (err) {
+      onToast?.(err?.message || 'Failed to download PNG poster.');
+    } finally {
+      setBusyCompId('');
+    }
+  };
+
+  const handlePrintSingle = async (item, overrideTemplateId = null) => {
+    if (!item?.isPublished || !item?.poster) return;
+    setBusyCompId(item.compId);
+    try {
+      const tplId = overrideTemplateId || item.templateId;
+      const payload = buildPosterDataPayload(item.poster, item.comp, item.resultNumber);
+      await printResultPosterPng({ templateId: tplId, data: payload });
+    } catch (err) {
+      onToast?.(err?.message || 'Unable to open print window.');
+    } finally {
+      setBusyCompId('');
+    }
+  };
+
+  const handleGenerateAllPosters = async () => {
+    if (publishedProgrammes.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    setBulkProgress({ done: 0, total: publishedProgrammes.length });
+    try {
+      for (let i = 0; i < publishedProgrammes.length; i += 1) {
+        await handleRenderSingle(publishedProgrammes[i]);
+        setBulkProgress({ done: i + 1, total: publishedProgrammes.length });
+      }
+      onToast?.(`Generated ${publishedProgrammes.length} official 1080×1440 result poster(s).`);
+    } catch (err) {
+      onToast?.(err?.message || 'Bulk poster generation encountered an error.');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleDownloadAllZip = async () => {
+    if (publishedProgrammes.length === 0 || batchZipBusy) return;
+    setBatchZipBusy(true);
+    setBulkProgress({ done: 0, total: publishedProgrammes.length });
+    try {
+      const batchItems = publishedProgrammes.map((item) => ({
+        programmeId: item.compId,
+        templateId: item.templateId,
+        data: buildPosterDataPayload(item.poster, item.comp, item.resultNumber)
+      }));
+      const res = await downloadBatchResultPostersZip(batchItems, (done, total) => {
+        setBulkProgress({ done, total });
+      });
+      onToast?.(`Batch downloaded ${res.count} posters (${res.filename}).`);
+    } catch (err) {
+      onToast?.(err?.message || 'Failed to create batch ZIP.');
+    } finally {
+      setBatchZipBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* ================================================================= */}
+      {/* HEADER & BULK GENERATION BAR                                      */}
+      {/* ================================================================= */}
+      <div className="rounded-3xl bg-gradient-to-r from-[#7A1426] via-[#A91F35] to-[#6D1121] text-white p-5 sm:p-6 shadow-md border border-[#E6A916]/35 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[0.22em] text-[#E6A916]">
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>8 OFFICIAL TEMPLATES · {competitions.length} PROGRAMMES · {POSTER_WIDTH}×{POSTER_HEIGHT} PX</span>
+          </div>
+          <h2 className="text-xl font-serif font-black tracking-tight">
+            Official Result Poster Studio
+          </h2>
+          <p className="text-xs text-[#F7F3E9]/85">
+            Assign any of the 8 original DALENZIA templates per programme, preview exact 1080×1440 px Metropolis-typeset posters, and export individual or batch PNGs.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={publishedProgrammes.length === 0 || bulkBusy}
+            onClick={handleGenerateAllPosters}
+            className="px-4 py-2.5 rounded-xl bg-[#E6A916] hover:bg-[#d89c0e] text-[#4B0B16] text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shadow-xs"
+          >
+            {bulkBusy ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Generating ({bulkProgress.done}/{bulkProgress.total})</span>
+              </>
+            ) : (
+              <>
+                <Layers className="w-3.5 h-3.5" />
+                <span>Generate All Result Posters ({publishedProgrammes.length})</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            disabled={publishedProgrammes.length === 0 || batchZipBusy}
+            onClick={handleDownloadAllZip}
+            className="px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+          >
+            {batchZipBusy ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#E6A916]" />
+                <span>Packing ZIP ({bulkProgress.done}/{bulkProgress.total})</span>
+              </>
+            ) : (
+              <>
+                <Package className="w-3.5 h-3.5 text-[#E6A916]" />
+                <span>Batch Download ZIP</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* ================================================================= */}
+      {/* 8 ORIGINAL POSTER TEMPLATES GALLERY (r1 – r8)                     */}
+      {/* ================================================================= */}
+      <div className="rounded-3xl bg-[#FAF7F0] border border-[#A91F35]/15 p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-serif font-black text-stone-900 flex items-center gap-2">
+              <ImageIcon className="w-4 h-4 text-[#A91F35]" />
+              <span>Original Result Poster Templates (8 Designs · 1080×1440)</span>
+            </h3>
+            <p className="text-[11px] text-stone-600 mt-0.5">
+              Select a template to inspect, or assign templates individually to any of the {competitions.length} official programmes below.
+            </p>
+          </div>
+          <span className="px-3 py-1 rounded-full bg-white border border-[#E6A916]/50 text-[11px] font-bold text-[#A91F35]">
+            Active Gallery Selection: {RESULT_POSTER_TEMPLATES.find((t) => t.id === selectedGalleryTemplateId)?.name}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
+          {RESULT_POSTER_TEMPLATES.map((tpl) => {
+            const isSelected = selectedGalleryTemplateId === tpl.id;
+            return (
+              <button
+                key={tpl.id}
+                type="button"
+                onClick={() => setSelectedGalleryTemplateId(tpl.id)}
+                className={`group text-left rounded-2xl overflow-hidden border-2 transition-all cursor-pointer bg-white ${
+                  isSelected
+                    ? 'border-[#A91F35] ring-2 ring-[#E6A916]/60 shadow-md scale-[1.02]'
+                    : 'border-stone-200 hover:border-[#A91F35]/50'
+                }`}
+              >
+                <div className="relative aspect-[3/4] w-full bg-stone-100 overflow-hidden">
+                  <img
+                    src={tpl.previewUrl}
+                    alt={tpl.name}
+                    loading="lazy"
+                    className="w-full h-full object-cover"
+                  />
+                  {isSelected && (
+                    <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-[#A91F35] text-white flex items-center justify-center shadow">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    </span>
+                  )}
+                </div>
+                <div className="px-2 py-1.5 text-center">
+                  <div className="text-[10px] font-extrabold text-stone-800 truncate">{tpl.shortName}</div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* ================================================================= */}
+      {/* 78 OFFICIAL PROGRAMMES TEMPLATE ASSIGNMENT & POSTER CONTROLS      */}
+      {/* ================================================================= */}
+      <div className="rounded-3xl bg-white border border-stone-200 shadow-2xs p-5 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-stone-100">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setProgrammeFilter('published')}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
+                programmeFilter === 'published'
+                  ? 'bg-[#A91F35] text-white'
+                  : 'bg-[#F7F3E9] text-stone-700 hover:bg-stone-200'
+              }`}
+            >
+              Published Results ({publishedProgrammes.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setProgrammeFilter('all')}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
+                programmeFilter === 'all'
+                  ? 'bg-[#A91F35] text-white'
+                  : 'bg-[#F7F3E9] text-stone-700 hover:bg-stone-200'
+              }`}
+            >
+              All {competitions.length} Official Programmes
+            </button>
+
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="px-3 py-1.5 rounded-xl bg-stone-50 border border-stone-200 text-xs font-bold text-stone-700"
+            >
+              <option value="all">All Categories</option>
+              <option value="Sub Junior">Sub Junior</option>
+              <option value="Junior">Junior</option>
+              <option value="Senior">Senior</option>
+              <option value="General">General</option>
+            </select>
+          </div>
+
+          <div className="relative w-full md:w-64">
+            <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              autoComplete="off"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search programme or code..."
+              className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-stone-50 border border-stone-200 text-xs font-medium text-stone-800 focus:outline-none focus:border-[#A91F35]"
+            />
+          </div>
+        </div>
+
+        {visibleProgrammes.length === 0 ? (
+          <div className="p-10 text-center bg-[#F7F3E9]/60 rounded-2xl border border-dashed border-stone-300 space-y-2">
+            <AlertCircle className="w-8 h-8 text-[#A91F35]/50 mx-auto" />
+            <h4 className="text-sm font-serif font-bold text-stone-800">
+              {programmeFilter === 'published' && publishedProgrammes.length === 0
+                ? 'No Published Results Yet'
+                : 'No Programmes Match Your Filter'}
+            </h4>
+            <p className="text-xs text-stone-500 max-w-md mx-auto">
+              {programmeFilter === 'published' && publishedProgrammes.length === 0
+                ? 'Switch to "All Official Programmes" to pre-assign poster templates to any of the 78 programmes. Posters will automatically populate once results are officially published.'
+                : 'Try clearing your search or changing the category filter.'}
+            </p>
+            {programmeFilter === 'published' && publishedProgrammes.length === 0 && (
+              <button
+                type="button"
+                onClick={() => setProgrammeFilter('all')}
+                className="mt-1 px-4 py-2 rounded-full bg-[#A91F35] text-white text-xs font-bold cursor-pointer"
+              >
+                Assign Templates Across All {competitions.length} Programmes
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {visibleProgrammes.map((item) => {
+              const cached = generatedMap[item.compId];
+              const isBusy = busyCompId === item.compId;
+              const previewImg =
+                cached?.templateId === item.templateId
+                  ? cached.dataUrl
+                  : RESULT_POSTER_TEMPLATES.find((t) => t.id === item.templateId)?.previewUrl;
+
+              return (
+                <div
+                  key={item.compId}
+                  className="rounded-2xl border border-stone-200 hover:border-[#A91F35]/40 bg-[#FAF7F0]/50 p-4 flex flex-col justify-between gap-3 transition-all"
+                >
+                  <div className="flex items-start gap-3">
+                    {/* 3:4 Mini Poster Thumbnail */}
+                    <div
+                      onClick={() => item.isPublished && handleOpenPreview(item)}
+                      className={`w-20 shrink-0 aspect-[3/4] rounded-xl overflow-hidden border border-stone-200 bg-white shadow-2xs ${
+                        item.isPublished ? 'cursor-pointer hover:ring-2 hover:ring-[#A91F35]' : ''
+                      }`}
+                    >
+                      <img src={previewImg} alt={item.title} className="w-full h-full object-cover" />
+                    </div>
+
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-[10px] font-extrabold px-2 py-0.5 rounded bg-white border border-stone-200 text-[#A91F35]">
+                          {item.code}
+                        </span>
+                        <span
+                          className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                            item.isPublished
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-stone-200 text-stone-600'
+                          }`}
+                        >
+                          {item.isPublished ? `Result #${String(item.resultNumber).padStart(2, '0')}` : 'Awaiting Result'}
+                        </span>
+                      </div>
+
+                      <h4 className="text-sm font-bold text-stone-900 leading-snug line-clamp-2">
+                        {item.title}
+                      </h4>
+                      <div className="text-[11px] font-semibold text-stone-500">
+                        {item.category} · {item.type}
+                      </div>
+
+                      {/* Per-Programme Template Selector */}
+                      <div className="pt-1 flex items-center gap-1.5">
+                        <select
+                          value={item.templateId}
+                          onChange={(e) => handleAssignTemplate(item.compId, e.target.value)}
+                          className="flex-1 px-2.5 py-1.5 rounded-lg bg-white border border-stone-200 text-[11px] font-bold text-stone-800 focus:outline-none focus:border-[#A91F35]"
+                        >
+                          {RESULT_POSTER_TEMPLATES.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.name}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => handleAssignTemplate(item.compId, selectedGalleryTemplateId)}
+                          title="Apply currently selected gallery template"
+                          className="px-2 py-1.5 rounded-lg bg-[#F7F3E9] hover:bg-[#E6A916]/30 border border-[#E6A916]/40 text-[10px] font-extrabold text-[#A91F35] cursor-pointer shrink-0"
+                        >
+                          Use {selectedGalleryTemplateId.toUpperCase()}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Poster Actions (Enabled for Published Programmes) */}
+                  <div className="pt-2 border-t border-stone-200/70 flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={!item.isPublished || isBusy}
+                      onClick={() => handleOpenPreview(item)}
+                      className="flex-1 py-1.5 px-2.5 rounded-xl bg-white hover:bg-[#F7F3E9] border border-[#A91F35]/25 text-[#A91F35] text-[11px] font-bold inline-flex items-center justify-center gap-1 disabled:opacity-40 cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Preview</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!item.isPublished || isBusy}
+                      onClick={() => handleDownloadSingle(item)}
+                      className="flex-1 py-1.5 px-2.5 rounded-xl bg-[#A91F35] hover:bg-[#8E182B] text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 disabled:opacity-40 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>PNG</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!item.isPublished || isBusy}
+                      onClick={() => handlePrintSingle(item)}
+                      title="Print 1080×1440 Poster"
+                      className="py-1.5 px-2.5 rounded-xl bg-white hover:bg-stone-100 border border-stone-200 text-stone-700 text-[11px] font-bold inline-flex items-center justify-center disabled:opacity-40 cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!item.isPublished || isBusy}
+                      onClick={() => handleRenderSingle(item)}
+                      title="Regenerate poster from latest published result"
+                      className="py-1.5 px-2.5 rounded-xl bg-white hover:bg-stone-100 border border-stone-200 text-stone-700 text-[11px] font-bold inline-flex items-center justify-center disabled:opacity-40 cursor-pointer"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isBusy ? 'animate-spin' : ''}`} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* ================================================================= */}
+      {/* FULL-RESOLUTION 1080x1440 POSTER PREVIEW MODAL                    */}
+      {/* ================================================================= */}
+      {previewModal && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6">
+          <div className="bg-white rounded-3xl max-w-4xl w-full max-h-[92vh] overflow-hidden shadow-2xl border border-[#A91F35]/20 flex flex-col">
+            <div className="px-5 py-3.5 bg-[#A91F35] text-white flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#E6A916]">
+                  1080 × 1440 PX OFFICIAL RESULT POSTER PREVIEW
+                </div>
+                <h3 className="font-serif font-bold text-sm sm:text-base truncate">
+                  Result #{String(previewModal.item.resultNumber).padStart(2, '0')} — {previewModal.item.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewModal(null)}
+                className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-[#F7F3E9] grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Exact 3:4 Rendered Canvas Image */}
+              <div className="lg:col-span-7 flex justify-center">
+                <div className="w-full max-w-[420px] aspect-[3/4] rounded-2xl overflow-hidden shadow-xl border border-stone-300 bg-white flex items-center justify-center">
+                  {previewRendering || !previewModal.dataUrl ? (
+                    <div className="flex flex-col items-center gap-2 text-[#A91F35]">
+                      <Loader2 className="w-7 h-7 animate-spin" />
+                      <span className="text-xs font-bold">Rendering 1080×1440 PNG...</span>
+                    </div>
+                  ) : (
+                    <img
+                      src={previewModal.dataUrl}
+                      alt={previewModal.item.title}
+                      className="w-full h-full object-contain"
+                    />
+                  )}
+                </div>
+              </div>
+
+              {/* Quick Template Switcher & Export Controls */}
+              <div className="lg:col-span-5 space-y-4">
+                <div className="rounded-2xl bg-white border border-stone-200 p-4 space-y-3">
+                  <div className="text-xs font-extrabold uppercase tracking-wider text-[#A91F35]">
+                    Switch Template (Instant Preview)
+                  </div>
+                  <div className="grid grid-cols-4 gap-2">
+                    {RESULT_POSTER_TEMPLATES.map((tpl) => {
+                      const active = previewModal.templateId === tpl.id;
+                      return (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          onClick={() => {
+                            handleAssignTemplate(previewModal.item.compId, tpl.id);
+                            handleOpenPreview(previewModal.item, tpl.id);
+                          }}
+                          className={`rounded-xl overflow-hidden border-2 cursor-pointer ${
+                            active ? 'border-[#A91F35] ring-2 ring-[#E6A916]/60' : 'border-stone-200'
+                          }`}
+                        >
+                          <img src={tpl.previewUrl} alt={tpl.shortName} className="w-full aspect-[3/4] object-cover" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-white border border-stone-200 p-4 space-y-2.5">
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadSingle(previewModal.item, previewModal.templateId)}
+                    className="w-full py-2.5 px-4 rounded-xl bg-[#A91F35] hover:bg-[#8E182B] text-white text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                  >
+                    <Download className="w-4 h-4 text-[#E6A916]" />
+                    <span>Download PNG (1080 × 1440 px)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handlePrintSingle(previewModal.item, previewModal.templateId)}
+                    className="w-full py-2.5 px-4 rounded-xl bg-[#F7F3E9] hover:bg-[#E6A916]/25 border border-[#A91F35]/20 text-[#A91F35] text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Printer className="w-4 h-4" />
+                    <span>Print Poster</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenPreview(previewModal.item, previewModal.templateId)}
+                    className="w-full py-2 px-4 rounded-xl bg-white hover:bg-stone-50 border border-stone-200 text-stone-700 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Regenerate from Latest Published Data</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

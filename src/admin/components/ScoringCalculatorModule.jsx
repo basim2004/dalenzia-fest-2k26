@@ -7,6 +7,7 @@ import {
   History, RotateCcw, Edit2, CheckCheck
 } from 'lucide-react';
 import { festivalStore } from '../data/festivalStore';
+import ResultPosterStudioPanel from './ResultPosterStudioPanel';
 import { generateChampionsReportPdf } from '../../services/dalenziaPdfReportService';
 import MarksConfigurationTab from './MarksConfigurationTab';
 import DemoResultCleanupModal from '../../components/DemoResultCleanupModal';
@@ -915,103 +916,11 @@ export default function ScoringCalculatorModule({ activeSection }) {
       {/* TAB 4: OFFICIAL RESULT PUBLISHING & POSTERS */}
       {/* ========================================================================= */}
       {activeTab === 'publishing' && (
-        <div className="bg-white rounded-3xl border border-stone-200/80 shadow-sm p-6 space-y-6">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-stone-100">
-            <div>
-              <h2 className="text-lg font-bold text-stone-900">Official Result Posters Gallery</h2>
-              <p className="text-xs text-stone-600 mt-0.5">
-                Archived high-resolution award posters generated from verified adjudication marksheets.
-              </p>
-            </div>
-            <button
-              onClick={() => window.print()}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#A91F35] text-white text-xs font-bold hover:bg-[#851627] transition-all"
-            >
-              <Printer className="w-4 h-4" />
-              Print Batch Posters
-            </button>
+        <div className="space-y-6">
+          <ResultPosterStudioPanel posters={posters} onToast={showToast} />
+          <div className="bg-white rounded-3xl border border-stone-200/80 shadow-sm p-6">
+            {renderCategoryChampionsCards()}
           </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {posters.map((poster) => (
-              <div
-                key={poster.id}
-                className="p-5 rounded-3xl border-2 border-amber-500/20 bg-gradient-to-br from-stone-900 via-stone-900 to-black text-white relative shadow-xl overflow-hidden flex flex-col justify-between"
-                style={{ minHeight: '380px' }}
-              >
-                <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-[#A91F35] via-[#E6A916] to-[#A91F35]" />
-
-                <div>
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="w-6 h-6 rounded-lg bg-amber-400 text-stone-900 flex items-center justify-center font-black text-[10px]">
-                        DF
-                      </div>
-                      <div>
-                        <div className="text-[10px] font-black uppercase tracking-wider text-amber-400">DALENZIA FEST 2K26</div>
-                        <div className="text-[8px] tracking-widest text-stone-400 uppercase font-sans">OFFICIAL RESULT BULLETIN</div>
-                      </div>
-                    </div>
-                    <span className="px-2 py-0.5 rounded text-[9px] font-black tracking-widest uppercase bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                      VERIFIED
-                    </span>
-                  </div>
-
-                  <div className="mt-4">
-                    <span className="font-mono text-[10px] text-amber-400 font-bold">{poster.competitionCode}</span>
-                    <h3 className="text-base font-bold text-white mt-0.5 line-clamp-1">{poster.competitionTitle}</h3>
-                    <p className="text-[10px] text-stone-400">{poster.venue}</p>
-                  </div>
-
-                  {/* Podium Laureates Strip */}
-                  <div className="mt-4 space-y-2 pt-3 border-t border-white/10 text-xs">
-                    {poster.firstPrize && (
-                      <div className="p-2 rounded-xl bg-white/5 border border-amber-400/30 flex items-center justify-between">
-                        <div>
-                          <div className="font-bold text-amber-300">🥇 1st: {poster.firstPrize.name}</div>
-                          <div className="text-[10px] text-stone-300">{poster.firstPrize.chestNo} • {poster.firstPrize.teamName}</div>
-                        </div>
-                        <span className="font-mono font-bold text-xs text-amber-400">+{poster.firstPrize.points} pts</span>
-                      </div>
-                    )}
-                    {poster.secondPrize && (
-                      <div className="p-2 rounded-xl bg-white/5 border border-stone-500/30 flex items-center justify-between">
-                        <div>
-                          <div className="font-bold text-stone-200">🥈 2nd: {poster.secondPrize.name}</div>
-                          <div className="text-[10px] text-stone-300">{poster.secondPrize.chestNo} • {poster.secondPrize.teamName}</div>
-                        </div>
-                        <span className="font-mono font-bold text-xs text-stone-300">+{poster.secondPrize.points} pts</span>
-                      </div>
-                    )}
-                    {poster.thirdPrize && (
-                      <div className="p-2 rounded-xl bg-white/5 border border-amber-600/30 flex items-center justify-between">
-                        <div>
-                          <div className="font-bold text-amber-200/80">🥉 3rd: {poster.thirdPrize.name}</div>
-                          <div className="text-[10px] text-stone-300">{poster.thirdPrize.chestNo} • {poster.thirdPrize.teamName}</div>
-                        </div>
-                        <span className="font-mono font-bold text-xs text-amber-200/80">+{poster.thirdPrize.points} pts</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-[10px] text-stone-400">
-                  <span>Published: {poster.publishedAt}</span>
-                  <button
-                    onClick={() => {
-                      setActivePoster(poster);
-                      setIsPosterModalOpen(true);
-                    }}
-                    className="font-bold text-amber-400 hover:underline"
-                  >
-                    Full Poster &rarr;
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {renderCategoryChampionsCards()}
         </div>
       )}
 

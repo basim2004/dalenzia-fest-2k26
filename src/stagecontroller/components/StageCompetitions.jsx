@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import {
-  Trophy, Sparkles, Volume2, Hash, Clock,
-  Calendar, MapPin, Users, CheckCircle2, AlertCircle,
-  Play, Pause, Check, X, ShieldCheck, ChevronRight
+  Sparkles, Clock,
+  Calendar, Users, CheckCircle2,
+  ShieldCheck
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
 
@@ -14,9 +14,7 @@ export default function StageCompetitions({
   onNavigate, 
   onNavigateTab, 
   onLaunchDraw, 
-  onLaunchCalling, 
-  onSelectCompForDraw, 
-  onSelectCompForCalling 
+  onSelectCompForDraw
 }) {
   const [competitions, setCompetitions] = useState([]);
   const [toast, setToast] = useState('');
@@ -32,11 +30,6 @@ export default function StageCompetitions({
     if (onLaunchDraw) onLaunchDraw(compId);
     else if (onSelectCompForDraw) onSelectCompForDraw(compId);
     handleNav('draw');
-  };
-  const handleCalling = (compId) => {
-    if (onLaunchCalling) onLaunchCalling(compId);
-    else if (onSelectCompForCalling) onSelectCompForCalling(compId);
-    handleNav('calling');
   };
 
   const loadData = () => {
@@ -174,44 +167,26 @@ export default function StageCompetitions({
                   </div>
                 </div>
 
-                {/* Calling Progress Bar */}
+                {/* Scratch Card Draw Progress */}
                 <div className="p-3 bg-stone-50 rounded-2xl border border-stone-200/60 space-y-1.5 text-xs">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-stone-500 font-medium">Draw & Calling Progress:</span>
+                    <span className="text-stone-500 font-medium">Scratch Card Progress:</span>
                     <span className="font-bold text-stone-800">
-                      {comp.completedCount} / {comp.totalParticipants || comp.participants?.length || 0} Done
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2 text-[10px] text-stone-500">
-                    <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-bold">
-                      {comp.calledCount} Called
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">
-                      {comp.presentCount} Present
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-bold">
-                      {comp.absentCount} Absent
+                      {comp.completedCount || 0} / {comp.totalParticipants || comp.participants?.length || 0} Completed
                     </span>
                   </div>
                 </div>
               </div>
 
-              {/* Action Buttons */}
-              <div className="pt-2 border-t border-stone-100 flex items-center justify-between gap-2">
+              {/* Action Button — Scratch Card */}
+              <div className="pt-2 border-t border-stone-100">
                 <button
+                  type="button"
                   onClick={() => handleDraw(comp.id)}
-                  className="flex-1 py-2 bg-[#A91F35] hover:bg-[#8e172a] text-white rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-2xs"
+                  className="w-full py-2.5 bg-[#A91F35] hover:bg-[#8e172a] text-white rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-2 shadow-2xs cursor-pointer"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-[#E6A916]" />
-                  <span>Random Draw</span>
-                </button>
-
-                <button
-                  onClick={() => handleCalling(comp.id)}
-                  className="flex-1 py-2 bg-[#E6A916] hover:bg-[#d4980f] text-[#A91F35] rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-2xs"
-                >
-                  <Volume2 className="w-3.5 h-3.5" />
-                  <span>Call to Stage</span>
+                  <Sparkles className="w-4 h-4 text-[#E6A916]" />
+                  <span>Scratch Card</span>
                 </button>
               </div>
             </div>

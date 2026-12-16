@@ -35,7 +35,7 @@ export default function StageControllerLayout({
     { id: 'competitions', name: 'Stage Competitions', icon: Trophy },
     { id: 'attendance', name: 'Off Stage Attendance', icon: ClipboardCheck, highlight: true },
     { id: 'codes', name: 'Participant Code Letters', icon: Hash },
-    { id: 'draw', name: 'Live Random Code Draw', icon: Sparkles, highlight: true },
+    { id: 'draw', name: 'Scratch Card Draw', icon: Sparkles, highlight: true },
     { id: 'calling', name: 'Participant Calling', icon: Volume2, highlight: true },
     { id: 'display', name: 'Live Stage Display (LED)', icon: Tv, highlight: true, isDisplay: true },
     { id: 'judges', name: 'Judge Coordination', icon: ShieldCheck },

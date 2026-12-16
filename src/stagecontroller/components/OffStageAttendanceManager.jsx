@@ -85,7 +85,6 @@ export default function OffStageAttendanceManager({
 
   const [overview, setOverview] = useState({ schedules: [], sheets: [], totals: null });
   const [draftEntries, setDraftEntries] = useState({});
-  const [generalRemarks, setGeneralRemarks] = useState('');
   const [toast, setToast] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [showAuditModal, setShowAuditModal] = useState(false);
@@ -191,7 +190,6 @@ export default function OffStageAttendanceManager({
   useEffect(() => {
     if (!activeSheet) {
       setDraftEntries({});
-      setGeneralRemarks('');
       return;
     }
     const nextDraft = {};
@@ -200,12 +198,10 @@ export default function OffStageAttendanceManager({
         participantKey: p.participantKey,
         studentId: p.studentId,
         attendanceStatus: p.attendanceStatus || 'Unmarked',
-        reportingTime: p.reportingTime || activeSheet.schedule?.reportingTime || '',
-        remarks: p.remarks || ''
+        reportingTime: p.reportingTime || activeSheet.schedule?.reportingTime || ''
       };
     });
     setDraftEntries(nextDraft);
-    setGeneralRemarks(activeSheet.generalRemarks || '');
     setTeamFilter('all');
     setStatusFilter('all');
     setErrorMsg('');
@@ -279,17 +275,6 @@ export default function OffStageAttendanceManager({
     }));
   };
 
-  const updateParticipantRemarks = (participantKey, remarks) => {
-    if (activeSheet?.isLocked) return;
-    setDraftEntries((prev) => ({
-      ...prev,
-      [participantKey]: {
-        ...(prev[participantKey] || { participantKey }),
-        remarks
-      }
-    }));
-  };
-
   const handleMarkUnmarkedAsPresent = () => {
     if (!activeSheet || activeSheet.isLocked) return;
     setDraftEntries((prev) => {
@@ -340,7 +325,6 @@ export default function OffStageAttendanceManager({
           scheduleId: activeSheet.scheduleId,
           programmeId: activeSheet.programmeId,
           entries: entriesPayload,
-          generalRemarks,
           submitFinal
         },
         actorSession
@@ -921,26 +905,46 @@ export default function OffStageAttendanceManager({
               )}
             </div>
 
-            {/* Participant Attendance Table */}
-            <div className="rounded-3xl bg-white border border-[#A91F35]/15 shadow-xs overflow-hidden">
-              <div className="overflow-x-auto">
+            {/* Participant Attendance Sheet (Clean 7-Column Layout — No Remarks/Notes Fields) */}
+            <div className="rounded-3xl bg-white border border-[#A91F35]/15 shadow-sm overflow-hidden">
+              {/* Sheet Progress Header */}
+              <div className="px-5 py-3.5 bg-[#FAF7F0] border-b border-[#A91F35]/10 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-extrabold text-stone-800">
+                  <Users className="w-4 h-4 text-[#A91F35]" />
+                  <span>Enrolled Participants ({displayedParticipants.length})</span>
+                </div>
+                <div className="flex items-center gap-3 text-[11px] font-bold text-stone-600">
+                  <span>Completion: <strong className="text-[#A91F35]">{liveCounts.completionPct}%</strong></span>
+                  <div className="w-24 h-2 rounded-full bg-stone-200 overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{
+                        width: `${liveCounts.completionPct}%`,
+                        backgroundColor: liveCounts.totalUnmarked === 0 ? '#059669' : '#A91F35'
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Desktop / Tablet Clean Table */}
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="bg-[#A91F35] text-white text-[11px] uppercase tracking-wider">
-                      <th className="py-3 px-3.5 text-center w-12">#</th>
-                      <th className="py-3 px-3.5">Student Name</th>
-                      <th className="py-3 px-3.5">Chest No.</th>
-                      <th className="py-3 px-3.5">Team</th>
-                      <th className="py-3 px-3.5">Category</th>
-                      <th className="py-3 px-3.5">Reporting Time</th>
-                      <th className="py-3 px-3.5 text-center">Attendance Status</th>
-                      <th className="py-3 px-3.5">Remarks (Optional)</th>
+                      <th className="py-3.5 px-4 text-center w-14">#</th>
+                      <th className="py-3.5 px-4">Student Name</th>
+                      <th className="py-3.5 px-4">Chest No.</th>
+                      <th className="py-3.5 px-4">Official Team</th>
+                      <th className="py-3.5 px-4">Category</th>
+                      <th className="py-3.5 px-4">Reporting Time</th>
+                      <th className="py-3.5 px-4 text-center">Attendance Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100 text-xs">
                     {displayedParticipants.length === 0 ? (
                       <tr>
-                        <td colSpan={8} className="py-10 text-center text-stone-500 italic">
+                        <td colSpan={7} className="py-12 text-center text-stone-500 italic">
                           No enrolled participants match the selected filter.
                         </td>
                       </tr>
@@ -955,24 +959,35 @@ export default function OffStageAttendanceManager({
                             key={p.participantKey}
                             className={`transition-colors ${
                               isPresent
-                                ? 'bg-emerald-50/25'
+                                ? 'bg-emerald-50/35'
                                 : isAbsent
-                                ? 'bg-rose-50/35'
-                                : 'hover:bg-[#F7F3E9]/50'
+                                ? 'bg-rose-50/40'
+                                : 'hover:bg-[#F7F3E9]/60'
                             }`}
                           >
-                            <td className="py-3 px-3.5 text-center font-mono font-bold text-stone-400">
-                              {p.serialNo}
+                            <td className="py-3.5 px-4 text-center font-mono font-bold text-stone-400">
+                              {String(p.serialNo).padStart(2, '0')}
                             </td>
-                            <td className="py-3 px-3.5 font-bold text-stone-900">
-                              {p.studentName}
+                            <td className="py-3.5 px-4">
+                              <div className="flex items-center gap-2.5">
+                                <span
+                                  className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                                    isPresent
+                                      ? 'bg-emerald-500'
+                                      : isAbsent
+                                      ? 'bg-[#A91F35]'
+                                      : 'bg-amber-400'
+                                  }`}
+                                />
+                                <span className="font-bold text-sm text-stone-900">{p.studentName}</span>
+                              </div>
                             </td>
-                            <td className="py-3 px-3.5 font-mono font-extrabold text-[#A91F35]">
+                            <td className="py-3.5 px-4 font-mono font-black text-sm text-[#A91F35]">
                               {p.chestNo || '—'}
                             </td>
-                            <td className="py-3 px-3.5">
+                            <td className="py-3.5 px-4">
                               <span
-                                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                                className={`inline-flex items-center px-3 py-1 rounded-full text-[10px] font-extrabold tracking-wide border ${
                                   isHikmora
                                     ? 'bg-[#A91F35]/10 text-[#A91F35] border-[#A91F35]/25'
                                     : 'bg-[#E6A916]/20 text-[#8A5A00] border-[#E6A916]/50'
@@ -981,21 +996,21 @@ export default function OffStageAttendanceManager({
                                 {p.teamName}
                               </span>
                             </td>
-                            <td className="py-3 px-3.5 text-stone-600 font-medium">
+                            <td className="py-3.5 px-4 text-stone-600 font-semibold">
                               {p.ageCategory || '—'}
                             </td>
-                            <td className="py-3 px-3.5 font-mono text-[11px] text-stone-600">
+                            <td className="py-3.5 px-4 font-mono text-[11px] font-semibold text-stone-600">
                               {p.reportingTime || activeSheet.schedule?.reportingTime || '—'}
                             </td>
-                            <td className="py-3 px-3.5">
-                              <div className="flex items-center justify-center gap-1.5">
+                            <td className="py-3.5 px-4">
+                              <div className="flex items-center justify-center gap-2">
                                 <button
                                   type="button"
                                   disabled={activeSheet.isLocked}
                                   onClick={() => setParticipantStatus(p.participantKey, 'Present')}
-                                  className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold inline-flex items-center gap-1 border transition-all ${
+                                  className={`px-4 py-2 rounded-xl text-[11px] font-extrabold inline-flex items-center gap-1.5 border transition-all ${
                                     isPresent
-                                      ? 'bg-emerald-600 text-white border-emerald-700 shadow-2xs'
+                                      ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs'
                                       : 'bg-white text-stone-600 border-stone-200 hover:border-emerald-400 hover:text-emerald-700'
                                   } ${activeSheet.isLocked ? 'cursor-not-allowed opacity-80' : 'cursor-pointer'}`}
                                 >
@@ -1006,9 +1021,9 @@ export default function OffStageAttendanceManager({
                                   type="button"
                                   disabled={activeSheet.isLocked}
                                   onClick={() => setParticipantStatus(p.participantKey, 'Absent')}
-                                  className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold inline-flex items-center gap-1 border transition-all ${
+                                  className={`px-4 py-2 rounded-xl text-[11px] font-extrabold inline-flex items-center gap-1.5 border transition-all ${
                                     isAbsent
-                                      ? 'bg-[#A91F35] text-white border-[#8E182B] shadow-2xs'
+                                      ? 'bg-[#A91F35] text-white border-[#8E182B] shadow-xs'
                                       : 'bg-white text-stone-600 border-stone-200 hover:border-[#A91F35]/50 hover:text-[#A91F35]'
                                   } ${activeSheet.isLocked ? 'cursor-not-allowed opacity-80' : 'cursor-pointer'}`}
                                 >
@@ -1016,16 +1031,6 @@ export default function OffStageAttendanceManager({
                                   <span>ABSENT</span>
                                 </button>
                               </div>
-                            </td>
-                            <td className="py-3 px-3.5 min-w-[160px]">
-                              <input
-                                type="text"
-                                value={p.remarks || ''}
-                                disabled={activeSheet.isLocked}
-                                onChange={(e) => updateParticipantRemarks(p.participantKey, e.target.value)}
-                                placeholder="Optional note..."
-                                className="w-full px-2.5 py-1.5 rounded-lg bg-[#F7F3E9]/60 border border-stone-200 text-xs text-stone-800 focus:outline-none focus:border-[#A91F35] disabled:bg-stone-50"
-                              />
                             </td>
                           </tr>
                         );
@@ -1035,25 +1040,101 @@ export default function OffStageAttendanceManager({
                 </table>
               </div>
 
-              {/* Programme Remarks & Footer Submission Info (No Signature Fields) */}
-              <div className="p-4 sm:p-5 bg-[#F7F3E9]/70 border-t border-[#A91F35]/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex-1 max-w-xl">
-                  <label className="block text-[10px] font-extrabold uppercase tracking-wider text-stone-500 mb-1">
-                    Programme Attendance Notes (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={generalRemarks}
-                    disabled={activeSheet.isLocked}
-                    onChange={(e) => setGeneralRemarks(e.target.value)}
-                    placeholder="Add any stage controller observations for this programme..."
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-stone-200 text-xs text-stone-800 focus:outline-none focus:border-[#A91F35] disabled:bg-stone-100"
-                  />
-                </div>
+              {/* Mobile Responsive Student Attendance Cards */}
+              <div className="md:hidden divide-y divide-stone-100">
+                {displayedParticipants.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-stone-500 italic">
+                    No enrolled participants match the selected filter.
+                  </div>
+                ) : (
+                  displayedParticipants.map((p) => {
+                    const isPresent = p.attendanceStatus === 'Present';
+                    const isAbsent = p.attendanceStatus === 'Absent';
+                    const isHikmora = p.teamName === 'HIKMORA';
 
-                <div className="flex items-center gap-2 text-xs text-stone-600 shrink-0">
+                    return (
+                      <div
+                        key={p.participantKey}
+                        className={`p-4 space-y-3 ${
+                          isPresent ? 'bg-emerald-50/35' : isAbsent ? 'bg-rose-50/35' : 'bg-white'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="text-sm font-bold text-stone-900">
+                              <span className="font-mono text-stone-400 mr-1.5">
+                                #{String(p.serialNo).padStart(2, '0')}
+                              </span>
+                              {p.studentName}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 mt-1 text-[11px] text-stone-600">
+                              <span className="font-mono font-extrabold text-[#A91F35]">{p.chestNo || '—'}</span>
+                              <span>·</span>
+                              <span>{p.ageCategory || '—'}</span>
+                              <span>·</span>
+                              <span className="font-mono">{p.reportingTime || activeSheet.schedule?.reportingTime || '—'}</span>
+                            </div>
+                          </div>
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                              isHikmora
+                                ? 'bg-[#A91F35]/10 text-[#A91F35] border-[#A91F35]/25'
+                                : 'bg-[#E6A916]/20 text-[#8A5A00] border-[#E6A916]/50'
+                            }`}
+                          >
+                            {p.teamName}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            disabled={activeSheet.isLocked}
+                            onClick={() => setParticipantStatus(p.participantKey, 'Present')}
+                            className={`py-2 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 border ${
+                              isPresent
+                                ? 'bg-emerald-600 text-white border-emerald-700'
+                                : 'bg-white text-stone-700 border-stone-200'
+                            }`}
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>PRESENT</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={activeSheet.isLocked}
+                            onClick={() => setParticipantStatus(p.participantKey, 'Absent')}
+                            className={`py-2 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 border ${
+                              isAbsent
+                                ? 'bg-[#A91F35] text-white border-[#8E182B]'
+                                : 'bg-white text-stone-700 border-stone-200'
+                            }`}
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            <span>ABSENT</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Clean Digital Submission Footer Strip (No Remarks / Notes / Signature Fields) */}
+              <div className="px-5 py-3.5 bg-[#FAF7F0] border-t border-[#A91F35]/10 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600">
+                <div className="inline-flex items-center gap-2 font-semibold">
                   <ShieldCheck className="w-4 h-4 text-[#A91F35]" />
-                  <span>Digital submission recorded with Controller ID &amp; timestamp</span>
+                  <span>
+                    Controller: <strong className="text-stone-900">{actorSession.name}</strong>
+                    {actorSession.id ? ` (${actorSession.id})` : ''}
+                  </span>
+                </div>
+                <div className="font-medium text-[11px] text-stone-500">
+                  {activeSheet.submittedAt
+                    ? `Finalized on ${formatDateTime(activeSheet.submittedAt)}`
+                    : activeSheet.lastSavedAt
+                    ? `Last saved on ${formatDateTime(activeSheet.lastSavedAt)}`
+                    : 'Not saved yet'}
                 </div>
               </div>
             </div>
