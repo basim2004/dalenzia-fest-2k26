@@ -46,9 +46,71 @@ export default function ResultPosterStudioPanel({ posters = [], onToast }) {
   const [batchZipBusy, setBatchZipBusy] = useState(false);
   const [busyCompId, setBusyCompId] = useState('');
 
-  // Full Preview Modal
-  const [previewModal, setPreviewModal] = useState(null); // { comp, poster, resultNumber, templateId, dataUrl }
+  // Full Preview Modal (real published programme)
+  const [previewModal, setPreviewModal] = useState(null); // { item, templateId, dataUrl }
   const [previewRendering, setPreviewRendering] = useState(false);
+
+  // Ephemeral Demo Preview Modal (never writes to Firebase or festivalStore)
+  const [demoModal, setDemoModal] = useState(null); // { templateId, mode: 'individual' | 'group', dataUrl }
+  const [demoRendering, setDemoRendering] = useState(false);
+
+  const buildDemoPayload = useCallback((mode = 'individual') => {
+    if (mode === 'group') {
+      return {
+        resultNumber: '02',
+        categoryName: 'GENERAL',
+        programmeName: 'BURDA GROUP',
+        isGroup: true,
+        winners: [
+          { rank: 1, name: 'Hashim', team: 'HIKMORA', isGroup: true },
+          { rank: 2, name: 'Noufal', team: 'NAJMOVA', isGroup: true }
+        ]
+      };
+    }
+    return {
+      resultNumber: '01',
+      categoryName: 'SENIOR',
+      programmeName: 'ELOCUTION ARABIC',
+      isGroup: false,
+      winners: [
+        { rank: 1, name: 'Muhammed Irfan', team: 'HIKMORA', isGroup: false },
+        { rank: 2, name: 'Noufal K', team: 'NAJMOVA', isGroup: false },
+        { rank: 3, name: 'Aflah Tirur', team: 'NAJMOVA', isGroup: false }
+      ]
+    };
+  }, []);
+
+  const handleOpenDemoPreview = useCallback(
+    async (templateId = selectedGalleryTemplateId, mode = 'individual') => {
+      setDemoRendering(true);
+      setDemoModal((prev) => ({
+        templateId,
+        mode,
+        dataUrl: prev?.templateId === templateId && prev?.mode === mode ? prev.dataUrl : null
+      }));
+      try {
+        const data = buildDemoPayload(mode);
+        const dataUrl = await renderResultPosterToDataUrl({ templateId, data });
+        setDemoModal({ templateId, mode, dataUrl });
+      } catch (err) {
+        onToast?.(err?.message || 'Unable to render demo poster preview.');
+      } finally {
+        setDemoRendering(false);
+      }
+    },
+    [selectedGalleryTemplateId, buildDemoPayload, onToast]
+  );
+
+  const handleDownloadDemoPng = useCallback(async () => {
+    if (!demoModal) return;
+    try {
+      const data = buildDemoPayload(demoModal.mode);
+      const res = await downloadResultPosterPng({ templateId: demoModal.templateId, data });
+      onToast?.(`Downloaded demo preview ${res.filename} (${POSTER_WIDTH}×${POSTER_HEIGHT} px)`);
+    } catch (err) {
+      onToast?.(err?.message || 'Unable to download demo PNG.');
+    }
+  }, [demoModal, buildDemoPayload, onToast]);
 
   useEffect(() => {
     const sync = () => {
@@ -275,6 +337,15 @@ export default function ResultPosterStudioPanel({ posters = [], onToast }) {
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
+            onClick={() => handleOpenDemoPreview(selectedGalleryTemplateId, 'individual')}
+            className="px-4 py-2.5 rounded-xl bg-white text-[#A91F35] hover:bg-[#F7F3E9] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+          >
+            <Eye className="w-3.5 h-3.5" />
+            <span>Demo Preview</span>
+          </button>
+
+          <button
+            type="button"
             disabled={publishedProgrammes.length === 0 || bulkBusy}
             onClick={handleGenerateAllPosters}
             className="px-4 py-2.5 rounded-xl bg-[#E6A916] hover:bg-[#d89c0e] text-[#4B0B16] text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shadow-xs"
@@ -327,9 +398,19 @@ export default function ResultPosterStudioPanel({ posters = [], onToast }) {
               Select a template to inspect, or assign templates individually to any of the {competitions.length} official programmes below.
             </p>
           </div>
-          <span className="px-3 py-1 rounded-full bg-white border border-[#E6A916]/50 text-[11px] font-bold text-[#A91F35]">
-            Active Gallery Selection: {RESULT_POSTER_TEMPLATES.find((t) => t.id === selectedGalleryTemplateId)?.name}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="px-3 py-1 rounded-full bg-white border border-[#E6A916]/50 text-[11px] font-bold text-[#A91F35]">
+              Active Gallery Selection: {RESULT_POSTER_TEMPLATES.find((t) => t.id === selectedGalleryTemplateId)?.name}
+            </span>
+            <button
+              type="button"
+              onClick={() => handleOpenDemoPreview(selectedGalleryTemplateId, 'individual')}
+              className="px-3.5 py-1.5 rounded-full bg-[#A91F35] hover:bg-[#8E182B] text-white text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+            >
+              <Eye className="w-3.5 h-3.5 text-[#E6A916]" />
+              <span>Test Demo Render ({selectedGalleryTemplateId.toUpperCase()})</span>
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
@@ -661,6 +742,142 @@ export default function ResultPosterStudioPanel({ posters = [], onToast }) {
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                     <span>Regenerate from Latest Published Data</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* ================================================================= */}
+      {/* LIVE DEMO PREVIEW MODAL (EPHEMERAL — NEVER SAVED TO FIREBASE)     */}
+      {/* ================================================================= */}
+      {demoModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6"
+          onClick={() => setDemoModal(null)}
+        >
+          <div
+            className="bg-white rounded-3xl shadow-2xl border border-stone-200 max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-gradient-to-r from-[#7A1426] to-[#A91F35] text-white px-5 py-4 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[10px] font-extrabold uppercase tracking-widest text-[#E6A916]">
+                  DEMO PREVIEW ONLY · NOT SAVED TO FIREBASE · {POSTER_WIDTH}×{POSTER_HEIGHT} PX
+                </div>
+                <h3 className="font-serif font-bold text-sm sm:text-base truncate">
+                  Template {demoModal.templateId.toUpperCase()} — {demoModal.mode === 'group' ? 'Group Item (Group Leader Only)' : 'Individual Item'} Live Render Test
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDemoModal(null)}
+                className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-[#F7F3E9] grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Rendered 1080x1440 Demo Canvas */}
+              <div className="lg:col-span-7 flex justify-center">
+                <div className="w-full max-w-[420px] aspect-[3/4] rounded-2xl overflow-hidden shadow-xl border border-stone-300 bg-white flex items-center justify-center">
+                  {demoRendering || !demoModal.dataUrl ? (
+                    <div className="flex flex-col items-center gap-2 text-[#A91F35]">
+                      <Loader2 className="w-7 h-7 animate-spin" />
+                      <span className="text-xs font-bold">Rendering 1080×1440 Demo PNG...</span>
+                    </div>
+                  ) : (
+                    <img
+                      src={demoModal.dataUrl}
+                      alt={`Demo Preview ${demoModal.templateId}`}
+                      className="w-full h-full object-contain"
+                    />
+                  )}
+                </div>
+              </div>
+
+              {/* Demo Mode & Template Switcher */}
+              <div className="lg:col-span-5 space-y-4">
+                <div className="rounded-2xl bg-amber-50 border border-amber-300/70 p-3.5 text-[11px] text-amber-950 leading-relaxed">
+                  <strong>Demo Preview Only:</strong> Sample names are shown purely to verify font alignment, layout, and 1080×1440 PNG quality. Nothing is saved to Firebase. Once real programme results are published, official posters auto-populate automatically.
+                </div>
+
+                {/* Individual vs Group Demo Toggle */}
+                <div className="rounded-2xl bg-white border border-stone-200 p-4 space-y-2.5">
+                  <div className="text-xs font-extrabold uppercase tracking-wider text-[#A91F35]">
+                    Preview Layout Mode
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenDemoPreview(demoModal.templateId, 'individual')}
+                      className={`py-2 px-3 rounded-xl text-xs font-extrabold border cursor-pointer transition-all ${
+                        demoModal.mode === 'individual'
+                          ? 'bg-[#A91F35] text-white border-[#A91F35]'
+                          : 'bg-[#FAF7F0] text-stone-700 border-stone-200 hover:border-[#A91F35]/40'
+                      }`}
+                    >
+                      Individual Item
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenDemoPreview(demoModal.templateId, 'group')}
+                      className={`py-2 px-3 rounded-xl text-xs font-extrabold border cursor-pointer transition-all ${
+                        demoModal.mode === 'group'
+                          ? 'bg-[#A91F35] text-white border-[#A91F35]'
+                          : 'bg-[#FAF7F0] text-stone-700 border-stone-200 hover:border-[#A91F35]/40'
+                      }`}
+                    >
+                      Group Item (Leader)
+                    </button>
+                  </div>
+                </div>
+
+                {/* All 8 Templates Switcher */}
+                <div className="rounded-2xl bg-white border border-stone-200 p-4 space-y-3">
+                  <div className="text-xs font-extrabold uppercase tracking-wider text-[#A91F35]">
+                    Switch Template (All 8 Designs)
+                  </div>
+                  <div className="grid grid-cols-4 gap-2">
+                    {RESULT_POSTER_TEMPLATES.map((tpl) => {
+                      const active = demoModal.templateId === tpl.id;
+                      return (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedGalleryTemplateId(tpl.id);
+                            handleOpenDemoPreview(tpl.id, demoModal.mode);
+                          }}
+                          className={`rounded-xl overflow-hidden border-2 cursor-pointer ${
+                            active ? 'border-[#A91F35] ring-2 ring-[#E6A916]/60' : 'border-stone-200'
+                          }`}
+                        >
+                          <img src={tpl.previewUrl} alt={tpl.shortName} className="w-full aspect-[3/4] object-cover" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-white border border-stone-200 p-4 space-y-2.5">
+                  <button
+                    type="button"
+                    disabled={demoRendering}
+                    onClick={handleDownloadDemoPng}
+                    className="w-full py-2.5 px-4 rounded-xl bg-[#A91F35] hover:bg-[#8E182B] text-white text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer shadow-xs disabled:opacity-50"
+                  >
+                    <Download className="w-4 h-4 text-[#E6A916]" />
+                    <span>Download Demo PNG (1080 × 1440 px)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDemoModal(null)}
+                    className="w-full py-2 px-4 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold cursor-pointer"
+                  >
+                    Close Demo Preview
                   </button>
                 </div>
               </div>
