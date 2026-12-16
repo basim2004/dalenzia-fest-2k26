@@ -11,7 +11,7 @@ import {
 import { festivalStore } from '../data/festivalStore';
 import ResultPosterStudioPanel from './ResultPosterStudioPanel';
 
-export default function PostersModule() {
+export default function PostersModule({ actorSession = null, portalRole = 'MAIN_ADMIN' } = {}) {
   const [activeSubTab, setActiveSubTab] = useState('result_posters'); // 'result_posters' | 'custom_poster'
   const [posters, setPosters] = useState(() => festivalStore.getPublishedResultPosters());
   const [toast, setToast] = useState(null);
@@ -130,7 +130,12 @@ export default function PostersModule() {
 
       {/* Primary View: Official 8-Template Result Poster System */}
       {activeSubTab === 'result_posters' ? (
-        <ResultPosterStudioPanel posters={posters} onToast={showToast} />
+        <ResultPosterStudioPanel
+          posters={posters}
+          onToast={showToast}
+          actorSession={actorSession}
+          portalRole={portalRole}
+        />
       ) : (
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

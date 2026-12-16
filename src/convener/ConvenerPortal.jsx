@@ -17,6 +17,7 @@ import ConvenerActivities from './components/ConvenerActivities';
 import ConvenerReports from './components/ConvenerReports';
 import ConvenerAuditLogs from './components/ConvenerAuditLogs';
 import ConvenerResults from './components/ConvenerResults';
+import PostersModule from '../admin/components/PostersModule';
 import ConvenerHelpdesk from '../components/ConvenerHelpdesk';
 import HelpResourcesPage from '../pages/HelpResourcesPage';
 import RegistrationDeskModule from '../components/RegistrationDesk/RegistrationDeskModule';
@@ -43,6 +44,7 @@ export default function ConvenerPortal({ onNavigatePublic }) {
       if (hash.includes('teams')) return 'teams';
       if (hash.includes('programmes')) return 'programmes';
       if (hash.includes('results')) return 'results';
+      if (hash.includes('posters')) return 'posters';
       if (hash.includes('events')) return 'events';
       if (hash.includes('schedule')) return 'schedule';
       if (hash.includes('guests')) return 'guests';
@@ -79,6 +81,7 @@ export default function ConvenerPortal({ onNavigatePublic }) {
       else if (hash.includes('teams')) setActiveModule('teams');
       else if (hash.includes('programmes')) setActiveModule('programmes');
       else if (hash.includes('results')) setActiveModule('results');
+      else if (hash.includes('posters')) setActiveModule('posters');
       else if (hash.includes('events')) setActiveModule('events');
       else if (hash.includes('schedule')) setActiveModule('schedule');
       else if (hash.includes('guests')) setActiveModule('guests');
@@ -144,6 +147,8 @@ export default function ConvenerPortal({ onNavigatePublic }) {
         <ConvenerEvents convenerSession={convenerSession} />
       ) : activeModule === 'results' ? (
         <ConvenerResults />
+      ) : activeModule === 'posters' ? (
+        <PostersModule actorSession={convenerSession} portalRole="CONVENER" />
       ) : activeModule === 'schedule' ? (
         <ConvenerSchedule />
       ) : activeModule === 'guests' ? (

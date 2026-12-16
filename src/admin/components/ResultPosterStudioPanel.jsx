@@ -31,7 +31,16 @@ import {
   downloadBatchResultPostersZip
 } from '../../services/resultPosterRenderer';
 
-export default function ResultPosterStudioPanel({ posters = [], onToast }) {
+export default function ResultPosterStudioPanel({
+  posters = [],
+  onToast,
+  actorSession = null,
+  portalRole = 'MAIN_ADMIN'
+}) {
+  const actorName =
+    actorSession?.name ||
+    actorSession?.fullName ||
+    (portalRole === 'CONVENER' ? 'Festival Convener' : 'Main Admin');
   const [competitions, setCompetitions] = useState(() =>
     festivalStore.getCompetitions({ sortBy: 'order', sortOrder: 'asc' })
   );
@@ -129,7 +138,7 @@ export default function ResultPosterStudioPanel({ posters = [], onToast }) {
   }, []);
 
   const handleCreateDemo79 = () => {
-    const res = festivalStore.createDemoTestProgramme79('Main Admin');
+    const res = festivalStore.createDemoTestProgramme79(actorName);
     if (res?.success) {
       setHasDemo79(true);
       setProgrammeFilter('published');
@@ -142,7 +151,7 @@ export default function ResultPosterStudioPanel({ posters = [], onToast }) {
       'Delete Demo Programme #79 and its demo result/poster? All 78 official programmes and genuine records will remain untouched.'
     );
     if (!ok) return;
-    festivalStore.deleteDemoTestProgramme79('Main Admin');
+    festivalStore.deleteDemoTestProgramme79(actorName);
     setHasDemo79(false);
     setGeneratedMap((prev) => {
       const next = { ...prev };
@@ -294,6 +303,24 @@ export default function ResultPosterStudioPanel({ posters = [], onToast }) {
       cancelled = true;
     };
   }, [publishedProgrammes]);
+
+  const handlePublishReadyProgramme = (item) => {
+    if (!item?.compId || item.isPublished) return;
+    try {
+      const res = festivalStore.approveAndPublishResult(
+        item.compId,
+        { role: portalRole === 'CONVENER' ? 'CONVENER' : 'MAIN_ADMIN', name: actorName },
+        `Published from Posters & Templates (${item.templateId.toUpperCase()})`
+      );
+      if (res?.success) {
+        onToast?.(`Published result & 1080×1440 poster for ${item.title}! Now live across Team Leader, Student, and QR Scan pages.`);
+      } else {
+        onToast?.(res?.error || 'Result must be verified in Results & Scoring before publishing.');
+      }
+    } catch (err) {
+      onToast?.(err?.message || 'Unable to publish result from Posters & Templates.');
+    }
+  };
 
   const handleOpenPreview = async (item, overrideTemplateId = null) => {
     if (!item?.isPublished) return;
@@ -727,8 +754,21 @@ export default function ResultPosterStudioPanel({ posters = [], onToast }) {
                     </div>
                   </div>
 
-                  {/* Poster Actions (Enabled for Published Programmes) */}
+                  {/* Poster Actions (Enabled for Published Programmes; Publish button if Verified & Ready) */}
                   <div className="pt-2 border-t border-stone-200/70 flex flex-wrap items-center gap-1.5">
+                    {!item.isPublished &&
+                      (item.comp?.calculationStatus === 'Calculated' ||
+                        item.comp?.status === 'VERIFIED' ||
+                        item.comp?.status === 'READY_FOR_APPROVAL') && (
+                        <button
+                          type="button"
+                          onClick={() => handlePublishReadyProgramme(item)}
+                          className="w-full mb-1 py-1.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Publish Approved Poster &amp; Result</span>
+                        </button>
+                      )}
                     <button
                       type="button"
                       disabled={!item.isPublished || isBusy}

@@ -30,7 +30,8 @@ import {
   GraduationCap,
   Radio,
   Tv,
-  LifeBuoy
+  LifeBuoy,
+  Image
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
 
@@ -59,6 +60,7 @@ export default function ConvenerLayout({
     { id: 'programmes', name: 'Programmes', icon: Calendar },
     { id: 'events', name: 'Competitions & Events', icon: Trophy },
     { id: 'results', name: 'Results & Publishing', icon: Award, highlight: true },
+    { id: 'posters', name: 'Posters & Templates', icon: Image, highlight: true },
     { id: 'schedule', name: 'Master Schedule', icon: CalendarDays },
     { id: 'guests', name: 'Guests Management', icon: UserPlus },
     { id: 'judges', name: 'Judge Management', icon: Shield },

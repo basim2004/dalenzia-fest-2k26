@@ -35,6 +35,12 @@ assert.ok(qrSrc.includes('General Programmes'), 'QR page must separate General P
 assert.ok(qrSrc.includes('My Result Posters'), 'QR page must have dedicated My Result Posters section');
 assert.ok(qrSrc.includes('getStudentPublishedResultPosters('), 'QR page must fetch strictly student-scoped published posters');
 
+const convLayoutSrc = fs.readFileSync(path.join(root, 'src/convener/components/ConvenerLayout.jsx'), 'utf8');
+assert.ok(convLayoutSrc.includes("id: 'posters', name: 'Posters & Templates'"), 'ConvenerLayout must include Posters & Templates menu item');
+const convPortalSrc = fs.readFileSync(path.join(root, 'src/convener/ConvenerPortal.jsx'), 'utf8');
+assert.ok(convPortalSrc.includes("hash.includes('posters')"), 'ConvenerPortal must route #convener/posters');
+assert.ok(convPortalSrc.includes('<PostersModule actorSession={convenerSession} portalRole="CONVENER" />'), 'ConvenerPortal must render unified PostersModule');
+
 // 3. Verify live store auto-publishing metadata & strict role-based scoping
 const { festivalStore } = await import('../src/admin/data/festivalStore.js');
 
