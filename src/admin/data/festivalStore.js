@@ -19794,6 +19794,269 @@ class FestivalStore {
       totals
     };
   }
+
+  // =========================================================================
+  // EPHEMERAL DEMO TEST PROGRAMME (#79) — ONE-CLICK ADD & ONE-CLICK DELETE
+  // Strictly isolated from the 78 official programmes for live result testing.
+  // =========================================================================
+  hasDemoTestProgramme79() {
+    const inAssignments = (this.data.programmeAssignments || []).some(
+      (a) => a && (a.id === 'PRG-DEMO-79' || a.competitionId === 'PRG-DEMO-79' || a.isDemoTestProgramme === true)
+    );
+    const inPosters = (this.data.resultPosters || []).some(
+      (p) => p && (p.competitionId === 'PRG-DEMO-79' || p.id === 'POS-DEMO-79' || p.isDemoTestProgramme === true)
+    );
+    return inAssignments || inPosters;
+  }
+
+  createDemoTestProgramme79(actorName = 'Main Admin') {
+    if (this.hasDemoTestProgramme79()) {
+      return { success: true, alreadyExists: true, competitionId: 'PRG-DEMO-79' };
+    }
+
+    const students = Array.isArray(this.data.registeredStudents) ? this.data.registeredStudents : [];
+    const seniorStudents = students.filter(
+      (s) => String(s?.category || '').toLowerCase() === 'senior'
+    );
+    const pool = seniorStudents.length >= 3 ? seniorStudents : students;
+
+    const pickTeam = (s, fallback) => {
+      const raw = String(s?.teamName || s?.team || '').toUpperCase();
+      if (raw.includes('HIKMORA') || raw.includes('PHOENIX') || raw.includes('DYNAMOS')) return 'HIKMORA';
+      if (raw.includes('NAJMOVA') || raw.includes('VICTORIA') || raw.includes('DAZZLERS')) return 'NAJMOVA';
+      return fallback;
+    };
+
+    const s1 = pool[0] || { id: 'STU-DEMO-1', name: 'Muhammed Irfan', chestNo: 'C-101', teamId: 'team-2', teamName: 'HIKMORA' };
+    const s2 = pool[1] || { id: 'STU-DEMO-2', name: 'Noufal K', chestNo: 'C-102', teamId: 'team-1', teamName: 'NAJMOVA' };
+    const s3 = pool[2] || { id: 'STU-DEMO-3', name: 'Aflah Tirur', chestNo: 'C-103', teamId: 'team-1', teamName: 'NAJMOVA' };
+
+    const t1 = pickTeam(s1, 'HIKMORA');
+    const t2 = pickTeam(s2, 'NAJMOVA');
+    const t3 = pickTeam(s3, 'NAJMOVA');
+
+    const nowIso = new Date().toISOString();
+    const nowDisplay =
+      new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) +
+      ', ' +
+      new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+
+    const participants = [
+      {
+        studentId: s1.id,
+        name: s1.name,
+        chestNo: s1.chestNo || 'C-101',
+        teamId: t1 === 'HIKMORA' ? 'team-2' : 'team-1',
+        teamName: t1,
+        category: 'Senior'
+      },
+      {
+        studentId: s2.id,
+        name: s2.name,
+        chestNo: s2.chestNo || 'C-102',
+        teamId: t2 === 'HIKMORA' ? 'team-2' : 'team-1',
+        teamName: t2,
+        category: 'Senior'
+      },
+      {
+        studentId: s3.id,
+        name: s3.name,
+        chestNo: s3.chestNo || 'C-103',
+        teamId: t3 === 'HIKMORA' ? 'team-2' : 'team-1',
+        teamName: t3,
+        category: 'Senior'
+      }
+    ];
+
+    const demoProgramme = {
+      id: 'PRG-DEMO-79',
+      competitionId: 'PRG-DEMO-79',
+      competitionCode: 'DEMO-79',
+      code: 'DEMO-79',
+      itemNo: '79',
+      order: 79,
+      title: 'Demo Test Programme (#79)',
+      competitionTitle: 'Demo Test Programme (#79)',
+      name: 'Demo Test Programme (#79)',
+      category: 'Senior',
+      competitionCategory: 'STUDENTS',
+      studentAgeCategory: 'Senior',
+      categoryCode: 'SEN',
+      classification: 'Stage',
+      format: 'On Stage',
+      type: 'Individual',
+      isOfficialCharter: false,
+      isDemoTestProgramme: true,
+      eligibility: 'NAJMOVA & HIKMORA',
+      eligibleTeamIds: ['team-1', 'team-2'],
+      venue: 'FAJR',
+      stage: 'FAJR',
+      stageId: 'STG-01',
+      date: 'Dec 21, 2026',
+      time: '10:00 AM',
+      maxMarks: 100,
+      totalMaxMarks: 100,
+      assignedJudgeIds: [],
+      participants,
+      totalParticipants: participants.length,
+      registeredCount: participants.length,
+      status: 'APPROVED',
+      resultStatus: 'Published',
+      calculationStatus: 'Calculated',
+      isPublished: true,
+      wasReverted: false,
+      publishedAt: nowDisplay,
+      approvedAt: nowIso,
+      approvedByName: actorName,
+      approvedByRole: 'MAIN_ADMIN',
+      publishVersion: 1,
+      description: 'Temporary Demo Programme (#79) created strictly for testing live results and official Result Poster rendering. Delete when testing is complete.'
+    };
+
+    const makePrize = (p, score, pts, grade) => ({
+      studentId: p.studentId,
+      name: p.name,
+      chestNo: p.chestNo,
+      teamId: p.teamId,
+      teamName: p.teamName,
+      grade,
+      memberIds: [],
+      memberNames: [],
+      numericScore: score,
+      score: `${score} / 100`,
+      points: pts,
+      positionPoints: pts,
+      gradePoints: 0
+    });
+
+    const firstPrize = makePrize(participants[0], 94, 5, 'A');
+    const secondPrize = makePrize(participants[1], 88, 3, 'A');
+    const thirdPrize = makePrize(participants[2], 82, 1, 'B');
+
+    const calculatedResults = {
+      aggregationMode: 'average',
+      rankedParticipants: [
+        { ...participants[0], rank: 1, averageScore: 94, pointsAwarded: 5, positionPoints: 5, grade: 'A' },
+        { ...participants[1], rank: 2, averageScore: 88, pointsAwarded: 3, positionPoints: 3, grade: 'A' },
+        { ...participants[2], rank: 3, averageScore: 82, pointsAwarded: 1, positionPoints: 1, grade: 'B' }
+      ],
+      calculatedAt: nowIso
+    };
+
+    const demoPoster = {
+      id: 'POS-DEMO-79',
+      competitionId: 'PRG-DEMO-79',
+      competitionCode: 'DEMO-79',
+      competitionTitle: 'Demo Test Programme (#79)',
+      category: 'Senior',
+      classification: 'Stage',
+      type: 'Individual',
+      venue: 'FAJR',
+      date: 'Dec 21, 2026',
+      maxMarks: 100,
+      assignedJudgeIds: [],
+      publishedAt: nowDisplay,
+      publishedAtIso: nowIso,
+      publishedBy: actorName,
+      publishedByRole: 'MAIN_ADMIN',
+      templateStyle: 'editorial_crimson',
+      status: 'Published',
+      isPublished: true,
+      isDemoTestProgramme: true,
+      version: 1,
+      aggregationMode: 'average',
+      calculatedResults,
+      versionHistory: [],
+      revertedAt: null,
+      revertReason: null,
+      firstPrize,
+      secondPrize,
+      thirdPrize,
+      podium: {
+        first: firstPrize,
+        second: secondPrize,
+        third: thirdPrize
+      }
+    };
+
+    if (!Array.isArray(this.data.programmeAssignments)) this.data.programmeAssignments = [];
+    this.data.programmeAssignments.push(demoProgramme);
+
+    if (Array.isArray(this.data.programmes)) {
+      this.data.programmes.push({ ...demoProgramme });
+    }
+
+    if (!Array.isArray(this.data.resultPosters)) this.data.resultPosters = [];
+    this.data.resultPosters.unshift(demoPoster);
+
+    this._recomputeStandingsIntoData(this.data);
+    this.addAuditLog(
+      'DEMO_TEST_PROGRAMME_79_CREATED',
+      'Added temporary Demo Test Programme (#79) with published sample result for end-to-end testing.',
+      actorName
+    );
+    this.saveData();
+    this._notify();
+
+    return { success: true, competitionId: 'PRG-DEMO-79', poster: demoPoster };
+  }
+
+  deleteDemoTestProgramme79(actorName = 'Main Admin') {
+    const isDemo79 = (rec) =>
+      Boolean(
+        rec &&
+        (rec.id === 'PRG-DEMO-79' ||
+          rec.competitionId === 'PRG-DEMO-79' ||
+          rec.competitionCode === 'DEMO-79' ||
+          rec.code === 'DEMO-79' ||
+          rec.id === 'POS-DEMO-79' ||
+          rec.id === 'EVAL-DEMO-79' ||
+          rec.isDemoTestProgramme === true)
+      );
+
+    const filterList = (key) => {
+      if (Array.isArray(this.data[key])) {
+        this.data[key] = this.data[key].filter((rec) => !isDemo79(rec));
+      }
+    };
+
+    [
+      'programmeAssignments',
+      'programmes',
+      'resultPosters',
+      'submittedEvaluations',
+      'resultCorrectionHistory',
+      'stageDrawSessions',
+      'stageDrawResults',
+      'stageCallingRecords'
+    ].forEach(filterList);
+
+    this._recomputeStandingsIntoData(this.data);
+    this.addAuditLog(
+      'DEMO_TEST_PROGRAMME_79_DELETED',
+      'Deleted temporary Demo Test Programme (#79) and all associated demo result/poster records. Restored 78 official programmes.',
+      actorName
+    );
+    this.saveData();
+    this._notify();
+
+    // Best-effort Firestore cleanup if demo docs were synced
+    if (typeof window !== 'undefined') {
+      import('../../firebase/firebaseService')
+        .then((fb) => {
+          if (typeof fb.deleteCompetitionFromFirestore === 'function') {
+            fb.deleteCompetitionFromFirestore('PRG-DEMO-79').catch(() => {});
+          }
+          if (typeof fb.deleteResultFromFirestore === 'function') {
+            fb.deleteResultFromFirestore('POS-DEMO-79').catch(() => {});
+            fb.deleteResultFromFirestore('PRG-DEMO-79').catch(() => {});
+          }
+        })
+        .catch(() => {});
+    }
+
+    return { success: true };
+  }
 }
 
 export const festivalStore = new FestivalStore();

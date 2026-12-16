@@ -4,7 +4,7 @@ import {
   Sparkles, ArrowRight, ShieldCheck, RefreshCw, Eye, Sliders, Check,
   Search, Filter, Download, Printer, AlertTriangle, X, ChevronRight,
   ChevronLeft, ArrowUpDown, FileText, Share2, Layers, UserCheck, Shield,
-  History, RotateCcw, Edit2, CheckCheck
+  History, RotateCcw, Edit2, CheckCheck, Trash2
 } from 'lucide-react';
 import { festivalStore } from '../data/festivalStore';
 import ResultPosterStudioPanel from './ResultPosterStudioPanel';
@@ -37,6 +37,9 @@ export default function ScoringCalculatorModule({ activeSection }) {
   const [posters, setPosters] = useState(() => festivalStore.getPublishedResultPosters());
   const [correctionHistory, setCorrectionHistory] = useState(() => festivalStore.getResultCorrectionHistory());
   const [categoryChampions, setCategoryChampions] = useState(() => festivalStore.getCategoryChampions());
+  const [hasDemo79, setHasDemo79] = useState(() =>
+    typeof festivalStore.hasDemoTestProgramme79 === 'function' ? festivalStore.hasDemoTestProgramme79() : false
+  );
   const [isExportingChampionsPdf, setIsExportingChampionsPdf] = useState(false);
 
   // Calculator State
@@ -73,6 +76,9 @@ export default function ScoringCalculatorModule({ activeSection }) {
     setPosters(festivalStore.getPublishedResultPosters());
     setCorrectionHistory(festivalStore.getResultCorrectionHistory());
     setCategoryChampions(festivalStore.getCategoryChampions());
+    if (typeof festivalStore.hasDemoTestProgramme79 === 'function') {
+      setHasDemo79(festivalStore.hasDemoTestProgramme79());
+    }
   };
 
   useEffect(() => {
@@ -367,6 +373,35 @@ export default function ScoringCalculatorModule({ activeSection }) {
               <Download className="w-4 h-4" />
               Export Tabulation (CSV)
             </button>
+            {!hasDemo79 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  festivalStore.createDemoTestProgramme79('Main Admin');
+                  showToast('Demo Programme #79 added with published test result!');
+                }}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-emerald-500/90 hover:bg-emerald-500 text-white font-bold text-xs shadow-md transition-all cursor-pointer"
+                title="Add temporary 79th Demo Programme with a published result for testing"
+              >
+                <Sparkles className="w-4 h-4" />
+                + Demo Programme #79
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm('Delete Demo Programme #79 and restore the exact 78 official programmes?')) {
+                    festivalStore.deleteDemoTestProgramme79('Main Admin');
+                    showToast('Demo Programme #79 deleted cleanly.');
+                  }
+                }}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-md transition-all cursor-pointer"
+                title="Remove temporary 79th Demo Programme and its demo result"
+              >
+                <Trash2 className="w-4 h-4" />
+                Delete Demo #79
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setIsDemoCleanupModalOpen(true)}

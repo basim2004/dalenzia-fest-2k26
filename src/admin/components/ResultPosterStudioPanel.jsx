@@ -12,7 +12,9 @@ import {
   Package,
   X,
   Loader2,
-  AlertCircle
+  AlertCircle,
+  PlusCircle,
+  Trash2
 } from 'lucide-react';
 import { festivalStore } from '../data/festivalStore';
 import {
@@ -32,6 +34,9 @@ import {
 export default function ResultPosterStudioPanel({ posters = [], onToast }) {
   const [competitions, setCompetitions] = useState(() =>
     festivalStore.getCompetitions({ sortBy: 'order', sortOrder: 'asc' })
+  );
+  const [hasDemo79, setHasDemo79] = useState(() =>
+    typeof festivalStore.hasDemoTestProgramme79 === 'function' ? festivalStore.hasDemoTestProgramme79() : false
   );
   const [templateMap, setTemplateMap] = useState(() => getSavedTemplateMap());
   const [selectedGalleryTemplateId, setSelectedGalleryTemplateId] = useState('r1');
@@ -115,10 +120,37 @@ export default function ResultPosterStudioPanel({ posters = [], onToast }) {
   useEffect(() => {
     const sync = () => {
       setCompetitions(festivalStore.getCompetitions({ sortBy: 'order', sortOrder: 'asc' }));
+      if (typeof festivalStore.hasDemoTestProgramme79 === 'function') {
+        setHasDemo79(festivalStore.hasDemoTestProgramme79());
+      }
     };
     const unsub = festivalStore.subscribe(sync);
     return () => unsub();
   }, []);
+
+  const handleCreateDemo79 = () => {
+    const res = festivalStore.createDemoTestProgramme79('Main Admin');
+    if (res?.success) {
+      setHasDemo79(true);
+      setProgrammeFilter('published');
+      onToast?.('Demo Programme #79 added with a published result! Check Posters, Results & Scoring, and Public Results.');
+    }
+  };
+
+  const handleDeleteDemo79 = () => {
+    const ok = window.confirm(
+      'Delete Demo Programme #79 and its demo result/poster? All 78 official programmes and genuine records will remain untouched.'
+    );
+    if (!ok) return;
+    festivalStore.deleteDemoTestProgramme79('Main Admin');
+    setHasDemo79(false);
+    setGeneratedMap((prev) => {
+      const next = { ...prev };
+      delete next['PRG-DEMO-79'];
+      return next;
+    });
+    onToast?.('Demo Programme #79 deleted cleanly. Restored 78 official programmes.');
+  };
 
   // Map published posters cleanly to official 78 programmes (1 poster per published programme, deduplicated)
   const publishedByCompId = useMemo(() => {
@@ -381,6 +413,55 @@ export default function ResultPosterStudioPanel({ posters = [], onToast }) {
               </>
             )}
           </button>
+        </div>
+      </div>
+
+      {/* ================================================================= */}
+      {/* DEMO TEST PROGRAMME (#79) — ONE-CLICK ADD & ONE-CLICK DELETE BAR  */}
+      {/* ================================================================= */}
+      <div
+        className={`rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+          hasDemo79
+            ? 'bg-amber-50 border-amber-300 text-amber-950'
+            : 'bg-white border-[#A91F35]/20 text-stone-800'
+        }`}
+      >
+        <div className="space-y-0.5">
+          <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#A91F35] flex items-center gap-1.5">
+            <Sparkles className="w-3.5 h-3.5 text-[#E6A916]" />
+            <span>
+              {hasDemo79
+                ? 'Demo Test Programme (#79) is Active (Testing Only)'
+                : 'Test Full Result Flow — Demo Programme (#79)'}
+            </span>
+          </div>
+          <p className="text-xs text-stone-600">
+            {hasDemo79
+              ? 'Programme #79 (DEMO-79) is published live for testing posters, scoring, and public results. Delete it anytime to restore the exact 78 official programmes.'
+              : 'Add a temporary 79th Demo Programme with a published result to verify how real results & posters work end-to-end. You can delete #79 anytime in one click.'}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {!hasDemo79 ? (
+            <button
+              type="button"
+              onClick={handleCreateDemo79}
+              className="px-4 py-2 rounded-xl bg-[#A91F35] hover:bg-[#8E182B] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+            >
+              <PlusCircle className="w-4 h-4 text-[#E6A916]" />
+              <span>Add Demo Programme #79</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleDeleteDemo79}
+              className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Delete Demo Programme #79</span>
+            </button>
+          )}
         </div>
       </div>
 
