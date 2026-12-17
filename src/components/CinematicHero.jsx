@@ -5,7 +5,8 @@ import {
   Play,
   Sparkles,
   Calendar,
-  MapPin
+  MapPin,
+  GraduationCap
 } from 'lucide-react';
 
 // Lightweight Golden Ambient Dust Canvas for the NUEVA ERA Hero Atmosphere
@@ -305,16 +306,24 @@ export default function CinematicHero({ onOpenTeaser }) {
             >
               <a
                 href="#about"
-                className="flex-1 sm:flex-initial min-w-[175px] inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-full bg-[#E6A916] hover:bg-[#ffd166] text-[#4B0B16] text-xs sm:text-sm font-black tracking-wide shadow-[0_12px_30px_rgba(230,169,22,0.35)] active:scale-[0.98] transition-all group text-center"
+                className="flex-1 sm:flex-initial min-w-[165px] inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-[#E6A916] hover:bg-[#ffd166] text-[#4B0B16] text-xs sm:text-sm font-black tracking-wide shadow-[0_12px_30px_rgba(230,169,22,0.35)] active:scale-[0.98] transition-all group text-center"
               >
                 <span>Explore Festival</span>
                 <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
               </a>
 
+              <a
+                href="#student"
+                className="flex-1 sm:flex-initial min-w-[165px] inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-white hover:bg-[#F7F3E9] text-[#6A1020] text-xs sm:text-sm font-black tracking-wide shadow-[0_12px_28px_rgba(0,0,0,0.22)] active:scale-[0.98] transition-all group text-center"
+              >
+                <GraduationCap className="w-4 h-4 text-[#A91F35] group-hover:scale-110 transition-transform" />
+                <span>Students Portal</span>
+              </a>
+
               <button
                 type="button"
                 onClick={onOpenTeaser}
-                className="flex-1 sm:flex-initial min-w-[175px] inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-full bg-black/25 hover:bg-black/40 border border-[#E6A916]/60 text-white text-xs sm:text-sm font-bold tracking-wide shadow-md active:scale-[0.98] transition-all group cursor-pointer text-center backdrop-blur-xs"
+                className="flex-1 sm:flex-initial min-w-[165px] inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-full bg-black/25 hover:bg-black/40 border border-[#E6A916]/60 text-white text-xs sm:text-sm font-bold tracking-wide shadow-md active:scale-[0.98] transition-all group cursor-pointer text-center backdrop-blur-xs"
               >
                 <span className="w-5 h-5 rounded-full bg-white text-[#6A1020] flex items-center justify-center shadow-2xs group-hover:scale-105 transition-transform">
                   <Play className="w-2.5 h-2.5 fill-current ml-0.5" />

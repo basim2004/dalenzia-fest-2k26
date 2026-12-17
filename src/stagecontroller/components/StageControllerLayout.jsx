@@ -36,7 +36,6 @@ export default function StageControllerLayout({
     { id: 'attendance', name: 'Off Stage Attendance', icon: ClipboardCheck, highlight: true },
     { id: 'codes', name: 'Participant Code Letters', icon: Hash },
     { id: 'draw', name: 'Scratch Card Draw', icon: Sparkles, highlight: true },
-    { id: 'calling', name: 'Participant Calling', icon: Volume2, highlight: true },
     { id: 'display', name: 'Live Stage Display (LED)', icon: Tv, highlight: true, isDisplay: true },
     { id: 'judges', name: 'Judge Coordination', icon: ShieldCheck },
     { id: 'reports', name: 'Stage Reports & Lists', icon: FileText },
@@ -202,13 +201,11 @@ export default function StageControllerLayout({
                   : currentTab === 'codes'
                   ? 'Participant Code Letter Management'
                   : currentTab === 'draw'
-                  ? 'Live Random Code Draw Session'
-                  : currentTab === 'calling'
-                  ? 'Participant Calling & Stage Entry'
+                  ? 'Scratch Card Code Letter Draw'
                   : currentTab === 'judges'
                   ? 'Judge Coordination & Status'
                   : currentTab === 'reports'
-                  ? 'Stage Reports & Calling Sheets'
+                  ? 'Stage Reports & Code Sheets'
                   : 'Stage Settings & Profile'}
               </h1>
               <p className="text-[11px] text-stone-500 hidden sm:block">

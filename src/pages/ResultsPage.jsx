@@ -26,11 +26,23 @@ import {
   Star,
   Check,
   ChevronDown,
-  AlertTriangle
+  AlertTriangle,
+  Eye,
+  Image as ImageIcon,
+  Loader2
 } from 'lucide-react';
 import { festivalStore } from '../admin/data/festivalStore';
 import { subscribeToTeams, subscribeToCompetitions, subscribeToPublishedResults } from '../firebase/firebaseService';
 import { generateChampionsReportPdf } from '../services/dalenziaPdfReportService';
+import {
+  POSTER_WIDTH,
+  POSTER_HEIGHT,
+  resolveTemplateForProgramme,
+  buildPosterDataPayload,
+  renderResultPosterToDataUrl,
+  downloadResultPosterPng,
+  printResultPosterPng
+} from '../services/resultPosterRenderer';
 
 function normalizePublicTeamName(rawName, teamId = '') {
   const s = String(rawName || '').trim().toLowerCase();
@@ -245,6 +257,65 @@ export default function ResultsPage({
       });
     } finally {
       setIsExportingChampionsPdf(false);
+    }
+  };
+
+  // Official 1080x1440 Result Poster Preview & Download for Public Category Results Archive
+  const [posterPreviewModal, setPosterPreviewModal] = useState(null);
+  const [posterPreviewLoading, setPosterPreviewLoading] = useState(false);
+  const [downloadingPosterId, setDownloadingPosterId] = useState('');
+
+  const buildPublicPosterContext = (result, idx = 0) => {
+    const allComps = festivalStore.getCompetitions ? festivalStore.getCompetitions() : [];
+    const comp = allComps.find(
+      (c) => c && (c.id === result.competitionId || c.competitionId === result.competitionId || c.code === result.code)
+    ) || null;
+    const resultNumber = result.resultNumber || Math.max(1, (resultsList?.length || 1) - idx);
+    const templateId =
+      result.templateId || resolveTemplateForProgramme(result.competitionId || result.id, idx);
+    const data = buildPosterDataPayload(result, comp, resultNumber);
+    return { comp, resultNumber, templateId, data };
+  };
+
+  const handleViewResultPoster = async (result, idx = 0) => {
+    const ctx = buildPublicPosterContext(result, idx);
+    setPosterPreviewLoading(true);
+    setPosterPreviewModal({
+      result,
+      templateId: ctx.templateId,
+      resultNumber: ctx.resultNumber,
+      data: ctx.data,
+      dataUrl: null
+    });
+    try {
+      const dataUrl = await renderResultPosterToDataUrl({
+        templateId: ctx.templateId,
+        data: ctx.data
+      });
+      setPosterPreviewModal({
+        result,
+        templateId: ctx.templateId,
+        resultNumber: ctx.resultNumber,
+        data: ctx.data,
+        dataUrl
+      });
+    } catch (err) {
+      console.error('Failed rendering public result poster preview:', err);
+    } finally {
+      setPosterPreviewLoading(false);
+    }
+  };
+
+  const handleDownloadResultPoster = async (result, idx = 0) => {
+    const key = result.id || result.competitionId || String(idx);
+    setDownloadingPosterId(key);
+    try {
+      const ctx = buildPublicPosterContext(result, idx);
+      await downloadResultPosterPng({ templateId: ctx.templateId, data: ctx.data });
+    } catch (err) {
+      console.error('Failed downloading public result poster PNG:', err);
+    } finally {
+      setDownloadingPosterId('');
     }
   };
 
@@ -1103,18 +1174,44 @@ export default function ResultsPage({
                     ))}
                   </div>
 
-                  {/* Card Footer Verification */}
-                  <div className="pt-4 border-t border-stone-200 flex items-center justify-between text-xs text-stone-500">
-                    <span className="flex items-center gap-1.5 font-semibold text-emerald-700">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      Tabulated & Confirmed
-                    </span>
-                    <button
-                      onClick={() => setIsPdfModalOpen(true)}
-                      className="font-bold text-[#A91F35] hover:underline flex items-center gap-1"
-                    >
-                      Official Certificate Sheet ↗
-                    </button>
+                  {/* Card Footer: Official Result Poster Download + Verification */}
+                  <div className="pt-4 border-t border-stone-200 space-y-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleViewResultPoster(result, idx)}
+                        className="flex-1 py-2.5 px-3.5 rounded-2xl bg-[#F7F3E9] hover:bg-[#E6A916]/25 border border-[#A91F35]/20 text-[#A91F35] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>View Result Poster</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={downloadingPosterId === (result.id || result.competitionId || String(idx))}
+                        onClick={() => handleDownloadResultPoster(result, idx)}
+                        className="flex-1 py-2.5 px-3.5 rounded-2xl bg-[#A91F35] hover:bg-[#8E182B] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer disabled:opacity-60"
+                      >
+                        {downloadingPosterId === (result.id || result.competitionId || String(idx)) ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#E6A916]" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5 text-[#E6A916]" />
+                        )}
+                        <span>Download Poster (PNG)</span>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-between text-xs text-stone-500">
+                      <span className="flex items-center gap-1.5 font-semibold text-emerald-700">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Tabulated &amp; Confirmed
+                      </span>
+                      <button
+                        onClick={() => setIsPdfModalOpen(true)}
+                        className="font-bold text-[#A91F35] hover:underline flex items-center gap-1 cursor-pointer"
+                      >
+                        Official Certificate Sheet ↗
+                      </button>
+                    </div>
                   </div>
                 </motion.div>
               ))}
@@ -1642,6 +1739,84 @@ export default function ResultsPage({
           </div>
         </div>
       </section>
+
+      {/* OFFICIAL 1080x1440 RESULT POSTER PREVIEW MODAL */}
+      {posterPreviewModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6"
+          onClick={() => setPosterPreviewModal(null)}
+        >
+          <div
+            className="bg-white rounded-3xl shadow-2xl border border-stone-200 max-w-xl w-full max-h-[92vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-gradient-to-r from-[#7A1426] to-[#A91F35] text-white px-5 py-4 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[10px] font-extrabold uppercase tracking-widest text-[#E6A916] flex items-center gap-1.5">
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  <span>OFFICIAL RESULT POSTER · {POSTER_WIDTH}×{POSTER_HEIGHT} PX</span>
+                </div>
+                <h3 className="font-serif font-bold text-sm sm:text-base truncate">
+                  Result #{String(posterPreviewModal.resultNumber).padStart(2, '0')} — {posterPreviewModal.result?.eventTitle}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPosterPreviewModal(null)}
+                className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-[#F7F3E9] flex flex-col items-center gap-4">
+              <div className="w-full max-w-[400px] aspect-[3/4] rounded-2xl overflow-hidden shadow-xl border border-stone-300 bg-white flex items-center justify-center">
+                {posterPreviewLoading || !posterPreviewModal.dataUrl ? (
+                  <div className="flex flex-col items-center gap-2 text-[#A91F35]">
+                    <Loader2 className="w-7 h-7 animate-spin" />
+                    <span className="text-xs font-bold">Rendering Official Poster ({POSTER_WIDTH}×{POSTER_HEIGHT})...</span>
+                  </div>
+                ) : (
+                  <img
+                    src={posterPreviewModal.dataUrl}
+                    alt={posterPreviewModal.result?.eventTitle}
+                    className="w-full h-full object-contain"
+                  />
+                )}
+              </div>
+
+              <div className="w-full max-w-[400px] flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadResultPosterPng({
+                      templateId: posterPreviewModal.templateId,
+                      data: posterPreviewModal.data
+                    })
+                  }
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-[#A91F35] hover:bg-[#8E182B] text-white text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                >
+                  <Download className="w-4 h-4 text-[#E6A916]" />
+                  <span>Download PNG ({POSTER_WIDTH}×{POSTER_HEIGHT})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    printResultPosterPng({
+                      templateId: posterPreviewModal.templateId,
+                      data: posterPreviewModal.data
+                    })
+                  }
+                  className="py-2.5 px-4 rounded-xl bg-white hover:bg-stone-50 border border-stone-300 text-stone-800 text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Printer className="w-4 h-4 text-[#A91F35]" />
+                  <span>Print</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

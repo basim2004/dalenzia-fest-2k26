@@ -6,7 +6,6 @@ import StageScheduleView from './components/StageScheduleView';
 import StageCompetitions from './components/StageCompetitions';
 import CodeLetterManagement from './components/CodeLetterManagement';
 import LiveRandomDraw from './components/LiveRandomDraw';
-import ParticipantCalling from './components/ParticipantCalling';
 import JudgeCoordination from './components/JudgeCoordination';
 import StageReports from './components/StageReports';
 import StageSettings from './components/StageSettings';
@@ -65,11 +64,6 @@ export default function StageControllerPortal({ onNavigatePublic }) {
     setActiveTab('draw');
   };
 
-  const handleLaunchCalling = (competitionId) => {
-    setSelectedCompetitionId(competitionId);
-    setActiveTab('calling');
-  };
-
   const handleManageCodes = (competitionId) => {
     setSelectedCompetitionId(competitionId);
     setActiveTab('codes');
@@ -107,7 +101,6 @@ export default function StageControllerPortal({ onNavigatePublic }) {
           onNavigate={setActiveTab}
           onNavigateTab={setActiveTab}
           onLaunchDraw={handleLaunchDraw}
-          onLaunchCalling={handleLaunchCalling}
         />
       )}
 
@@ -128,9 +121,7 @@ export default function StageControllerPortal({ onNavigatePublic }) {
           onNavigate={setActiveTab}
           onNavigateTab={setActiveTab}
           onLaunchDraw={handleLaunchDraw}
-          onLaunchCalling={handleLaunchCalling}
           onSelectCompForDraw={handleLaunchDraw}
-          onSelectCompForCalling={handleLaunchCalling}
           onManageCodes={handleManageCodes}
         />
       )}
@@ -155,16 +146,6 @@ export default function StageControllerPortal({ onNavigatePublic }) {
 
       {activeTab === 'draw' && (
         <LiveRandomDraw
-          stageId={session.stageId}
-          stageInfo={stageProfile}
-          stageSession={stageProfile}
-          preselectedCompId={selectedCompetitionId}
-          onProceedToCalling={handleLaunchCalling}
-        />
-      )}
-
-      {activeTab === 'calling' && (
-        <ParticipantCalling
           stageId={session.stageId}
           stageInfo={stageProfile}
           stageSession={stageProfile}

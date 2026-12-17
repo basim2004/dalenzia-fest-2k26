@@ -15912,6 +15912,16 @@ class FestivalStore {
     return { success: true, operationalStatus: newStatus, stageStatus: newStatus };
   }
 
+  _indexToAlphabetCode(idx) {
+    let n = Math.max(0, Number(idx) || 0);
+    let label = '';
+    do {
+      label = String.fromCharCode(65 + (n % 26)) + label;
+      n = Math.floor(n / 26) - 1;
+    } while (n >= 0);
+    return label;
+  }
+
   getCompetitionCodeAssignments(competitionId, stageId) {
     if (!this.data.competitionCodeAssignments) this.data.competitionCodeAssignments = [];
 
@@ -15924,12 +15934,10 @@ class FestivalStore {
       c.competitionId === assignment.competitionId || c.competitionId === assignment.id
     );
 
-    // If codes not yet generated, auto-provision official codes from participants
+    // If codes not yet generated, auto-provision official alphabetical codes (A, B, C...)
     if (codes.length === 0 && assignment.participants && assignment.participants.length > 0) {
-      const prefix = 'A';
       assignment.participants.forEach((p, idx) => {
-        const codeNum = String(idx + 1).padStart(3, '0');
-        const code = `${prefix}-${codeNum}`;
+        const code = this._indexToAlphabetCode(idx);
         const newCodeRecord = {
           id: `CODE-${assignment.id}-${p.studentId || idx}`,
           competitionId: assignment.competitionId || assignment.id,
@@ -15941,6 +15949,7 @@ class FestivalStore {
           teamId: p.teamId,
           teamName: p.teamName,
           code,
+          codeLetter: code,
           assignmentStatus: 'Assigned',
           createdAt: new Date().toISOString(),
           createdBy: 'System Code Generator'
@@ -15953,6 +15962,21 @@ class FestivalStore {
       this.saveData();
     }
 
+    // Normalize any legacy numeric codes (e.g. A-001, A-002) to pure English Alphabetical order (A, B, C...)
+    let migratedLegacy = false;
+    codes.forEach((c, idx) => {
+      const raw = String(c.code || c.codeLetter || '').trim();
+      if (/^[A-Z0-9]+-\d+$/i.test(raw) || /^\d+$/.test(raw) || !raw) {
+        const alpha = this._indexToAlphabetCode(idx);
+        c.code = alpha;
+        c.codeLetter = alpha;
+        migratedLegacy = true;
+      }
+    });
+    if (migratedLegacy) {
+      this.saveData();
+    }
+
     // Check if locked
     const session = (this.data.stageDrawSessions || []).find(s =>
       (s.competitionId === assignment.competitionId || s.competitionId === assignment.id) &&
@@ -15960,8 +15984,8 @@ class FestivalStore {
     );
 
     const drawResults = this.data.stageDrawResults || [];
-    return codes.map(c => {
-      const codeStr = c.code || c.codeLetter;
+    return codes.map((c, idx) => {
+      const codeStr = c.code || c.codeLetter || this._indexToAlphabetCode(idx);
       const drawRes = drawResults.find(r =>
         (r.competitionId === assignment.competitionId || r.competitionId === assignment.id) &&
         (r.code === codeStr || r.studentId === c.studentId)
@@ -15977,7 +16001,7 @@ class FestivalStore {
     });
   }
 
-  generateParticipantCodes(competitionId, stageId, prefix = 'A', operator = 'Stage Controller') {
+  generateParticipantCodes(competitionId, stageId, _prefix = '', operator = 'Stage Controller') {
     if (!this.data.competitionCodeAssignments) this.data.competitionCodeAssignments = [];
 
     const assignment = (this.data.programmeAssignments || []).find(a =>
@@ -16004,10 +16028,8 @@ class FestivalStore {
       throw new Error('No registered participants found for this competition.');
     }
 
-    const cleanPrefix = (prefix || 'A').toUpperCase().trim();
     participants.forEach((p, idx) => {
-      const codeNum = String(idx + 1).padStart(3, '0');
-      const code = `${cleanPrefix}-${codeNum}`;
+      const code = this._indexToAlphabetCode(idx);
       this.data.competitionCodeAssignments.push({
         id: `CODE-${assignment.id}-${p.studentId || idx}`,
         competitionId: assignment.competitionId || assignment.id,
@@ -16019,6 +16041,7 @@ class FestivalStore {
         teamId: p.teamId,
         teamName: p.teamName,
         code,
+        codeLetter: code,
         assignmentStatus: 'Assigned',
         createdAt: new Date().toISOString(),
         createdBy: operator
@@ -16027,7 +16050,7 @@ class FestivalStore {
 
     this.addAuditLog(
       'PARTICIPANT_CODES_GENERATED',
-      `Generated ${participants.length} code letters (Prefix: ${cleanPrefix}) for ${assignment.competitionTitle}`,
+      `Generated ${participants.length} alphabetical code letters (A–${this._indexToAlphabetCode(participants.length - 1)}) for ${assignment.competitionTitle}`,
       operator
     );
 

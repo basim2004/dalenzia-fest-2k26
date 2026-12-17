@@ -28,11 +28,13 @@ import {
   Edit2,
   LifeBuoy,
   Plus,
+  Play,
   Trash2,
   Search,
   RotateCcw
 } from 'lucide-react';
 import { festivalStore } from '../admin/data/festivalStore';
+import JudgePerformanceTimerBar from './components/JudgePerformanceTimerBar';
 import { isGroupOrGeneralProgramme, normalizeOfficialTeamName, resolveCompetitionTaxonomy } from '../admin/data/scoringEngine';
 import ConvenerHelpdesk from '../components/ConvenerHelpdesk';
 import { unifiedLogin, unifiedChangePassword } from '../services/unifiedAuthService';
@@ -72,6 +74,9 @@ export default function JudgePortal({ onNavigatePublic }) {
   // Mark Entry Console State
   const [selectedCompForMarkEntry, setSelectedCompForMarkEntry] = useState(null);
   const [markSheetForm, setMarkSheetForm] = useState({});
+  const [activeTimerCandidateKey, setActiveTimerCandidateKey] = useState('');
+  const [recordedPerformanceTimes, setRecordedPerformanceTimes] = useState({});
+  const [timerStartTrigger, setTimerStartTrigger] = useState(null);
 
   // Dynamic Competition Creation Modal
   const [showCreateCompModal, setShowCreateCompModal] = useState(false);
@@ -1293,9 +1298,36 @@ export default function JudgePortal({ onNavigatePublic }) {
                   activeCandidatesList = Array.isArray(currentAssignment.participants) ? currentAssignment.participants : [];
                 }
 
+                // Sync official English Alphabetical Code Letters (A, B, C...) from Stage Controller
+                const syncedCodeList = festivalStore.getCompetitionCodeAssignments
+                  ? festivalStore.getCompetitionCodeAssignments(currentAssignment.competitionId, currentAssignment.stageId) || []
+                  : [];
+                const indexToAlpha = (i) => {
+                  let n = Math.max(0, Number(i) || 0);
+                  let out = '';
+                  do {
+                    out = String.fromCharCode(65 + (n % 26)) + out;
+                    n = Math.floor(n / 26) - 1;
+                  } while (n >= 0);
+                  return out;
+                };
+                activeCandidatesList = activeCandidatesList.map((cand, idx) => {
+                  const idKey = cand.entryKey || (isGeneral ? cand.teamId : cand.studentId);
+                  const matchedCode = syncedCodeList.find(
+                    (c) =>
+                      (cand.studentId && c.studentId === cand.studentId) ||
+                      (cand.leaderStudentId && c.studentId === cand.leaderStudentId) ||
+                      (cand.chestNo && c.chestNo && String(c.chestNo).toLowerCase() === String(cand.chestNo).toLowerCase())
+                  );
+                  const codeLetter = matchedCode?.codeLetter || matchedCode?.code || indexToAlpha(idx);
+                  return { ...cand, idKey, codeLetter };
+                });
+
+                const compRecordedTimes = recordedPerformanceTimes[currentAssignment.competitionId] || {};
+
                 // Compute real-time leaderboard preview
                 const sortedPreview = [...activeCandidatesList].map(cand => {
-                  const idKey = cand.entryKey || (isGeneral ? cand.teamId : cand.studentId);
+                  const idKey = cand.idKey;
                   const total = calculateParticipantTotal(idKey, evalCriteria);
                   return { ...cand, idKey, total };
                 }).sort((a, b) => b.total - a.total);
@@ -1449,14 +1481,37 @@ export default function JudgePortal({ onNavigatePublic }) {
                       </div>
                     )}
 
+                    {/* Judge Live Performance Timer & Bell Alert (Synced to Code Letters A, B, C...) */}
+                    {activeCandidatesList.length > 0 && (
+                      <JudgePerformanceTimerBar
+                        competitionId={currentAssignment.competitionId}
+                        candidates={activeCandidatesList}
+                        activeCandidateKey={activeTimerCandidateKey || activeCandidatesList[0]?.idKey}
+                        onSelectCandidate={(key) => setActiveTimerCandidateKey(key)}
+                        recordedTimes={compRecordedTimes}
+                        externalStartTrigger={timerStartTrigger}
+                        onRecordTime={(candKey, timeRecord) => {
+                          setRecordedPerformanceTimes((prev) => ({
+                            ...prev,
+                            [currentAssignment.competitionId]: {
+                              ...(prev[currentAssignment.competitionId] || {}),
+                              [candKey]: timeRecord
+                            }
+                          }));
+                        }}
+                      />
+                    )}
+
                     {/* Marking Matrix */}
                     <div className="overflow-x-auto rounded-2xl border border-stone-200">
                       <table className="w-full text-left text-xs">
                         <thead className="bg-[#A91F35] text-white text-[10px] font-bold uppercase tracking-wider">
                           <tr>
+                            <th className="py-3 px-3 text-center">Code Letter</th>
                             <th className="py-3 px-4">{isGeneral ? 'Team ID' : 'Chest No'}</th>
                             <th className="py-3 px-4">{isGeneral ? 'Team Name' : 'Participant Name'}</th>
                             {!isGeneral && <th className="py-3 px-4">Assigned Team</th>}
+                            <th className="py-3 px-3 text-center">Timing</th>
                             {evalCriteria.map((cr) => (
                               <th key={cr.id} className="py-3 px-3 text-center">
                                 {cr.name} ({cr.maxMarks})
@@ -1470,15 +1525,16 @@ export default function JudgePortal({ onNavigatePublic }) {
                         <tbody className="divide-y divide-stone-100 bg-white">
                           {activeCandidatesList.length === 0 ? (
                             <tr>
-                              <td colSpan={evalCriteria.length + (isGeneral ? 4 : 5)} className="py-8 text-center text-xs text-stone-500">
+                              <td colSpan={evalCriteria.length + (isGeneral ? 6 : 7)} className="py-8 text-center text-xs text-stone-500">
                                 {isGeneral ? 'No teams assigned.' : 'No candidates added yet. Use the search bar above to add registered students.'}
                               </td>
                             </tr>
                           ) : (
                             activeCandidatesList.map((cand) => {
-                              const idKey = cand.entryKey || (isGeneral ? cand.teamId : cand.studentId);
+                              const idKey = cand.idKey || cand.entryKey || (isGeneral ? cand.teamId : cand.studentId);
                               const pScores = markSheetForm[idKey] || {};
                               const total = calculateParticipantTotal(idKey, evalCriteria);
+                              const candTimerRec = compRecordedTimes[idKey] || null;
                               const attMap = currentAssignment?.attendanceByParticipant || {};
                               const candAtt =
                                 attMap[cand.studentId] ||
@@ -1497,6 +1553,11 @@ export default function JudgePortal({ onNavigatePublic }) {
                                       : 'hover:bg-[#F7F3E9]/40'
                                   }
                                 >
+                                  <td className="py-3.5 px-3 text-center">
+                                    <span className="inline-flex items-center justify-center min-w-8 h-8 px-2 rounded-xl bg-[#A91F35] text-[#E6A916] font-mono font-black text-sm shadow-2xs">
+                                      {cand.codeLetter || '—'}
+                                    </span>
+                                  </td>
                                   <td className="py-3.5 px-4 font-mono font-black text-sm text-[#A91F35]">
                                     {cand.chestNo || cand.teamId}
                                   </td>
@@ -1525,11 +1586,38 @@ export default function JudgePortal({ onNavigatePublic }) {
                                       </span>
                                     )}
                                   </td>
-                                  {!isGeneral && (
-                                    <td className="py-3.5 px-4 text-stone-600 font-medium">
-                                      {normalizeOfficialTeamName(cand.teamId, cand.teamName)}
+                                    {!isGeneral && (
+                                      <td className="py-3.5 px-4 text-stone-600 font-medium">
+                                        {normalizeOfficialTeamName(cand.teamId, cand.teamName)}
+                                      </td>
+                                    )}
+                                    <td className="py-3.5 px-3 text-center whitespace-nowrap">
+                                      <div className="flex flex-col items-center gap-1">
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setActiveTimerCandidateKey(idKey);
+                                            setTimerStartTrigger({ key: idKey, ts: Date.now() });
+                                          }}
+                                          className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                                          title={`Start live timer for Code Letter ${cand.codeLetter}`}
+                                        >
+                                          <Play className="w-3 h-3 fill-current" />
+                                          <span>Start Now</span>
+                                        </button>
+                                        {candTimerRec?.formatted && (
+                                          <span
+                                            className={`font-mono text-[10px] font-black px-1.5 py-0.5 rounded ${
+                                              candTimerRec.exceeded
+                                                ? 'bg-rose-100 text-[#A91F35]'
+                                                : 'bg-stone-100 text-stone-700'
+                                            }`}
+                                          >
+                                            {candTimerRec.formatted}
+                                          </span>
+                                        )}
+                                      </div>
                                     </td>
-                                  )}
 
                                   {/* Criteria Input Cells */}
                                   {evalCriteria.map((cr) => {
