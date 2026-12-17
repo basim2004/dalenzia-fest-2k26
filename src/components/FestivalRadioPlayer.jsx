@@ -4,6 +4,13 @@ import { Play, Pause, SkipBack, SkipForward, Volume2, VolumeX, Radio, Music2, Sp
 
 export const RADIO_PLAYLIST = [
   {
+    id: 0,
+    filename: "dalenzia_2k26_theme_song.mp3",
+    title: "Theme Song",
+    src: "/assets/radio/audios/dalenzia_2k26_theme_song.mp3",
+    fallbackSrc: "/audios/dalenzia_2k26_theme_song.mp3",
+  },
+  {
     id: 1,
     filename: "AI തലച്ചോർ ‘ഫ്രൈ’ ചെയ്യുന്നു ! Adv. MUHAMMED AJEER FACT & FOCUS RISALA UPDATE.mp3",
     title: "AI തലച്ചോർ ‘ഫ്രൈ’ ചെയ്യുന്നു ! Adv. MUHAMMED AJEER FACT & FOCUS RISALA UPDATE",
