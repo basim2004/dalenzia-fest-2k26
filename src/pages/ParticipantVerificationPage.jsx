@@ -129,8 +129,41 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
   // Build enriched, strictly student-scoped programme snapshot (On-Stage, Off-Stage, General + real schedules & statuses)
   const buildCandidateSnapshot = (studentObj) => {
     const rawCompetitions = festivalStore.getStudentCompetitions(studentObj.id) || [];
-    const studentResults = festivalStore.getStudentPublishedResults(studentObj.id) || [];
+    const rawStudentResults = festivalStore.getStudentPublishedResults(studentObj.id) || [];
     const posters = festivalStore.getStudentPublishedResultPosters(studentObj) || [];
+
+    // Merge published results from standings + published resultPosters so mobile QR scans
+    // always display every published result with programmeName, position, grade, and points.
+    const resultsByComp = new Map();
+    rawStudentResults.forEach((r) => {
+      if (!r) return;
+      const key = String(r.competitionId || r.competitionCode || r.competitionTitle || Math.random());
+      resultsByComp.set(key, {
+        ...r,
+        programmeName: r.programmeName || r.competitionTitle || 'Official Competition'
+      });
+    });
+    posters.forEach((p) => {
+      const key = String(p.competitionId || p.competitionCode || p.id);
+      if (resultsByComp.has(key)) return;
+      const topPos = Array.isArray(p.matchedPositions) && p.matchedPositions[0] ? p.matchedPositions[0] : null;
+      const slot =
+        topPos?.rank === 1
+          ? (p.firstPrize || p.podium?.first)
+          : topPos?.rank === 2
+          ? (p.secondPrize || p.podium?.second)
+          : (p.thirdPrize || p.podium?.third);
+      resultsByComp.set(key, {
+        competitionId: p.competitionId,
+        competitionCode: p.competitionCode,
+        programmeName: p.competitionTitle || p.title || 'Official Competition',
+        position: topPos?.label || 'Rank Secured',
+        grade: slot?.grade || null,
+        points: topPos?.points ?? slot?.points ?? 0,
+        status: 'Published'
+      });
+    });
+    const studentResults = Array.from(resultsByComp.values());
     const offSchedules = festivalStore.getOffStageSchedules ? (festivalStore.getOffStageSchedules() || []) : [];
     const publishedPosters = festivalStore.getPublishedResultPosters ? (festivalStore.getPublishedResultPosters() || []) : [];
 
@@ -857,8 +890,10 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
                   {results.map((res, idx) => (
                     <div key={idx} className="p-4 rounded-2xl bg-amber-50/60 border border-amber-200 flex items-center justify-between gap-3">
                       <div>
-                        <div className="font-bold text-stone-900 text-xs">{res.programmeName}</div>
-                        <div className="text-[11px] text-amber-900 mt-0.5">Grade: {res.grade || 'A'} • Points: {res.points || 5}</div>
+                        <div className="font-bold text-stone-900 text-xs">{res.programmeName || res.competitionTitle}</div>
+                        <div className="text-[11px] text-amber-900 mt-0.5">
+                          {res.grade ? `Grade: ${res.grade} • ` : ''}Points: {res.points ?? 0}
+                        </div>
                       </div>
                       <span className="px-3 py-1 rounded-xl text-xs font-black bg-amber-500 text-stone-900">
                         {res.position || 'Rank Secured'}
