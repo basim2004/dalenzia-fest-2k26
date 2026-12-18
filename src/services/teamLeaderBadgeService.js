@@ -43,12 +43,12 @@ export const ASSISTANT_LEADER_BADGE_SPEC = {
   heightMm: Number(((1985 / 300) * 25.4).toFixed(2)),
   qrBox: {
     clearX: 127,
-    clearY: 852,
+    clearY: 856,
     clearW: 289,
-    clearH: 288,
+    clearH: 289,
     x: 131,
-    y: 856,
-    size: 280
+    y: 860,
+    size: 281
   }
 };
 
