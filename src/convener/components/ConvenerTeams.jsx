@@ -19,10 +19,12 @@ import {
   Shield,
   Filter,
   Eye,
-  Sparkles
+  Sparkles,
+  QrCode
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
 import TeamCharterPdfModal from '../../components/TeamCharterPdfModal';
+import TeamLeaderBadgeQrModal from '../../admin/components/TeamLeaderBadgeQrModal';
 
 export default function ConvenerTeams() {
   const [teams, setTeams] = useState(() => festivalStore.getTeams());
@@ -42,8 +44,9 @@ export default function ConvenerTeams() {
   const [transferTargetTeamId, setTransferTargetTeamId] = useState('team-2');
   const [transferReason, setTransferReason] = useState('');
 
-  // PDF Modal
+  // PDF & Badge Modals
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
+  const [isBadgeQrModalOpen, setIsBadgeQrModalOpen] = useState(false);
 
   // Toast
   const [toastMessage, setToastMessage] = useState(null);
@@ -181,7 +184,14 @@ export default function ConvenerTeams() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <button
+            onClick={() => setIsBadgeQrModalOpen(true)}
+            className="px-4 py-2.5 rounded-2xl bg-[#F7F3E9] text-[#A91F35] border border-[#E6A916]/60 hover:bg-[#E6A916]/20 text-xs font-bold shadow-xs flex items-center gap-2 transition-all active:scale-95 cursor-pointer"
+          >
+            <QrCode className="w-4 h-4 text-[#A91F35]" />
+            <span>Leader Badges (QR)</span>
+          </button>
           <button
             onClick={() => setIsPdfModalOpen(true)}
             className="px-4 py-2.5 rounded-2xl bg-[#A91F35] text-white hover:bg-[#8B1A2C] text-xs font-bold shadow-md flex items-center gap-2 transition-all active:scale-95 cursor-pointer"
@@ -707,6 +717,12 @@ export default function ConvenerTeams() {
       <TeamCharterPdfModal
         isOpen={isPdfModalOpen}
         onClose={() => setIsPdfModalOpen(false)}
+      />
+
+      {/* Official Team Leader & Assistant Leader Badges Modal */}
+      <TeamLeaderBadgeQrModal
+        isOpen={isBadgeQrModalOpen}
+        onClose={() => setIsBadgeQrModalOpen(false)}
       />
     </div>
   );
