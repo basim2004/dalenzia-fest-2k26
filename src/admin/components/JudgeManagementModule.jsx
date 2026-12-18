@@ -31,12 +31,14 @@ import {
   SlidersHorizontal,
   Printer,
   FileSpreadsheet,
-  CheckCheck
+  CheckCheck,
+  QrCode
 } from 'lucide-react';
 import { festivalStore } from '../data/festivalStore';
 import { normalizeCategoryName, normalizeClassification, isGroupOrGeneralProgramme } from '../data/scoringEngine';
 import CompetitionJudgeControlPanel from './CompetitionJudgeControlPanel';
 import DemoResultCleanupModal from '../../components/DemoResultCleanupModal';
+import JudgeBadgeQrModal from './JudgeBadgeQrModal';
 
 export default function JudgeManagementModule({ initialTab = 'dashboard', actorSession = null, portalRole = 'admin' }) {
   // Navigation tabs matching Section 14
@@ -76,6 +78,7 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
   const [previewPosterItem, setPreviewPosterItem] = useState(null);
   const [notificationToast, setNotificationToast] = useState(null);
   const [isDemoCleanupOpen, setIsDemoCleanupOpen] = useState(false);
+  const [isJudgeBadgeQrOpen, setIsJudgeBadgeQrOpen] = useState(false);
 
   // Assignment view sub-toggle: 'judge-wise' | 'programme-wise'
   const [assignmentViewMode, setAssignmentViewMode] = useState('programme-wise');
@@ -459,6 +462,16 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
             >
               <Plus className="w-4 h-4 text-[#E6A916]" />
               <span>Add New Judge</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsJudgeBadgeQrOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-[#F7F3E9] text-[#A91F35] hover:bg-[#E6A916]/25 border border-[#A91F35]/25 transition-all cursor-pointer"
+              title="View & download approved DALENZIA 2K26 Judge Badge with common Judge Portal Login QR"
+            >
+              <QrCode className="w-3.5 h-3.5 text-[#A91F35]" />
+              <span>Judge Badge (QR)</span>
             </button>
 
             {portalRole !== 'convener' && (
@@ -2395,6 +2408,11 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
           </div>
         )}
       </AnimatePresence>
+
+      <JudgeBadgeQrModal
+        isOpen={isJudgeBadgeQrOpen}
+        onClose={() => setIsJudgeBadgeQrOpen(false)}
+      />
 
       <DemoResultCleanupModal
         isOpen={isDemoCleanupOpen}
