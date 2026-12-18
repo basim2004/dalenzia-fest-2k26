@@ -1402,7 +1402,9 @@ export default function JudgePortal({ onNavigatePublic }) {
                         <span className="px-2.5 py-1 rounded-lg bg-white border border-stone-200 text-[11px] font-bold text-stone-700">
                           Scoring: {(() => {
                             const sr = festivalStore.getScoringRules();
-                            return isGeneral
+                            const usesGeneralPts =
+                              isGeneral || resolveCompetitionTaxonomy(currentAssignment).competitionCategory === 'GENERAL';
+                            return usesGeneralPts
                               ? `1st: ${sr.group.first}, 2nd: ${sr.group.second}, 3rd: ${sr.group.third} pts`
                               : `1st: ${sr.individual.first}, 2nd: ${sr.individual.second}, 3rd: ${sr.individual.third} pt`;
                           })()}

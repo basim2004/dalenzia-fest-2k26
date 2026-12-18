@@ -4,7 +4,7 @@ import {
   OFFICIAL_GENERAL_PROGRAMME_TYPES,
   flattenOfficialGeneralEnrollments
 } from '../src/admin/data/officialGeneralTeamEnrollments.js';
-import { validateParticipantRegistration } from '../src/admin/data/scoringEngine.js';
+import { validateParticipantRegistration, calculateCompetitionResults } from '../src/admin/data/scoringEngine.js';
 import { festivalStore } from '../src/admin/data/festivalStore.js';
 
 // 1. Verify Team order & metadata
@@ -114,5 +114,54 @@ const blockThird = validateParticipantRegistration({
 });
 assert.equal(blockThird.allowed, false, '3rd Group entry for same team must be blocked');
 
-console.log('ALL GENERAL PROGRAMMES GROUP A & B TESTS PASSED! (64 verified entries across NAJMOVA & HIKMORA)');
+// Verify General Individual item awards General/Group points (15 / 10 / 5), while regular Students Individual stays 5 / 3 / 1
+const genIndComp = {
+  id: 'PRG-GEN-10',
+  competitionId: 'PRG-GEN-10',
+  code: 'GEN-10',
+  title: 'Vayal',
+  category: 'General',
+  type: 'Individual',
+  maxMarks: 100
+};
+const genIndRes = calculateCompetitionResults({
+  competition: genIndComp,
+  scores: [
+    { studentId: 'STU-1001', name: 'Noufal', teamId: 'team-1', teamName: 'NAJMOVA', totalScore: 95 },
+    { studentId: 'STU-1008', name: 'Irfan Edayoor', teamId: 'team-2', teamName: 'HIKMORA', totalScore: 88 },
+    { studentId: 'STU-1003', name: 'Binyamin', teamId: 'team-1', teamName: 'NAJMOVA', totalScore: 80 }
+  ],
+  scoringConfig: festivalStore.getScoringConfig(),
+  teams: festivalStore.data.teams,
+  registeredStudents: festivalStore.data.registeredStudents
+});
+assert.equal(genIndRes.entries[0].positionPoints, 15, 'General Individual 1st place must award 15 pts');
+assert.equal(genIndRes.entries[1].positionPoints, 10, 'General Individual 2nd place must award 10 pts');
+assert.equal(genIndRes.entries[2].positionPoints, 5, 'General Individual 3rd place must award 5 pts');
+
+const stuIndComp = {
+  id: 'PRG-SUB-STG-01',
+  competitionId: 'PRG-SUB-STG-01',
+  code: 'SUB-STG-01',
+  title: 'Tarteel',
+  category: 'Sub Junior',
+  type: 'Individual',
+  maxMarks: 100
+};
+const stuIndRes = calculateCompetitionResults({
+  competition: stuIndComp,
+  scores: [
+    { studentId: 'STU-1030', name: 'Student 1', teamId: 'team-1', teamName: 'NAJMOVA', totalScore: 95 },
+    { studentId: 'STU-1031', name: 'Student 2', teamId: 'team-2', teamName: 'HIKMORA', totalScore: 88 },
+    { studentId: 'STU-1032', name: 'Student 3', teamId: 'team-1', teamName: 'NAJMOVA', totalScore: 80 }
+  ],
+  scoringConfig: festivalStore.getScoringConfig(),
+  teams: festivalStore.data.teams,
+  registeredStudents: festivalStore.data.registeredStudents
+});
+assert.equal(stuIndRes.entries[0].positionPoints, 5, 'Students Individual 1st place must stay 5 pts');
+assert.equal(stuIndRes.entries[1].positionPoints, 3, 'Students Individual 2nd place must stay 3 pts');
+assert.equal(stuIndRes.entries[2].positionPoints, 1, 'Students Individual 3rd place must stay 1 pt');
+
+console.log('ALL GENERAL PROGRAMMES GROUP A & B + 15/10/5 GENERAL INDIVIDUAL SCORING TESTS PASSED!');
 process.exit(0);

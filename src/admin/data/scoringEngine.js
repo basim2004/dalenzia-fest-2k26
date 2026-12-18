@@ -567,10 +567,12 @@ export function calculateCompetitionResults({
   registeredStudents = [],
 }) {
   const isGroup = isGroupOrGeneralProgramme(competition);
+  const taxonomy = resolveCompetitionTaxonomy(competition);
+  const usesGeneralPointsTable = isGroup || taxonomy.competitionCategory === 'GENERAL';
   const maxMarks = Number(competition.maxMarks || competition.totalMaxMarks || 100);
   const requiredMembers = competition.requiredMembers ?? null;
   const posTable = getPositionPointsTable(scoringConfig);
-  const pointsMap = isGroup ? posTable.group : posTable.individual;
+  const pointsMap = usesGeneralPointsTable ? posTable.group : posTable.individual;
   const tieMode = scoringConfig?.tieHandlingMode || 'FLAG_FOR_ADMIN';
 
   const teamLookup = new Map((teams || []).map((t) => [t.id, t]));

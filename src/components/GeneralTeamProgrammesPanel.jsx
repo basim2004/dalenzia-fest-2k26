@@ -220,7 +220,7 @@ export default function GeneralTeamProgrammesPanel({
               >
                 {prog.isGroup
                   ? 'Group · Group A & Group B per Team (15/10/5 pts)'
-                  : 'Individual (5/3/1 pts)'}
+                  : 'General Individual (15/10/5 pts)'}
               </span>
             </div>
             <h5 className="text-sm sm:text-base font-bold text-stone-900 mt-1">
@@ -280,7 +280,7 @@ export default function GeneralTeamProgrammesPanel({
               General Programmes — HIKMORA (حكمة) &amp; NAJMOVA (نجم)
             </h3>
             <p className="text-xs text-stone-600">
-              Group Items maintain separate Group A &amp; Group B entries per team (Team Name + Group Leader Name + Group Points 15/10/5 awarded once per entry). Individual Items preserve student-level entries.
+              All General Programmes (Group A &amp; Group B + General Individual) use the official General Points scale (15/10/5). Group Items store Team Name + Group Leader Name; Individual Items preserve student-level entries.
             </p>
           </div>
 
