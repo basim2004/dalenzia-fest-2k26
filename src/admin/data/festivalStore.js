@@ -11912,9 +11912,6 @@ class FestivalStore {
         totalProgrammes,
         totalJudges,
         activeJudges,
-        totalProgrammeGuests,
-        totalPublishedResults,
-        totalGalleryMedia,
         totalAnnouncements: announcements.filter(a => a.status === 'Published').length,
         totalPosters: (this.data.posters || []).length
       },
@@ -20223,6 +20220,9 @@ class FestivalStore {
     this.saveData();
     this._notify();
 
+    // Sync Demo #79 published result to Firebase so any phone scanning QR / Public Results sees it live
+    syncPublishedResultToFirebase(demoPoster).catch(() => {});
+
     return { success: true, competitionId: 'PRG-DEMO-79', poster: demoPoster };
   }
 
@@ -20266,19 +20266,9 @@ class FestivalStore {
     this._notify();
 
     // Best-effort Firestore cleanup if demo docs were synced
-    if (typeof window !== 'undefined') {
-      import('../../firebase/firebaseService')
-        .then((fb) => {
-          if (typeof fb.deleteCompetitionFromFirestore === 'function') {
-            fb.deleteCompetitionFromFirestore('PRG-DEMO-79').catch(() => {});
-          }
-          if (typeof fb.deleteResultFromFirestore === 'function') {
-            fb.deleteResultFromFirestore('POS-DEMO-79').catch(() => {});
-            fb.deleteResultFromFirestore('PRG-DEMO-79').catch(() => {});
-          }
-        })
-        .catch(() => {});
-    }
+    deletePublishedResultFromFirebase('POS-DEMO-79').catch(() => {});
+    deletePublishedResultFromFirebase('PRG-DEMO-79').catch(() => {});
+    deleteCompetitionFromFirebase('PRG-DEMO-79').catch(() => {});
 
     return { success: true };
   }

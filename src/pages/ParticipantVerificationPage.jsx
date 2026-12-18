@@ -11,8 +11,10 @@ import {
   fetchStudentProgrammeAllocationsFromFirebase,
   fetchCompetitionsFromFirebase,
   fetchPublishedResultsFromFirebase,
-  fetchOffStageSchedulesFromFirebase
+  fetchOffStageSchedulesFromFirebase,
+  subscribeToPublishedResults
 } from '../firebase/firebaseService';
+import { flattenOfficialGeneralEnrollments } from '../admin/data/officialGeneralTeamEnrollments';
 import OfficialResultPosterGrid from '../components/OfficialResultPosterGrid';
 
 /**
@@ -278,7 +280,7 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
     };
   };
 
-  // Keep schedules, published results & personal result posters live-synced with festivalStore
+  // Keep schedules, published results & personal result posters live-synced with festivalStore + Firebase
   useEffect(() => {
     if (!participant?.id) return undefined;
     const syncStudentLive = () => {
@@ -292,9 +294,24 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
       }
     };
     syncStudentLive();
-    const unsub = festivalStore.subscribe(syncStudentLive);
+    const unsubStore = festivalStore.subscribe(syncStudentLive);
+    const unsubPub = subscribeToPublishedResults((cloudResults) => {
+      if (!Array.isArray(cloudResults)) return;
+      const existingPosters = Array.isArray(festivalStore.data.resultPosters)
+        ? festivalStore.data.resultPosters
+        : [];
+      const byKey = new Map(existingPosters.map((p) => [p.id || p.competitionId, p]));
+      cloudResults.forEach((r) => {
+        if (!r) return;
+        const k = r.id || r.competitionId;
+        if (k) byKey.set(k, { ...byKey.get(k), ...r, isPublished: r.isPublished !== false });
+      });
+      festivalStore.data.resultPosters = Array.from(byKey.values());
+      syncStudentLive();
+    });
     return () => {
-      if (typeof unsub === 'function') unsub();
+      if (typeof unsubStore === 'function') unsubStore();
+      if (typeof unsubPub === 'function') unsubPub();
     };
   }, [participant]);
 
@@ -449,6 +466,36 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
             const otherAllocs = existingAllocs.filter((a) => a && a.studentId !== foundStudent.id);
             festivalStore.data.studentProgrammeAllocations = [...otherAllocs, ...allocRes.value.records];
             needsRebuild = true;
+          } else {
+            // Fallback: ensure verified official General Programme entries for this student are still visible on public phones
+            const existingAllocs = Array.isArray(festivalStore.data.studentProgrammeAllocations)
+              ? festivalStore.data.studentProgrammeAllocations
+              : [];
+            const hasStudentGen = existingAllocs.some(
+              (a) => a && a.studentId === foundStudent.id && String(a.programmeId || '').startsWith('PRG-GEN-')
+            );
+            if (!hasStudentGen) {
+              const officialGenForStudent = flattenOfficialGeneralEnrollments('all')
+                .filter((r) => r.studentId === foundStudent.id)
+                .map((r, idx) => ({
+                  id: `QR-GEN-${foundStudent.id}-${r.programmeId}-${idx}`,
+                  studentId: foundStudent.id,
+                  studentName: foundStudent.name,
+                  chestNo: foundStudent.chestNo,
+                  teamId: r.teamId,
+                  teamName: r.teamName,
+                  programmeId: r.programmeId,
+                  entryIndex: r.entryIndex,
+                  groupLabel: r.groupLabel,
+                  displayLabel: r.displayLabel,
+                  isGroupLeaderOnly: r.isGroupLeaderOnly,
+                  category: 'General'
+                }));
+              if (officialGenForStudent.length > 0) {
+                festivalStore.data.studentProgrammeAllocations = [...existingAllocs, ...officialGenForStudent];
+                needsRebuild = true;
+              }
+            }
           }
 
           if (offSchedRes.status === 'fulfilled' && offSchedRes.value?.success && Array.isArray(offSchedRes.value.records)) {
