@@ -271,8 +271,8 @@ export default function ResultsPage({
       (c) => c && (c.id === result.competitionId || c.competitionId === result.competitionId || c.code === result.code)
     ) || null;
     const resultNumber = result.resultNumber || Math.max(1, (resultsList?.length || 1) - idx);
-    const templateId =
-      result.templateId || resolveTemplateForProgramme(result.competitionId || result.id, idx);
+    const resolvedTpl = result.templateId || resolveTemplateForProgramme(result.competitionId || result.id, idx);
+    const templateId = typeof resolvedTpl === 'string' ? resolvedTpl : (resolvedTpl?.id ? String(resolvedTpl.id) : 'r1');
     const data = buildPosterDataPayload(result, comp, resultNumber);
     return { comp, resultNumber, templateId, data };
   };

@@ -6,7 +6,13 @@ import {
 } from 'lucide-react';
 import { festivalStore } from '../admin/data/festivalStore';
 import { ID_CARD_CONFIG } from '../config/idCardConfig';
-import { fetchStudentsFromFirebase } from '../firebase/firebaseService';
+import {
+  fetchStudentsFromFirebase,
+  fetchStudentProgrammeAllocationsFromFirebase,
+  fetchCompetitionsFromFirebase,
+  fetchPublishedResultsFromFirebase,
+  fetchOffStageSchedulesFromFirebase
+} from '../firebase/firebaseService';
 import OfficialResultPosterGrid from '../components/OfficialResultPosterGrid';
 
 /**
@@ -120,19 +126,140 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
     loadParticipant();
   }, []);
 
-  // Keep published results & personal result posters live-synced with festivalStore
+  // Build enriched, strictly student-scoped programme snapshot (On-Stage, Off-Stage, General + real schedules & statuses)
+  const buildCandidateSnapshot = (studentObj) => {
+    const rawCompetitions = festivalStore.getStudentCompetitions(studentObj.id) || [];
+    const studentResults = festivalStore.getStudentPublishedResults(studentObj.id) || [];
+    const posters = festivalStore.getStudentPublishedResultPosters(studentObj) || [];
+    const offSchedules = festivalStore.getOffStageSchedules ? (festivalStore.getOffStageSchedules() || []) : [];
+    const publishedPosters = festivalStore.getPublishedResultPosters ? (festivalStore.getPublishedResultPosters() || []) : [];
+
+    const offSchedByComp = new Map();
+    offSchedules.forEach((sch) => {
+      if (!sch) return;
+      if (sch.competitionId) offSchedByComp.set(String(sch.competitionId), sch);
+      if (sch.programmeId) offSchedByComp.set(String(sch.programmeId), sch);
+      if (sch.programmeCode) offSchedByComp.set(String(sch.programmeCode).toUpperCase(), sch);
+    });
+
+    const publishedCompSet = new Set();
+    publishedPosters.forEach((p) => {
+      if (p?.competitionId) publishedCompSet.add(String(p.competitionId));
+      if (p?.competitionCode) publishedCompSet.add(String(p.competitionCode).toUpperCase());
+    });
+
+    const enriched = rawCompetitions.map((comp) => {
+      const compId = String(comp.id || comp.competitionId || '');
+      const compCode = String(comp.code || comp.competitionCode || '').toUpperCase();
+      const offSch = offSchedByComp.get(compId) || offSchedByComp.get(compCode) || null;
+      const isPublished = Boolean(
+        comp.isPublished ||
+        publishedCompSet.has(compId) ||
+        publishedCompSet.has(compCode)
+      );
+      const rawStatus = String(comp.status || '').toLowerCase();
+      const isCompleted = Boolean(
+        isPublished ||
+        rawStatus === 'completed' ||
+        rawStatus === 'concluded' ||
+        rawStatus === 'evaluated' ||
+        rawStatus === 'approved' ||
+        offSch?.attendanceStatus === 'Submitted' ||
+        offSch?.status === 'Completed'
+      );
+
+      const schedDate = offSch?.date || comp.date || null;
+      const schedStart = offSch?.startTime || comp.startTime || comp.time || null;
+      const schedEnd = offSch?.endTime || comp.endTime || null;
+      const schedReporting = offSch?.reportingTime || null;
+      const schedVenue = offSch?.stageName || offSch?.venue || comp.venue || comp.stage || null;
+      const isScheduled = Boolean(schedDate || schedStart || schedVenue);
+
+      const timeDisplay = schedStart && schedEnd
+        ? `${schedStart} – ${schedEnd}`
+        : (schedStart || null);
+
+      const statusBadge = isPublished
+        ? { label: 'Result Published', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' }
+        : isCompleted
+        ? { label: 'Completed', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
+        : isScheduled
+        ? { label: 'Scheduled', cls: 'bg-amber-100 text-amber-900 border-amber-200' }
+        : { label: 'Schedule Pending', cls: 'bg-stone-100 text-stone-600 border-stone-200' };
+
+      // Check General Group A / B label if applicable
+      const matchedPt = (comp.participants || []).find(
+        (p) => p && (p.studentId === studentObj.id || p.leaderStudentId === studentObj.id)
+      );
+      const groupLabel = matchedPt?.groupLabel || null;
+
+      return {
+        ...comp,
+        schedDate,
+        schedReporting,
+        timeDisplay,
+        schedVenue,
+        isScheduled,
+        isCompleted,
+        isPublished,
+        statusBadge,
+        groupLabel
+      };
+    });
+
+    const isGeneralItem = (comp) => {
+      const cat = String(comp.category || comp.competitionCategory || '').toLowerCase();
+      const code = String(comp.code || comp.competitionCode || '').toUpperCase();
+      return cat.includes('general') || code.startsWith('GEN');
+    };
+    const isOffStageItem = (comp) => {
+      const cls = String(comp.classification || comp.format || '').toLowerCase();
+      const code = String(comp.code || comp.competitionCode || '').toUpperCase();
+      return cls.includes('off') || code.includes('OFF');
+    };
+
+    const general = enriched.filter((c) => isGeneralItem(c));
+    const nonGeneral = enriched.filter((c) => !isGeneralItem(c));
+    const offStage = nonGeneral.filter((c) => isOffStageItem(c));
+    const onStage = nonGeneral.filter((c) => !isOffStageItem(c));
+
+    const today = enriched.filter((comp) => {
+      const d = String(comp.schedDate || '').toLowerCase();
+      return (d.includes('21') || d.includes('day 1') || d.includes('today')) && !comp.isCompleted;
+    });
+    const upcoming = enriched.filter((comp) => comp.isScheduled && !comp.isCompleted);
+    const previous = enriched.filter((comp) => comp.isCompleted);
+
+    return {
+      scheduleData: {
+        today,
+        upcoming,
+        previous,
+        onStage,
+        offStage,
+        general,
+        allCompetitions: enriched
+      },
+      results: studentResults,
+      posters
+    };
+  };
+
+  // Keep schedules, published results & personal result posters live-synced with festivalStore
   useEffect(() => {
     if (!participant?.id) return undefined;
-    const syncStudentResults = () => {
+    const syncStudentLive = () => {
       try {
-        setResults(festivalStore.getStudentPublishedResults(participant.id) || []);
-        setStudentPosters(festivalStore.getStudentPublishedResultPosters(participant) || []);
+        const snap = buildCandidateSnapshot(participant);
+        setScheduleData(snap.scheduleData);
+        setResults(snap.results);
+        setStudentPosters(snap.posters);
       } catch {
         // non-fatal
       }
     };
-    syncStudentResults();
-    const unsub = festivalStore.subscribe(syncStudentResults);
+    syncStudentLive();
+    const unsub = festivalStore.subscribe(syncStudentLive);
     return () => {
       if (typeof unsub === 'function') unsub();
     };
@@ -252,65 +379,86 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
 
       setParticipant(foundStudent);
 
-      // 4. Load genuine competition enrollments & published results from festivalStore
-      let studentCompetitions = [];
-      let studentResults = [];
+      // 4. Hydrate live Firebase allocations, schedules & published results for this verified student
+      //    so mobile/public QR scans always show complete On-Stage, Off-Stage, General & Result Posters.
+      if (typeof window !== 'undefined') {
+        try {
+          const [allocRes, compsRes, pubResultsRes, offSchedRes] = await Promise.allSettled([
+            fetchStudentProgrammeAllocationsFromFirebase({ role: 'STUDENT', studentId: foundStudent.id }),
+            fetchCompetitionsFromFirebase(),
+            fetchPublishedResultsFromFirebase(),
+            fetchOffStageSchedulesFromFirebase()
+          ]);
 
+          let needsRebuild = false;
+
+          if (compsRes.status === 'fulfilled' && Array.isArray(compsRes.value) && compsRes.value.length > 0) {
+            const compMap = new Map(
+              (festivalStore.data.programmeAssignments || []).map((c) => [c.id, c])
+            );
+            compsRes.value.forEach((cloudComp) => {
+              if (!cloudComp?.id) return;
+              const existing = compMap.get(cloudComp.id);
+              if (existing) {
+                Object.assign(existing, cloudComp, {
+                  participants: existing.participants || [],
+                  generalEntries: existing.generalEntries || []
+                });
+              }
+            });
+            needsRebuild = true;
+          }
+
+          if (allocRes.status === 'fulfilled' && allocRes.value?.success && Array.isArray(allocRes.value.records)) {
+            const existingAllocs = Array.isArray(festivalStore.data.studentProgrammeAllocations)
+              ? festivalStore.data.studentProgrammeAllocations
+              : [];
+            const otherAllocs = existingAllocs.filter((a) => a && a.studentId !== foundStudent.id);
+            festivalStore.data.studentProgrammeAllocations = [...otherAllocs, ...allocRes.value.records];
+            needsRebuild = true;
+          }
+
+          if (offSchedRes.status === 'fulfilled' && offSchedRes.value?.success && Array.isArray(offSchedRes.value.records)) {
+            const existingOff = Array.isArray(festivalStore.data.offStageSchedules)
+              ? festivalStore.data.offStageSchedules
+              : [];
+            const byId = new Map(existingOff.map((s) => [s.id, s]));
+            offSchedRes.value.records.forEach((rec) => {
+              if (rec?.id) byId.set(rec.id, rec);
+            });
+            festivalStore.data.offStageSchedules = Array.from(byId.values());
+          }
+
+          if (pubResultsRes.status === 'fulfilled' && pubResultsRes.value?.success && Array.isArray(pubResultsRes.value.results)) {
+            const existingPosters = Array.isArray(festivalStore.data.resultPosters)
+              ? festivalStore.data.resultPosters
+              : [];
+            const byKey = new Map(existingPosters.map((p) => [p.id || p.competitionId, p]));
+            pubResultsRes.value.results.forEach((r) => {
+              if (!r) return;
+              const k = r.id || r.competitionId;
+              if (k) byKey.set(k, { ...byKey.get(k), ...r, isPublished: r.isPublished !== false });
+            });
+            festivalStore.data.resultPosters = Array.from(byKey.values());
+          }
+
+          if (needsRebuild && typeof festivalStore._rebuildProgrammeParticipantsFromAllocations === 'function') {
+            festivalStore._rebuildProgrammeParticipantsFromAllocations(festivalStore.data);
+          }
+        } catch (cloudErr) {
+          console.warn('QR Verification live cloud hydration warning:', cloudErr);
+        }
+      }
+
+      // 5. Build enriched On-Stage, Off-Stage, General, Published Results & My Result Posters snapshot
       try {
-        studentCompetitions = festivalStore.getStudentCompetitions(foundStudent.id) || [];
-        studentResults = festivalStore.getStudentPublishedResults(foundStudent.id) || [];
+        const snap = buildCandidateSnapshot(foundStudent);
+        setScheduleData(snap.scheduleData);
+        setResults(snap.results);
+        setStudentPosters(snap.posters);
       } catch (err) {
         console.warn('Could not load candidate competitions:', err);
       }
-
-      // 1. Filter genuine competitions scheduled for today (or live/in-progress)
-      const today = studentCompetitions.filter(comp => {
-        const d = String(comp.date || '').toLowerCase();
-        const s = String(comp.status || '').toLowerCase();
-        return (d.includes('21') || d.includes('day 1') || d.includes('today') || s === 'live' || s === 'in progress') && s !== 'completed' && s !== 'concluded';
-      });
-
-      // 2. Filter upcoming programmes (Day 2 / Dec 22, Day 3 / Dec 23, or Scheduled)
-      const upcoming = studentCompetitions.filter(comp => {
-        const d = String(comp.date || '').toLowerCase();
-        const s = String(comp.status || '').toLowerCase();
-        return (d.includes('22') || d.includes('23') || d.includes('day 2') || d.includes('day 3')) && s !== 'completed' && s !== 'concluded';
-      });
-
-      // 3. Previous-day / completed programmes where available
-      const previous = studentCompetitions.filter(comp => {
-        const s = String(comp.status || '').toLowerCase();
-        return s === 'completed' || s === 'concluded' || s === 'evaluated';
-      });
-
-      // Separate On-Stage, Off-Stage, and General Programmes cleanly
-      const isGeneralItem = (comp) => {
-        const cat = String(comp.category || comp.competitionCategory || '').toLowerCase();
-        const code = String(comp.code || comp.competitionCode || '').toUpperCase();
-        return cat.includes('general') || code.startsWith('GEN');
-      };
-      const isOffStageItem = (comp) => {
-        const cls = String(comp.classification || comp.format || '').toLowerCase();
-        const code = String(comp.code || comp.competitionCode || '').toUpperCase();
-        return cls.includes('off') || code.includes('OFF');
-      };
-
-      const general = studentCompetitions.filter((c) => isGeneralItem(c));
-      const nonGeneral = studentCompetitions.filter((c) => !isGeneralItem(c));
-      const offStage = nonGeneral.filter((c) => isOffStageItem(c));
-      const onStage = nonGeneral.filter((c) => !isOffStageItem(c));
-
-      setScheduleData({
-        today,
-        upcoming,
-        previous,
-        onStage,
-        offStage,
-        general,
-        allCompetitions: studentCompetitions
-      });
-      setResults(studentResults);
-      setStudentPosters(festivalStore.getStudentPublishedResultPosters(foundStudent) || []);
 
     } catch (err) {
       console.error('Participant verification error:', err);
@@ -473,6 +621,22 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
               )}
             </div>
 
+            {/* Quick Summary Strip: On-Stage, Off-Stage, General, Completed, Result Posters */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+              {[
+                { label: 'On-Stage', value: (scheduleData.onStage || []).length, tone: 'text-[#A91F35] bg-white border-[#A91F35]/20' },
+                { label: 'Off-Stage', value: (scheduleData.offStage || []).length, tone: 'text-amber-800 bg-white border-amber-300/70' },
+                { label: 'General', value: (scheduleData.general || []).length, tone: 'text-stone-800 bg-white border-stone-300' },
+                { label: 'Completed', value: (scheduleData.previous || []).length, tone: 'text-emerald-800 bg-white border-emerald-200' },
+                { label: 'My Posters', value: studentPosters.length, tone: 'text-[#A91F35] bg-[#FAF7F0] border-[#E6A916]/60' }
+              ].map((stat) => (
+                <div key={stat.label} className={`rounded-2xl border p-3 text-center shadow-2xs ${stat.tone}`}>
+                  <div className="text-xl font-black font-mono">{stat.value}</div>
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-stone-500 mt-0.5">{stat.label}</div>
+                </div>
+              ))}
+            </div>
+
             {/* SECTION 2: Enrolled Competitions — Separated On-Stage, Off-Stage & General */}
             <div className="bg-white rounded-3xl p-6 border border-stone-200/90 shadow-sm space-y-5">
               <div className="flex items-center justify-between pb-3 border-b border-stone-100">
@@ -500,15 +664,20 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
                     {(scheduleData.onStage || []).length > 0 ? (
                       <div className="space-y-2">
                         {scheduleData.onStage.map((comp, idx) => (
-                          <div key={`on-${idx}`} className="p-3.5 rounded-2xl bg-[#FAF7F0] border border-[#A91F35]/15 flex items-center justify-between gap-3 text-xs">
-                            <div className="min-w-0">
-                              <div className="font-bold text-stone-900 truncate">{comp.title || comp.name || comp.competitionTitle}</div>
-                              <div className="text-[11px] text-stone-500 mt-0.5">
-                                Stage: <strong>{comp.venue || comp.stage || 'To Be Announced'}</strong> • {comp.date || 'Dec 21–23, 2026'} {comp.time ? `(${comp.time})` : ''}
+                          <div key={`on-${idx}`} className="p-3.5 rounded-2xl bg-[#FAF7F0] border border-[#A91F35]/15 flex flex-wrap items-center justify-between gap-3 text-xs">
+                            <div className="min-w-0 flex-1">
+                              <div className="font-bold text-stone-900">
+                                {comp.title || comp.name || comp.competitionTitle}
+                                {comp.code && <span className="ml-1.5 font-mono text-[10px] text-stone-400">({comp.code})</span>}
+                              </div>
+                              <div className="text-[11px] text-stone-600 mt-0.5">
+                                Stage: <strong>{comp.schedVenue || 'To Be Announced'}</strong>
+                                {comp.schedDate ? ` • ${comp.schedDate}` : ''}
+                                {comp.timeDisplay ? ` • ${comp.timeDisplay}` : ''}
                               </div>
                             </div>
-                            <span className="shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-[#A91F35] text-white">
-                              On Stage
+                            <span className={`shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-extrabold border ${comp.statusBadge?.cls || 'bg-stone-100 text-stone-600 border-stone-200'}`}>
+                              {comp.statusBadge?.label || 'Scheduled'}
                             </span>
                           </div>
                         ))}
@@ -533,15 +702,21 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
                     {(scheduleData.offStage || []).length > 0 ? (
                       <div className="space-y-2">
                         {scheduleData.offStage.map((comp, idx) => (
-                          <div key={`off-${idx}`} className="p-3.5 rounded-2xl bg-amber-50/50 border border-amber-200/80 flex items-center justify-between gap-3 text-xs">
-                            <div className="min-w-0">
-                              <div className="font-bold text-stone-900 truncate">{comp.title || comp.name || comp.competitionTitle}</div>
-                              <div className="text-[11px] text-stone-500 mt-0.5">
-                                Venue: <strong>{comp.venue || comp.stage || 'To Be Announced'}</strong> • {comp.date || 'Pre-Festival Schedule'} {comp.time ? `(${comp.time})` : ''}
+                          <div key={`off-${idx}`} className="p-3.5 rounded-2xl bg-amber-50/50 border border-amber-200/80 flex flex-wrap items-center justify-between gap-3 text-xs">
+                            <div className="min-w-0 flex-1">
+                              <div className="font-bold text-stone-900">
+                                {comp.title || comp.name || comp.competitionTitle}
+                                {comp.code && <span className="ml-1.5 font-mono text-[10px] text-stone-400">({comp.code})</span>}
+                              </div>
+                              <div className="text-[11px] text-stone-600 mt-0.5">
+                                Venue: <strong>{comp.schedVenue || 'To Be Announced'}</strong>
+                                {comp.schedDate ? ` • ${comp.schedDate}` : ''}
+                                {comp.schedReporting ? ` • Reporting: ${comp.schedReporting}` : ''}
+                                {comp.timeDisplay ? ` • ${comp.timeDisplay}` : ''}
                               </div>
                             </div>
-                            <span className="shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-[#E6A916] text-[#4B0B16]">
-                              Off Stage
+                            <span className={`shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-extrabold border ${comp.statusBadge?.cls || 'bg-amber-100 text-amber-900 border-amber-200'}`}>
+                              {comp.statusBadge?.label || 'Scheduled'}
                             </span>
                           </div>
                         ))}
@@ -566,15 +741,24 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
                     {(scheduleData.general || []).length > 0 ? (
                       <div className="space-y-2">
                         {scheduleData.general.map((comp, idx) => (
-                          <div key={`gen-${idx}`} className="p-3.5 rounded-2xl bg-stone-50 border border-stone-200 flex items-center justify-between gap-3 text-xs">
-                            <div className="min-w-0">
-                              <div className="font-bold text-stone-900 truncate">{comp.title || comp.name || comp.competitionTitle}</div>
-                              <div className="text-[11px] text-stone-500 mt-0.5">
-                                {comp.type || 'General'} • Venue: <strong>{comp.venue || comp.stage || 'To Be Announced'}</strong> {comp.date ? `• ${comp.date}` : ''}
+                          <div key={`gen-${idx}`} className="p-3.5 rounded-2xl bg-stone-50 border border-stone-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+                            <div className="min-w-0 flex-1">
+                              <div className="font-bold text-stone-900 flex flex-wrap items-center gap-1.5">
+                                <span>{comp.title || comp.name || comp.competitionTitle}</span>
+                                {comp.groupLabel && (
+                                  <span className="px-1.5 py-0.5 rounded bg-[#A91F35]/10 text-[#A91F35] text-[10px] font-black">
+                                    {comp.groupLabel}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-stone-600 mt-0.5">
+                                {comp.type || 'General'} • Venue: <strong>{comp.schedVenue || 'To Be Announced'}</strong>
+                                {comp.schedDate ? ` • ${comp.schedDate}` : ''}
+                                {comp.timeDisplay ? ` • ${comp.timeDisplay}` : ''}
                               </div>
                             </div>
-                            <span className="shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-stone-800 text-white">
-                              General
+                            <span className={`shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-extrabold border ${comp.statusBadge?.cls || 'bg-stone-100 text-stone-700 border-stone-200'}`}>
+                              {comp.statusBadge?.label || 'Enrolled'}
                             </span>
                           </div>
                         ))}

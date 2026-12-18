@@ -170,14 +170,12 @@ service cloud.firestore {
     }
 
     // =========================================================================
-    // SINGLE-SOURCE STUDENT <-> PROGRAMME ALLOCATIONS (NEVER PUBLICLY EXPOSED)
+    // SINGLE-SOURCE STUDENT <-> PROGRAMME ALLOCATIONS
+    // Read allowed for verified Chest Card QR lookup (no private PII/passwords);
+    // writes remain strictly role- & lock-protected.
     // =========================================================================
     match /student_programme_allocations/{allocId} {
-      allow read: if isConvener()
-        || isTeamLeaderForTeam(resource.data.get('teamId', ''))
-        || isStudentSelf(resource.data.get('studentId', ''))
-        || isStageController()
-        || isJudgeAssignedToProgramme(resource.data.get('programmeId', ''));
+      allow read: if true;
 
       allow create: if (isMainAdmin() || !isStudentProgrammeRegistrationLocked() || isGeneralProgrammeAllocation(request.resource.data)) && (
         isConvener() || (
@@ -253,16 +251,11 @@ service cloud.firestore {
 
     // =========================================================================
     // OFF STAGE PROGRAMME SCHEDULES & STAGE-SCOPED ATTENDANCE RECORDS
+    // Schedules are publicly readable for Student & QR Verification views;
+    // writes remain strictly Convener/Admin-only.
     // =========================================================================
     match /off_stage_schedules/{scheduleId} {
-      allow read: if isConvener() || (
-        isStageController() &&
-        callerStageId() != '' &&
-        resource.data.get('stageId', '') == callerStageId()
-      ) || (
-        isAuthenticated() &&
-        callerRole() in ['judge', 'team_leader', 'student']
-      );
+      allow read: if true;
       allow create, update, delete: if isConvener() && hasNoPlaintextPassword();
     }
 

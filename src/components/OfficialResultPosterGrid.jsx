@@ -53,8 +53,11 @@ export default function OfficialResultPosterGrid({
     return (Array.isArray(posters) ? posters : []).map((poster, idx) => {
       const comp = competitionsById.get(poster.competitionId) || null;
       const resultNumber = poster.resultNumber || (posters.length - idx);
+      const resolvedTpl = poster.templateId || resolveTemplateForProgramme(poster.competitionId || poster.id, idx);
       const templateId =
-        poster.templateId || resolveTemplateForProgramme(poster.competitionId || poster.id, idx);
+        typeof resolvedTpl === 'string'
+          ? resolvedTpl
+          : (resolvedTpl?.id ? String(resolvedTpl.id) : 'r1');
       const cacheKey = getCacheKey(poster, templateId);
       return { poster, comp, resultNumber, templateId, cacheKey };
     });
@@ -183,7 +186,7 @@ export default function OfficialResultPosterGrid({
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-2 text-[10px] font-extrabold uppercase tracking-wider text-[#A91F35]">
                     <span>{poster.category || 'Official Result'}</span>
-                    <span className="font-mono text-stone-400">{templateId.toUpperCase()}</span>
+                    <span className="font-mono text-stone-400">{String(templateId || 'r1').toUpperCase()}</span>
                   </div>
                   <h3 className="font-serif font-black text-sm sm:text-base text-stone-900 leading-snug">
                     {poster.competitionTitle || poster.title}
