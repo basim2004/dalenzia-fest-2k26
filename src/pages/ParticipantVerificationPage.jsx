@@ -498,12 +498,15 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
             }
           }
 
-          if (offSchedRes.status === 'fulfilled' && offSchedRes.value?.success && Array.isArray(offSchedRes.value.records)) {
+          const offSchedRecords = offSchedRes.status === 'fulfilled' && offSchedRes.value?.success
+            ? (offSchedRes.value.schedules || offSchedRes.value.records || [])
+            : [];
+          if (Array.isArray(offSchedRecords) && offSchedRecords.length > 0) {
             const existingOff = Array.isArray(festivalStore.data.offStageSchedules)
               ? festivalStore.data.offStageSchedules
               : [];
             const byId = new Map(existingOff.map((s) => [s.id, s]));
-            offSchedRes.value.records.forEach((rec) => {
+            offSchedRecords.forEach((rec) => {
               if (rec?.id) byId.set(rec.id, rec);
             });
             festivalStore.data.offStageSchedules = Array.from(byId.values());
