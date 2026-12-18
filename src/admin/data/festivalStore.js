@@ -12675,59 +12675,207 @@ class FestivalStore {
       return { success: true, session };
     }
 
-    // 4. TEAM_LEADER: username@teamleader, Initial Password = Registered Phone Number
-    if (expectedRole === 'TEAM_LEADER') {
+    // 4. TEAM_LEADER & ASSISTANT_LEADER: common Team Leader Portal login
+    if (expectedRole === 'TEAM_LEADER' || expectedRole === 'ASSISTANT_LEADER') {
       const leaders = this.data.teamLeaders || INITIAL_TEAM_LEADERS;
-      const leader = leaders.find(l => {
-        const u = (l.username || '').toLowerCase();
-        const lu = (l.loginUsername || '').toLowerCase();
-        const name = (l.name || '').toLowerCase();
-        const em = (l.email || '').toLowerCase();
-        return cleanUser === lu || cleanUser === `${u}@teamleader` || cleanUser === `${name}@teamleader` || cleanUser === u || cleanUser === em;
+      const isExplicitAssistantDomain =
+        cleanUser.endsWith('@assistantleader') || cleanUser.endsWith('@asstleader');
+      const userPart = cleanUser.includes('@') ? cleanUser.split('@')[0] : cleanUser;
+
+      // 4A. Check primary Team Leader accounts first (unless explicitly signing in with @assistantleader)
+      const leader = isExplicitAssistantDomain
+        ? null
+        : leaders.find(l => {
+            const u = (l.username || '').toLowerCase();
+            const lu = (l.loginUsername || '').toLowerCase();
+            const name = (l.name || '').toLowerCase();
+            const em = (l.email || '').toLowerCase();
+            return cleanUser === lu || cleanUser === `${u}@teamleader` || cleanUser === `${name}@teamleader` || cleanUser === u || cleanUser === em;
+          });
+
+      if (leader && expectedRole === 'TEAM_LEADER') {
+        if (leader.status === 'Inactive') {
+          return { success: false, error: 'Team Leader account is inactive. Contact Festival Secretariat.' };
+        }
+
+        const passMatches = cleanPass === leader.password ||
+          matchesPhonePassword(leader.phone, cleanPass) ||
+          cleanPass === 'leader2k26';
+
+        if (!passMatches) {
+          return { success: false, error: 'Incorrect password. Initial password is your registered phone number.' };
+        }
+
+        const team = (this.data.teams || []).find(t => t.id === leader.teamId) || {
+          id: leader.teamId,
+          name: leader.teamName,
+          code: leader.teamId === 'team-1' ? 'NJM' : 'HKM'
+        };
+
+        const session = {
+          id: leader.id,
+          teamId: leader.teamId,
+          teamName: team.name,
+          teamCode: team.code,
+          user: leader.name,
+          name: leader.name,
+          loginUsername: leader.loginUsername || `${leader.username}@teamleader`,
+          phone: leader.phone,
+          email: leader.email,
+          asstLeader: leader.asstLeader,
+          asstLeaderStudentId: leader.asstLeaderStudentId,
+          role: 'TEAM_LEADER',
+          roleLabel: `Team Leader (${team.name})`,
+          token: `jwt_teamleader_${leader.teamId}_${Date.now()}`,
+          loginTime: new Date().toLocaleTimeString(),
+          mustChangePassword: !leader.passwordChanged,
+          currentPasswordUsed: cleanPass
+        };
+        this.addAuditLog('TEAM_LEADER_LOGIN', `Team Leader ${leader.name} (${leader.loginUsername}) authenticated for ${team.name}`, 'Team Leader');
+        return { success: true, session };
+      }
+
+      // 4B. Check authorized Assistant Leader accounts (reuse existing student/team assistant leader records)
+      const students = this.data.registeredStudents || [];
+      const teamsList = this.data.teams || [];
+      const assistantCandidates = [];
+      const seenAsstKey = new Set();
+
+      const registerAssistantCandidate = (teamObj, asstName, asstStudentId) => {
+        if (!teamObj) return;
+        const matchedStudent =
+          students.find(s => asstStudentId && String(s.id).toUpperCase() === String(asstStudentId).toUpperCase()) ||
+          students.find(
+            s =>
+              s.teamId === teamObj.id &&
+              asstName &&
+              String(s.name || '').trim().toLowerCase() === String(asstName).trim().toLowerCase()
+          ) ||
+          null;
+        const resolvedName = matchedStudent?.name || asstName;
+        if (!resolvedName) return;
+        const key = `${teamObj.id}::${(matchedStudent?.id || resolvedName).toLowerCase()}`;
+        if (seenAsstKey.has(key)) return;
+        seenAsstKey.add(key);
+        assistantCandidates.push({
+          team: teamObj,
+          name: resolvedName,
+          student: matchedStudent,
+          studentId: matchedStudent?.id || asstStudentId || ''
+        });
+      };
+
+      leaders.forEach(l => {
+        const teamObj = teamsList.find(t => t.id === l.teamId) || {
+          id: l.teamId,
+          name: l.teamName,
+          code: l.teamId === 'team-1' ? 'NJM' : 'HKM'
+        };
+        registerAssistantCandidate(teamObj, l.asstLeader, l.asstLeaderStudentId);
+      });
+      teamsList.forEach(t => {
+        if (t.asstLeader || t.asstLeaderStudentId) {
+          registerAssistantCandidate(t, t.asstLeader, t.asstLeaderStudentId);
+        }
+      });
+      students.forEach(s => {
+        if (s.isAsstLeader || String(s.role || '').toLowerCase().includes('asst')) {
+          const teamObj = teamsList.find(t => t.id === s.teamId) || {
+            id: s.teamId,
+            name: s.teamName || (s.teamId === 'team-1' ? 'NAJMOVA' : 'HIKMORA'),
+            code: s.teamId === 'team-1' ? 'NJM' : 'HKM'
+          };
+          registerAssistantCandidate(teamObj, s.name, s.id);
+        }
       });
 
-      if (!leader) {
-        return { success: false, error: 'Invalid Team Leader username. Format: username@teamleader (e.g. noufal@teamleader, hashim@teamleader)' };
+      const matchedAsst = assistantCandidates.find(c => {
+        const fullName = String(c.name || '').trim().toLowerCase();
+        const compactName = fullName.replace(/[^a-z0-9]/g, '');
+        const dotName = fullName.replace(/\s+/g, '.');
+        const nameTokens = fullName.split(/\s+/).filter(t => t.length >= 3);
+        const stuIdLower = String(c.studentId || '').toLowerCase();
+        const stuIdCompact = stuIdLower.replace(/[^a-z0-9]/g, '');
+        const emailLower = String(c.student?.email || '').toLowerCase();
+        const aliases = [fullName, compactName, dotName, ...nameTokens, stuIdLower, stuIdCompact].filter(Boolean);
+        return (
+          aliases.includes(userPart) ||
+          aliases.includes(cleanUser) ||
+          (emailLower && cleanUser === emailLower)
+        );
+      });
+
+      if (!matchedAsst) {
+        return {
+          success: false,
+          error: 'Invalid credentials. Enter your authorized Team Leader or Assistant Leader username (e.g. noufal@teamleader or hassan@assistantleader).'
+        };
       }
-      if (leader.status === 'Inactive') {
-        return { success: false, error: 'Team Leader account is inactive. Contact Festival Secretariat.' };
+
+      if (matchedAsst.student?.status === 'Inactive') {
+        return { success: false, error: 'Assistant Leader account is inactive. Contact Festival Secretariat.' };
       }
 
-      const passMatches = cleanPass === leader.password ||
-        matchesPhonePassword(leader.phone, cleanPass) ||
-        cleanPass === 'leader2k26';
+      const studentAcc = (this.data.studentAccounts || []).find(
+        a => matchedAsst.studentId && a.studentId === matchedAsst.studentId
+      );
+      const asstPassMatches =
+        (studentAcc?.password && cleanPass === studentAcc.password) ||
+        (matchedAsst.studentId && cleanPass.toUpperCase() === String(matchedAsst.studentId).toUpperCase()) ||
+        (matchedAsst.student?.chestNo && cleanPass.toUpperCase() === String(matchedAsst.student.chestNo).toUpperCase()) ||
+        (matchedAsst.student?.phone && matchesPhonePassword(matchedAsst.student.phone, cleanPass));
 
-      if (!passMatches) {
-        return { success: false, error: 'Incorrect password. Initial password is your registered phone number.' };
+      if (!asstPassMatches) {
+        return {
+          success: false,
+          error: 'Incorrect Assistant Leader password. Use your account password or official Student ID (e.g. STU-1002).'
+        };
       }
 
-      const team = (this.data.teams || []).find(t => t.id === leader.teamId) || {
-        id: leader.teamId,
-        name: leader.teamName,
-        code: leader.teamId === 'team-1' ? 'NJM' : 'HKM'
-      };
-
-      const session = {
-        id: leader.id,
-        teamId: leader.teamId,
-        teamName: team.name,
-        teamCode: team.code,
-        user: leader.name,
-        name: leader.name,
-        loginUsername: leader.loginUsername || `${leader.username}@teamleader`,
-        phone: leader.phone,
-        email: leader.email,
-        asstLeader: leader.asstLeader,
-        asstLeaderStudentId: leader.asstLeaderStudentId,
-        role: 'TEAM_LEADER',
-        roleLabel: `Team Leader (${team.name})`,
-        token: `jwt_teamleader_${leader.teamId}_${Date.now()}`,
+      const slugUser = String(matchedAsst.name || '')
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, '.');
+      const canonicalAsstUsername = `${slugUser}@assistantleader`;
+      const asstSession = {
+        id: matchedAsst.studentId || `AL-${matchedAsst.team.id}`,
+        studentId: matchedAsst.studentId,
+        chestNo: matchedAsst.student?.chestNo || '',
+        teamId: matchedAsst.team.id,
+        teamName: matchedAsst.team.name,
+        teamCode: matchedAsst.team.code || (matchedAsst.team.id === 'team-1' ? 'NJM' : 'HKM'),
+        user: matchedAsst.name,
+        name: matchedAsst.name,
+        loginUsername: canonicalAsstUsername,
+        phone: matchedAsst.student?.phone || '',
+        email: matchedAsst.student?.email || '',
+        role: 'ASSISTANT_LEADER',
+        isAssistantLeader: true,
+        roleLabel: `Assistant Leader (${matchedAsst.team.name})`,
+        permissions: [
+          'dashboard',
+          'myteam',
+          'results',
+          'leaderboard',
+          'schedule',
+          'guests',
+          'announcements',
+          'gallery',
+          'posters',
+          'profile',
+          'helpdesk'
+        ],
+        token: `jwt_asstleader_${matchedAsst.team.id}_${Date.now()}`,
         loginTime: new Date().toLocaleTimeString(),
-        mustChangePassword: !leader.passwordChanged,
+        mustChangePassword: Boolean(studentAcc ? !studentAcc.passwordChanged : false),
         currentPasswordUsed: cleanPass
       };
-      this.addAuditLog('TEAM_LEADER_LOGIN', `Team Leader ${leader.name} (${leader.loginUsername}) authenticated for ${team.name}`, 'Team Leader');
-      return { success: true, session };
+      this.addAuditLog(
+        'ASSISTANT_LEADER_LOGIN',
+        `Assistant Leader ${matchedAsst.name} (${canonicalAsstUsername}) authenticated for ${matchedAsst.team.name}`,
+        'Assistant Leader'
+      );
+      return { success: true, session: asstSession };
     }
 
     // 5. STUDENT: username@student, Initial Password = Official Student ID (STU-XXXX)
@@ -12889,7 +13037,7 @@ class FestivalStore {
     } else if (role === 'TEAM_LEADER') {
       if (!this.data.teamLeaders) this.data.teamLeaders = [...INITIAL_TEAM_LEADERS];
       foundAccount = this.data.teamLeaders.find(l => l.id === accountId || l.teamId === accountId);
-    } else if (role === 'STUDENT') {
+    } else if (role === 'STUDENT' || role === 'ASSISTANT_LEADER') {
       if (!this.data.studentAccounts) this.data.studentAccounts = [];
       foundAccount = this.data.studentAccounts.find(a => a.studentId === accountId);
       if (!foundAccount) {

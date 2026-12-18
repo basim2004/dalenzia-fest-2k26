@@ -18,22 +18,29 @@ import ConvenerHelpdesk from '../components/ConvenerHelpdesk';
 import { festivalStore } from '../admin/data/festivalStore';
 import { unifiedLogout } from '../services/unifiedAuthService';
 
-function resolveTeamLeaderTabFromHash(hashValue = '') {
+const ASSISTANT_LEADER_RESTRICTED_MODULES = new Set(['students', 'programmes', 'reports']);
+
+function resolveTeamLeaderTabFromHash(hashValue = '', isAssistantLeader = false) {
   const hash = String(hashValue || '').toLowerCase();
-  if (hash.includes('students')) return 'students';
-  if (hash.includes('myteam') || hash.includes('squad')) return 'myteam';
-  if (hash.includes('programmes')) return 'programmes';
-  if (hash.includes('results')) return 'results';
-  if (hash.includes('leaderboard')) return 'leaderboard';
-  if (hash.includes('schedule')) return 'schedule';
-  if (hash.includes('guests')) return 'guests';
-  if (hash.includes('announcements')) return 'announcements';
-  if (hash.includes('gallery')) return 'gallery';
-  if (hash.includes('posters')) return 'posters';
-  if (hash.includes('reports')) return 'reports';
-  if (hash.includes('profile')) return 'profile';
-  if (hash.includes('helpdesk')) return 'helpdesk';
-  return 'dashboard';
+  let target = 'dashboard';
+  if (hash.includes('students')) target = 'students';
+  else if (hash.includes('myteam') || hash.includes('squad')) target = 'myteam';
+  else if (hash.includes('programmes')) target = 'programmes';
+  else if (hash.includes('results')) target = 'results';
+  else if (hash.includes('leaderboard')) target = 'leaderboard';
+  else if (hash.includes('schedule')) target = 'schedule';
+  else if (hash.includes('guests')) target = 'guests';
+  else if (hash.includes('announcements')) target = 'announcements';
+  else if (hash.includes('gallery')) target = 'gallery';
+  else if (hash.includes('posters')) target = 'posters';
+  else if (hash.includes('reports')) target = 'reports';
+  else if (hash.includes('profile')) target = 'profile';
+  else if (hash.includes('helpdesk')) target = 'helpdesk';
+
+  if (isAssistantLeader && ASSISTANT_LEADER_RESTRICTED_MODULES.has(target)) {
+    return 'dashboard';
+  }
+  return target;
 }
 
 export default function TeamLeaderPortal({ onNavigatePublic }) {
@@ -50,15 +57,22 @@ export default function TeamLeaderPortal({ onNavigatePublic }) {
     return null;
   });
 
+  const isAssistantLeader = Boolean(
+    leaderSession?.role === 'ASSISTANT_LEADER' || leaderSession?.isAssistantLeader
+  );
+
   const [activeModule, setActiveModule] = useState(() => {
     if (typeof window !== 'undefined') {
-      return resolveTeamLeaderTabFromHash(window.location.hash);
+      return resolveTeamLeaderTabFromHash(window.location.hash, isAssistantLeader);
     }
     return 'dashboard';
   });
 
   const switchModule = (mod) => {
-    const safeMod = mod === 'competitions' ? 'dashboard' : mod;
+    let safeMod = mod === 'competitions' ? 'dashboard' : mod;
+    if (isAssistantLeader && ASSISTANT_LEADER_RESTRICTED_MODULES.has(safeMod)) {
+      safeMod = 'dashboard';
+    }
     setActiveModule(safeMod);
     if (typeof window !== 'undefined') {
       window.location.hash = safeMod === 'dashboard' ? '#teamleader' : `#teamleader/${safeMod}`;
@@ -74,12 +88,16 @@ export default function TeamLeaderPortal({ onNavigatePublic }) {
         return;
       }
       if (hash.startsWith('#teamleader') || hash === '#team') {
-        setActiveModule(resolveTeamLeaderTabFromHash(hash));
+        const nextMod = resolveTeamLeaderTabFromHash(hash, isAssistantLeader);
+        setActiveModule(nextMod);
+        if (isAssistantLeader && nextMod === 'dashboard' && !hash.endsWith('#teamleader')) {
+          window.location.hash = '#teamleader';
+        }
       }
     };
     window.addEventListener('hashchange', handleHashChange);
     return () => window.removeEventListener('hashchange', handleHashChange);
-  }, []);
+  }, [isAssistantLeader]);
 
   useEffect(() => {
     if (!leaderSession?.teamId) return;
@@ -127,9 +145,9 @@ export default function TeamLeaderPortal({ onNavigatePublic }) {
         <TeamLeaderDashboard teamId={teamId} onNavigateModule={switchModule} />
       ) : activeModule === 'myteam' ? (
         <TeamLeaderMyTeam teamId={teamId} onNavigateModule={switchModule} />
-      ) : activeModule === 'students' ? (
+      ) : activeModule === 'students' && !isAssistantLeader ? (
         <TeamLeaderStudents teamId={teamId} leaderSession={leaderSession} />
-      ) : activeModule === 'programmes' ? (
+      ) : activeModule === 'programmes' && !isAssistantLeader ? (
         <TeamLeaderProgrammes teamId={teamId} leaderSession={leaderSession} />
       ) : activeModule === 'results' ? (
         <TeamLeaderResults teamId={teamId} />
@@ -145,10 +163,13 @@ export default function TeamLeaderPortal({ onNavigatePublic }) {
         <TeamLeaderGallery />
       ) : activeModule === 'posters' ? (
         <TeamLeaderPosters teamId={teamId} leaderSession={leaderSession} />
-      ) : activeModule === 'reports' ? (
+      ) : activeModule === 'reports' && !isAssistantLeader ? (
         <TeamLeaderReports teamId={teamId} />
       ) : activeModule === 'helpdesk' ? (
-        <ConvenerHelpdesk portalName="Team Leader Portal" userProfile={leaderSession} />
+        <ConvenerHelpdesk
+          portalName={isAssistantLeader ? 'Assistant Leader Portal' : 'Team Leader Portal'}
+          userProfile={leaderSession}
+        />
       ) : (
         <TeamLeaderProfile teamId={teamId} leaderSession={leaderSession} onLogout={handleLogout} />
       )}

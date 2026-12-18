@@ -20,6 +20,7 @@ export const PORTAL_ROLES = {
   CONVENER: "CONVENER",
   JUDGE: "JUDGE",
   TEAM_LEADER: "TEAM_LEADER",
+  ASSISTANT_LEADER: "ASSISTANT_LEADER",
   STUDENT: "STUDENT",
   STAGE_CONTROLLER: "STAGE_CONTROLLER",
   VOLUNTEER: "VOLUNTEER"
@@ -30,6 +31,8 @@ export const PORTAL_DOMAINS = {
   convener: PORTAL_ROLES.CONVENER,
   judge: PORTAL_ROLES.JUDGE,
   teamleader: PORTAL_ROLES.TEAM_LEADER,
+  assistantleader: PORTAL_ROLES.ASSISTANT_LEADER,
+  asstleader: PORTAL_ROLES.ASSISTANT_LEADER,
   student: PORTAL_ROLES.STUDENT,
   stagecontroller: PORTAL_ROLES.STAGE_CONTROLLER,
   volunteer: PORTAL_ROLES.VOLUNTEER
@@ -40,6 +43,7 @@ export const FIRESTORE_ROLE_MAP = {
   [PORTAL_ROLES.CONVENER]: "convener",
   [PORTAL_ROLES.JUDGE]: "judge",
   [PORTAL_ROLES.TEAM_LEADER]: "team_leader",
+  [PORTAL_ROLES.ASSISTANT_LEADER]: "assistant_leader",
   [PORTAL_ROLES.STUDENT]: "student",
   [PORTAL_ROLES.STAGE_CONTROLLER]: "stage_controller",
   [PORTAL_ROLES.VOLUNTEER]: "volunteer",
@@ -50,6 +54,7 @@ export const FIRESTORE_ROLE_MAP = {
   convener: "convener",
   judge: "judge",
   team_leader: "team_leader",
+  assistant_leader: "assistant_leader",
   student: "student",
   stage_controller: "stage_controller",
   volunteer: "volunteer"
@@ -60,6 +65,7 @@ export const ROLE_LABELS = {
   [PORTAL_ROLES.CONVENER]: "Festival Convener",
   [PORTAL_ROLES.JUDGE]: "Official Adjudicator / Judge",
   [PORTAL_ROLES.TEAM_LEADER]: "Team Leader",
+  [PORTAL_ROLES.ASSISTANT_LEADER]: "Assistant Leader",
   [PORTAL_ROLES.STUDENT]: "Registered Student",
   [PORTAL_ROLES.STAGE_CONTROLLER]: "Stage Controller",
   [PORTAL_ROLES.VOLUNTEER]: "Authorized Volunteer"
@@ -164,6 +170,12 @@ function getCanonicalPasswordCandidates(session, enteredPassword) {
     const acc = (data.teamLeaders || []).find((l) => l.id === session.id || l.teamId === session.teamId);
     pushUnique(acc?.password);
     pushUnique(acc?.initialPassword);
+  } else if (session?.role === PORTAL_ROLES.ASSISTANT_LEADER) {
+    const stuId = session.studentId || session.id;
+    const acc = (data.studentAccounts || []).find((a) => a.studentId === stuId);
+    pushUnique(acc?.password);
+    pushUnique(acc?.initialPassword);
+    pushUnique(stuId);
   } else if (session?.role === PORTAL_ROLES.JUDGE) {
     const acc = (data.judges || []).find((j) => j.id === session.id);
     pushUnique(acc?.password);
@@ -398,7 +410,8 @@ export async function unifiedLogin(username, password, expectedRole) {
       [PORTAL_ROLES.MAIN_ADMIN]: "username@admin",
       [PORTAL_ROLES.CONVENER]: "username@convener",
       [PORTAL_ROLES.JUDGE]: "username@judge",
-      [PORTAL_ROLES.TEAM_LEADER]: "username@teamleader",
+      [PORTAL_ROLES.TEAM_LEADER]: "username@teamleader or username@assistantleader",
+      [PORTAL_ROLES.ASSISTANT_LEADER]: "username@assistantleader",
       [PORTAL_ROLES.STUDENT]: "username@student",
       [PORTAL_ROLES.STAGE_CONTROLLER]: "username@stagecontroller",
       [PORTAL_ROLES.VOLUNTEER]: "username@volunteer"
@@ -409,7 +422,10 @@ export async function unifiedLogin(username, password, expectedRole) {
     };
   }
 
-  if (expectedRole && parsed.role !== expectedRole) {
+  const isAssistantOnTeamLeaderPortal =
+    expectedRole === PORTAL_ROLES.TEAM_LEADER && parsed.role === PORTAL_ROLES.ASSISTANT_LEADER;
+
+  if (expectedRole && parsed.role !== expectedRole && !isAssistantOnTeamLeaderPortal) {
     return {
       success: false,
       error: `Access Denied: Account role (${ROLE_LABELS[parsed.role]}) is not authorized to access this portal (${ROLE_LABELS[expectedRole]}).`

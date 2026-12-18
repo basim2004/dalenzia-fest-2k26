@@ -81,9 +81,17 @@ export default function TeamLeaderLogin({ onLoginSuccess, onNavigatePublic }) {
 
     setChangePassLoading(true);
     try {
+      const targetRole =
+        pendingSession.role === 'ASSISTANT_LEADER' || pendingSession.isAssistantLeader
+          ? 'ASSISTANT_LEADER'
+          : 'TEAM_LEADER';
+      const targetAccountId =
+        targetRole === 'ASSISTANT_LEADER'
+          ? pendingSession.studentId || pendingSession.id
+          : pendingSession.teamId;
       await unifiedChangePassword(
-        'TEAM_LEADER',
-        pendingSession.teamId,
+        targetRole,
+        targetAccountId,
         pendingSession.currentPasswordUsed,
         newPassword
       );
@@ -147,7 +155,7 @@ export default function TeamLeaderLogin({ onLoginSuccess, onNavigatePublic }) {
               Team Leader Login
             </h1>
             <p className="text-xs text-stone-500 font-medium max-w-xs mx-auto">
-              Secure operational portal for authorized squad managers of DALENZIA FEST 2K26
+              Common login portal for authorized Team Leaders &amp; Assistant Leaders of DALENZIA FEST 2K26
             </p>
           </div>
 
@@ -161,7 +169,7 @@ export default function TeamLeaderLogin({ onLoginSuccess, onNavigatePublic }) {
           <form onSubmit={handleSubmit} className="space-y-4 text-xs font-semibold">
             <div>
               <label className="font-bold text-stone-700 block mb-1">
-                Leader Username *
+                Leader / Assistant Leader Username *
               </label>
               <div className="relative">
                 <input
@@ -169,7 +177,7 @@ export default function TeamLeaderLogin({ onLoginSuccess, onNavigatePublic }) {
                   required
                   value={emailOrUsername}
                   onChange={(e) => setEmailOrUsername(e.target.value)}
-                  placeholder="Enter team leader username"
+                  placeholder="e.g. noufal@teamleader or hassan@assistantleader"
                   className="w-full px-4 py-2.5 rounded-xl border border-stone-300 font-semibold text-stone-900 focus:outline-none focus:border-[#A91F35] focus:ring-1 focus:ring-[#A91F35]"
                 />
               </div>

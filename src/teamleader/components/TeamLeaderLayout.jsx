@@ -40,11 +40,15 @@ export default function TeamLeaderLayout({
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
 
-  const navigationItems = [
-    { id: 'dashboard', name: 'Squad Dashboard', icon: LayoutDashboard },
+  const isAssistantLeader = Boolean(
+    leaderSession?.role === 'ASSISTANT_LEADER' || leaderSession?.isAssistantLeader
+  );
+
+  const allNavigationItems = [
+    { id: 'dashboard', name: isAssistantLeader ? 'Assistant Dashboard' : 'Squad Dashboard', icon: LayoutDashboard },
     { id: 'myteam', name: 'My Team Squad', icon: Shield },
-    { id: 'students', name: 'Team Allocation', icon: UserCheck, highlight: true },
-    { id: 'programmes', name: 'Programme Registration', icon: Calendar },
+    { id: 'students', name: 'Team Allocation', icon: UserCheck, highlight: true, leaderOnly: true },
+    { id: 'programmes', name: 'Programme Registration', icon: Calendar, leaderOnly: true },
     { id: 'results', name: 'Team Results & Awards', icon: Award },
     { id: 'leaderboard', name: 'Festival Leaderboard', icon: Crown },
     { id: 'schedule', name: 'Master Schedule', icon: CalendarDays },
@@ -52,10 +56,14 @@ export default function TeamLeaderLayout({
     { id: 'announcements', name: 'Announcements', icon: Megaphone },
     { id: 'gallery', name: 'Festival Gallery', icon: Image },
     { id: 'posters', name: 'Posters & Downloads', icon: FileText },
-    { id: 'reports', name: 'Team Reports & Export', icon: FileSpreadsheet },
+    { id: 'reports', name: 'Team Reports & Export', icon: FileSpreadsheet, leaderOnly: true },
     { id: 'profile', name: 'Profile & Settings', icon: Settings },
     { id: 'helpdesk', name: 'Convener Helpdesk', icon: LifeBuoy, highlight: true }
   ];
+
+  const navigationItems = isAssistantLeader
+    ? allNavigationItems.filter((item) => !item.leaderOnly)
+    : allNavigationItems;
 
   return (
     <div className="min-h-screen bg-[#F7F3E9] text-[#1c1917] flex font-sans selection:bg-[#A91F35] selection:text-white">
@@ -94,7 +102,9 @@ export default function TeamLeaderLayout({
           {/* Authorized Team Banner */}
           <div className="mt-3 p-2.5 rounded-2xl bg-black/20 border border-white/10 flex items-center justify-between">
             <div>
-              <div className="text-[10px] text-white/60 uppercase tracking-widest font-bold">Authorized Squad</div>
+              <div className="text-[10px] text-white/60 uppercase tracking-widest font-bold">
+                {isAssistantLeader ? 'Assistant Leader Access' : 'Authorized Squad'}
+              </div>
               <div className="font-serif font-black text-sm text-[#E6A916]">{leaderSession?.teamName || 'Team Squad'}</div>
             </div>
             <span className="text-xs bg-[#E6A916] text-[#A91F35] font-black px-2 py-0.5 rounded-lg">
@@ -167,8 +177,10 @@ export default function TeamLeaderLayout({
               {leaderSession?.user ? leaderSession.user.charAt(0) : 'L'}
             </div>
             <div className="truncate">
-              <div className="font-bold text-white truncate">{leaderSession?.user || 'Team Leader'}</div>
-              <div className="text-[10px] text-white/60 truncate">{leaderSession?.teamName} Leader</div>
+              <div className="font-bold text-white truncate">{leaderSession?.user || (isAssistantLeader ? 'Assistant Leader' : 'Team Leader')}</div>
+              <div className="text-[10px] text-white/60 truncate">
+                {leaderSession?.teamName} {isAssistantLeader ? 'Assistant Leader' : 'Leader'}
+              </div>
             </div>
           </div>
 
@@ -197,7 +209,7 @@ export default function TeamLeaderLayout({
             <div className="min-w-0 flex-1">
               <h1 className="text-sm sm:text-lg font-serif font-black text-stone-900 leading-tight truncate sm:whitespace-normal">
                 {activeModule === 'dashboard'
-                  ? `${leaderSession?.teamName || 'Team'} • Command Dashboard`
+                  ? `${leaderSession?.teamName || 'Team'} • ${isAssistantLeader ? 'Assistant Leader Dashboard' : 'Command Dashboard'}`
                   : activeModule === 'myteam'
                   ? 'Squad Profile & Roster Summary'
                   : activeModule === 'students'

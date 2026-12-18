@@ -17,9 +17,12 @@ import { festivalStore } from '../../admin/data/festivalStore';
 import { unifiedChangePassword } from '../../services/unifiedAuthService';
 
 export default function TeamLeaderProfile({ teamId, leaderSession, onLogout }) {
+  const isAssistantLeader = Boolean(
+    leaderSession?.role === 'ASSISTANT_LEADER' || leaderSession?.isAssistantLeader
+  );
   const [profile, setProfile] = useState(() => festivalStore.getTeamLeaderProfile(teamId));
-  const [phone, setPhone] = useState(profile.phone || '');
-  const [email, setEmail] = useState(profile.email || '');
+  const [phone, setPhone] = useState((isAssistantLeader ? leaderSession?.phone : profile.phone) || '');
+  const [email, setEmail] = useState((isAssistantLeader ? leaderSession?.email : profile.email) || '');
 
   // Password change state
   const [oldPassword, setOldPassword] = useState('');
@@ -36,6 +39,10 @@ export default function TeamLeaderProfile({ teamId, leaderSession, onLogout }) {
 
   const handleUpdateProfile = (e) => {
     e.preventDefault();
+    if (isAssistantLeader) {
+      showToast('Team Leader contact settings can only be modified by the primary Team Leader.', 'error');
+      return;
+    }
     try {
       festivalStore.updateTeamLeaderProfile(teamId, { phone, email });
       setProfile(festivalStore.getTeamLeaderProfile(teamId));
@@ -58,7 +65,9 @@ export default function TeamLeaderProfile({ teamId, leaderSession, onLogout }) {
 
     setIsChangingPassword(true);
     try {
-      await unifiedChangePassword('TEAM_LEADER', teamId, oldPassword, newPassword);
+      const targetRole = isAssistantLeader ? 'ASSISTANT_LEADER' : 'TEAM_LEADER';
+      const targetAccountId = isAssistantLeader ? leaderSession?.studentId || leaderSession?.id : teamId;
+      await unifiedChangePassword(targetRole, targetAccountId, oldPassword, newPassword);
       setOldPassword('');
       setNewPassword('');
       setConfirmPassword('');
@@ -93,11 +102,11 @@ export default function TeamLeaderProfile({ teamId, leaderSession, onLogout }) {
       <div className="bg-white rounded-3xl p-6 sm:p-8 border border-stone-200 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <div className="w-16 h-16 rounded-3xl bg-[#A91F35] text-[#E6A916] flex items-center justify-center font-serif font-black text-2xl shadow-md">
-            {profile.name.charAt(0)}
+            {(isAssistantLeader ? leaderSession?.name || 'A' : profile.name).charAt(0)}
           </div>
           <div className="space-y-0.5">
             <div className="text-[10px] font-black uppercase text-[#A91F35] bg-[#A91F35]/10 px-2 py-0.5 rounded-full inline-block">
-              Squad Leader Profile
+              {isAssistantLeader ? 'Assistant Leader Profile' : 'Squad Leader Profile'}
             </div>
             <h2 className="text-xl font-serif font-black text-stone-900">{profile.name}</h2>
             <div className="text-xs text-stone-500">
