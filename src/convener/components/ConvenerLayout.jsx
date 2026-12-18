@@ -31,9 +31,11 @@ import {
   Radio,
   Tv,
   LifeBuoy,
-  Image
+  Image,
+  QrCode
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
+import ConvenorBadgeQrModal from '../../admin/components/ConvenorBadgeQrModal';
 
 export default function ConvenerLayout({
   activeModule,
@@ -45,6 +47,7 @@ export default function ConvenerLayout({
 }) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
+  const [showConvenorBadgeModal, setShowConvenorBadgeModal] = useState(false);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -311,6 +314,14 @@ export default function ConvenerLayout({
 
           {/* Right Profile & Notifications */}
           <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowConvenorBadgeModal(true)}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-[#F7F3E9] text-[#A91F35] border border-[#E6A916]/60 hover:bg-[#E6A916]/20 transition-colors cursor-pointer"
+            >
+              <QrCode className="w-3.5 h-3.5 text-[#A91F35]" />
+              <span>Convenor Badge (QR)</span>
+            </button>
             {onViewPublicWebsite && (
               <button
                 onClick={onViewPublicWebsite}
@@ -472,6 +483,12 @@ export default function ConvenerLayout({
           </div>
         )}
       </AnimatePresence>
+
+      {/* Official Convenor Badge QR Modal */}
+      <ConvenorBadgeQrModal
+        isOpen={showConvenorBadgeModal}
+        onClose={() => setShowConvenorBadgeModal(false)}
+      />
     </div>
   );
 }
