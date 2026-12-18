@@ -9442,6 +9442,8 @@ class FestivalStore {
           studentId: row.studentId,
           programmeId: row.programmeId,
           entryIndex: row.entryIndex,
+          groupLabel: row.groupLabel || null,
+          displayLabel: row.displayLabel || null,
           isGroupLeaderOnly: row.isGroupLeaderOnly,
           notes: row.notes
         }, actorInfo);
@@ -18084,7 +18086,7 @@ class FestivalStore {
    * Manual Student -> Programme assignment.
    * Awaits Firebase write confirmation BEFORE updating local state or returning success.
    */
-  async assignStudentToProgramme({ studentId, programmeId, entryIndex = 1, notes = '', isGroupLeaderOnly = false }, actorInfo = {}) {
+  async assignStudentToProgramme({ studentId, programmeId, entryIndex = 1, groupLabel = null, displayLabel = null, notes = '', isGroupLeaderOnly = false }, actorInfo = {}) {
     const student = (this.data.registeredStudents || []).find(s => s.id === studentId || s.chestNo === studentId);
     if (!student) throw new Error(`Student "${studentId}" not found in existing Student Master List.`);
 
@@ -18147,22 +18149,22 @@ class FestivalStore {
     const progType = progCat === 'General' ? 'GENERAL' : compCls === 'Off Stage' ? 'OFF_STAGE' : 'ON_STAGE';
     const now = new Date().toISOString();
 
-    const sameTeamCount = isGroup && !isGeneralGroup && !isTalkMaster
+    const sameTeamCount = isGroup
       ? currentAllocs.filter(a => a.programmeId === comp.id && a.teamId === student.teamId).length
       : 0;
-    const resolvedEntryIndex = isGeneralGroup
-      ? 1
-      : isTalkMaster
-      ? (Number(entryIndex) === 2 ? 2 : 1)
-      : (isGroup && (!entryIndex || Number(entryIndex) <= 1)
-          ? Math.max(1, sameTeamCount + 1)
-          : Number(entryIndex || 1));
+    const resolvedEntryIndex = isGroup
+      ? (Number(entryIndex) >= 2 ? 2 : (Number(entryIndex) === 1 && sameTeamCount === 0 ? 1 : Math.min(2, Math.max(1, Number(entryIndex) || (sameTeamCount + 1)))))
+      : Number(entryIndex || 1);
+    const resolvedGroupLabel = isGroup
+      ? (groupLabel || (resolvedEntryIndex === 2 ? 'Group B' : 'Group A'))
+      : null;
 
     const allocRecord = {
       id: buildAllocationDocId(student.id, comp.id),
       studentId: student.id,
       chestNo: student.chestNo,
       studentName: student.name,
+      displayLabel: displayLabel || null,
       teamId: student.teamId,
       teamName: student.teamName,
       category: stuCat,
@@ -18174,9 +18176,10 @@ class FestivalStore {
       programmeClassification: compCls,
       entryType: comp.type || (isGroup ? 'Group' : 'Individual'),
       entryIndex: resolvedEntryIndex,
+      groupLabel: resolvedGroupLabel,
       isGroupLeader: isGroup,
       leaderStudentId: isGroup ? student.id : null,
-      leaderName: isGroup ? student.name : null,
+      leaderName: isGroup ? (displayLabel || student.name) : null,
       leaderChestNo: isGroup ? student.chestNo : null,
       status: 'PUBLISHED',
       notes: String(notes || '').trim(),

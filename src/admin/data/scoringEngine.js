@@ -467,7 +467,7 @@ export function validateParticipantRegistration({
   const isGeneralGroup = taxonomy.competitionCategory === 'GENERAL' && isGroup;
   const limits = getStudentEntryLimits(stuCat, scoringConfig);
   const maxEntriesPerTeam = isGeneralGroup
-    ? 1
+    ? 2
     : (Number(competition.maxEntriesPerTeam) > 0
         ? Number(competition.maxEntriesPerTeam)
         : (String(competition.type || '').trim().toLowerCase() === 'team'
@@ -489,11 +489,10 @@ export function validateParticipantRegistration({
         };
       }
     } else if (isGeneralGroup) {
-      if (teamEntries.length >= 1 || existingGenEntries.length >= 1) {
-        const leaderRef = existingGenEntries[0]?.leaderName || teamEntries[0]?.name || 'a Group Leader';
+      if (teamEntries.length >= 2 || existingGenEntries.length >= 2) {
         return {
           allowed: false,
-          reason: `Only one Group Leader is allowed per team for Group items. ${student.teamName || teamId} already has ${leaderRef} registered as Group Leader.`,
+          reason: `Maximum 2 Group entries (Group A & Group B) are allowed per team for General Group items (${student.teamName || teamId}).`,
         };
       }
     } else {

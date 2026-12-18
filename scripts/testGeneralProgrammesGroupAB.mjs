@@ -4,6 +4,7 @@ import {
   OFFICIAL_GENERAL_PROGRAMME_TYPES,
   flattenOfficialGeneralEnrollments
 } from '../src/admin/data/officialGeneralTeamEnrollments.js';
+import { validateParticipantRegistration } from '../src/admin/data/scoringEngine.js';
 import { festivalStore } from '../src/admin/data/festivalStore.js';
 
 // 1. Verify Team order & metadata
@@ -85,6 +86,33 @@ assert.deepEqual(
   hikKhutuba.teamParticipants.map((p) => p.name).sort(),
   ['Aslam Sha', 'Husain Shinaf', 'Irfan Edayoor'].sort()
 );
+
+// Verify validateParticipantRegistration explicitly ALLOWS Group B (2nd entry per team) and blocks 3rd
+const spotMag = festivalStore.data.programmeAssignments.find((c) => c.id === 'PRG-GEN-01');
+const spotMagOnlyGroupA = {
+  ...spotMag,
+  participants: spotMag.participants.filter((p) => p.teamId === 'team-1' && p.entryIndex === 1),
+  generalEntries: spotMag.generalEntries.filter((g) => g.teamId === 'team-1' && g.entryIndex === 1)
+};
+const rizwan = festivalStore.data.registeredStudents.find((s) => s.id === 'STU-1014');
+const allowB = validateParticipantRegistration({
+  student: rizwan,
+  competition: spotMagOnlyGroupA,
+  allCompetitions: festivalStore.data.programmeAssignments,
+  scoringConfig: festivalStore.getScoringConfig(),
+  isGroupLeaderOnly: true
+});
+assert.equal(allowB.allowed, true, `Group B must be allowed by validateParticipantRegistration! Got: ${allowB.reason}`);
+
+const thirdNajmova = festivalStore.data.registeredStudents.find((s) => s.id === 'STU-1003');
+const blockThird = validateParticipantRegistration({
+  student: thirdNajmova,
+  competition: spotMag,
+  allCompetitions: festivalStore.data.programmeAssignments,
+  scoringConfig: festivalStore.getScoringConfig(),
+  isGroupLeaderOnly: true
+});
+assert.equal(blockThird.allowed, false, '3rd Group entry for same team must be blocked');
 
 console.log('ALL GENERAL PROGRAMMES GROUP A & B TESTS PASSED! (64 verified entries across NAJMOVA & HIKMORA)');
 process.exit(0);
