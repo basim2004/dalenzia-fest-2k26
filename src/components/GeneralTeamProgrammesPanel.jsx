@@ -55,6 +55,7 @@ export default function GeneralTeamProgrammesPanel({
             colorHex: team.colorHex,
             badgeIcon: team.badgeIcon,
             teamParticipants: prog.teamParticipants || [],
+            groupEntries: prog.groupEntries || (prog.groupLeader ? [prog.groupLeader] : []),
             groupLeader: prog.groupLeader || null,
             groupPoints: prog.groupPoints || { first: 15, second: 10, third: 5, awardedPoints: 0, rank: null, isPublished: false }
           });
@@ -144,22 +145,34 @@ export default function GeneralTeamProgrammesPanel({
         </div>
 
         {prog.isGroup ? (
-          t.groupLeader ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-white rounded-lg px-2.5 py-2 border border-stone-200/80">
-              <span className="font-semibold text-stone-800 inline-flex items-center gap-1.5">
-                <UserCheck className="w-3.5 h-3.5 shrink-0" style={{ color: t.colorHex }} />
-                <span>
-                  Group Leader:{' '}
-                  <strong>{t.groupLeader.leaderName || t.groupLeader.name}</strong>
-                </span>
-              </span>
-              <span className="text-[10px] font-bold text-stone-500">
-                1 Group Entry
-              </span>
+          (t.groupEntries || []).length > 0 ? (
+            <div className="space-y-1.5">
+              {(t.groupEntries || []).map((ge, idx) => {
+                const grpLabel = ge.groupLabel || (Number(ge.entryIndex || idx + 1) === 2 ? 'Group B' : 'Group A');
+                return (
+                  <div
+                    key={`${t.teamId}-${ge.entryIndex || idx + 1}`}
+                    className="flex flex-wrap items-center justify-between gap-2 text-xs bg-white rounded-lg px-2.5 py-2 border border-stone-200/80"
+                  >
+                    <span className="font-semibold text-stone-800 inline-flex items-center gap-1.5">
+                      <UserCheck className="w-3.5 h-3.5 shrink-0" style={{ color: t.colorHex }} />
+                      <span
+                        className="text-[10px] font-black uppercase px-1.5 py-0.5 rounded bg-stone-100 text-stone-700"
+                      >
+                        {grpLabel}
+                      </span>
+                      <strong>{ge.leaderName || ge.name}</strong>
+                    </span>
+                    <span className="text-[10px] font-bold text-stone-500">
+                      {t.name} · {grpLabel}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <div className="text-[11px] text-stone-400 italic">
-              No Group Leader assigned for {t.name}.
+              No Group A / Group B leaders assigned for {t.name}.
             </div>
           )
         ) : t.teamParticipants.length === 0 ? (
@@ -206,7 +219,7 @@ export default function GeneralTeamProgrammesPanel({
                 }`}
               >
                 {prog.isGroup
-                  ? 'Group · 1 Entry per Team (15/10/5 pts)'
+                  ? 'Group · Group A & Group B per Team (15/10/5 pts)'
                   : 'Individual (5/3/1 pts)'}
               </span>
             </div>
@@ -267,7 +280,7 @@ export default function GeneralTeamProgrammesPanel({
               General Programmes — HIKMORA (حكمة) &amp; NAJMOVA (نجم)
             </h3>
             <p className="text-xs text-stone-600">
-              Group Items require only Team Name + 1 Group Leader Name + Group Points (15/10/5 awarded once per team — including Talk Master Arabic). Individual Items preserve student-level entries.
+              Group Items maintain separate Group A &amp; Group B entries per team (Team Name + Group Leader Name + Group Points 15/10/5 awarded once per entry). Individual Items preserve student-level entries.
             </p>
           </div>
 

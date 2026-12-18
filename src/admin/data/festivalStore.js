@@ -33,6 +33,7 @@ import {
 import {
   OFFICIAL_GENERAL_TEAMS,
   OFFICIAL_GENERAL_PROGRAMME_TYPES,
+  getOfficialGeneralEntryLabel,
   flattenOfficialGeneralEnrollments
 } from './officialGeneralTeamEnrollments.js';
 import {
@@ -8417,7 +8418,7 @@ class FestivalStore {
         type: compType,
         requiredMembers: c.requiredMembers ?? null,
         maxEntriesPerTeam: isGeneralGroupComp
-          ? 1
+          ? 2
           : (Number(c.maxEntriesPerTeam) > 0
               ? Number(c.maxEntriesPerTeam)
               : ((compType === 'Group' || compType === 'Team') ? 2 : 3)),
@@ -9275,17 +9276,43 @@ class FestivalStore {
         const allTeamParticipants = (comp.participants || []).filter(p => p.teamId === teamMeta.teamId);
         const allTeamEntries = (comp.generalEntries || []).filter(g => g.teamId === teamMeta.teamId);
 
-        // Strictly 1 Group Entry (1 Group Leader) per team for EVERY General Group Item (including Talk Master Arabic)
-        const groupLeader = isGroup ? (allTeamEntries[0] || allTeamParticipants[0] || null) : null;
+        // General Group Items: support separate Group A (entryIndex 1) & Group B (entryIndex 2) per team
+        const rawGroupSource = allTeamEntries.length > 0 ? allTeamEntries : allTeamParticipants;
+        const groupEntries = isGroup
+          ? [...rawGroupSource]
+              .sort((a, b) => Number(a.entryIndex || 1) - Number(b.entryIndex || 1))
+              .slice(0, 2)
+              .map((entry, idx) => {
+                const entryIdx = Number(entry.entryIndex || (idx + 1));
+                const officialMeta = getOfficialGeneralEntryLabel(comp.id, teamMeta.teamId, entryIdx, entry.leaderStudentId || entry.studentId);
+                const groupLabel = entry.groupLabel || officialMeta?.groupLabel || (entryIdx === 2 ? 'Group B' : 'Group A');
+                const leaderName = officialMeta?.label || entry.leaderName || entry.name || 'Assigned Leader';
+                return {
+                  ...entry,
+                  entryIndex: entryIdx,
+                  groupLabel,
+                  leaderName,
+                  name: leaderName,
+                  teamId: teamMeta.teamId,
+                  teamName: teamMeta.name
+                };
+              })
+          : [];
+
+        const groupLeader = groupEntries[0] || null;
         const teamParticipants = isGroup
-          ? (groupLeader ? [allTeamParticipants[0] || groupLeader] : [])
-          : allTeamParticipants;
-        const teamEntries = isGroup
-          ? (groupLeader ? [allTeamEntries[0] || groupLeader] : [])
-          : allTeamEntries;
+          ? groupEntries
+          : allTeamParticipants.map((pt, idx) => {
+              const officialMeta = getOfficialGeneralEntryLabel(comp.id, teamMeta.teamId, idx + 1, pt.studentId);
+              return {
+                ...pt,
+                name: officialMeta?.label || pt.name
+              };
+            });
+        const teamEntries = isGroup ? groupEntries : allTeamEntries;
 
         const effectiveEntryCount = isGroup
-          ? (groupLeader ? 1 : 0)
+          ? groupEntries.length
           : teamParticipants.length;
 
         // Resolve official Group Points (awarded once per team if published)
@@ -9317,6 +9344,7 @@ class FestivalStore {
           teamName: teamMeta.name,
           teamParticipants,
           teamEntries,
+          groupEntries,
           talkMasterTeams: [],
           groupLeader,
           groupPoints: {
@@ -17762,69 +17790,78 @@ class FestivalStore {
 
       const participants = [];
       const groupSlotMap = new Map();
-      const seenGeneralGroupTeams = new Set();
+      const seenGeneralGroupSlots = new Set();
       const compTax = resolveCompetitionTaxonomy(comp);
       const isGroup = isGroupOrGeneralProgramme(comp);
-      const isGeneralGroupSingle = compTax?.competitionCategory === 'GENERAL' && isGroup;
+      const isGeneralGroup = compTax?.competitionCategory === 'GENERAL' && isGroup;
 
       list.forEach(a => {
-        if (seenStu.has(a.studentId)) return;
         const stu = studentsById.get(a.studentId);
         const resolvedTeamId = normalizeOfficialTeamId(a.teamId || stu?.teamId, stu?.teamName || a.teamName) || a.teamId || stu?.teamId || null;
-        // Enforce strictly ONE Group Entry (1 Group Leader) per team for every General Group Item (including Talk Master Arabic)
-        if (isGeneralGroupSingle && resolvedTeamId) {
-          if (seenGeneralGroupTeams.has(resolvedTeamId)) return;
-          seenGeneralGroupTeams.add(resolvedTeamId);
+        const resolvedEntryIdx = Number(a.entryIndex || 1);
+        const uniqueRowKey = isGeneralGroup ? `${resolvedTeamId}::${resolvedEntryIdx}` : a.studentId;
+        if (seenStu.has(uniqueRowKey)) return;
+        if (isGeneralGroup && resolvedTeamId) {
+          if (seenGeneralGroupSlots.has(uniqueRowKey)) return;
+          seenGeneralGroupSlots.add(uniqueRowKey);
         }
-        seenStu.add(a.studentId);
-        const resolvedEntryIdx = isGeneralGroupSingle ? 1 : Number(a.entryIndex || 1);
+        seenStu.add(uniqueRowKey);
+
+        const officialMeta = OFFICIAL_GENERAL_PROGRAMME_TYPES[comp.id]
+          ? getOfficialGeneralEntryLabel(comp.id, resolvedTeamId, resolvedEntryIdx, a.studentId)
+          : null;
+        const resolvedGroupLabel = isGeneralGroup
+          ? (a.groupLabel || officialMeta?.groupLabel || (resolvedEntryIdx === 2 ? 'Group B' : 'Group A'))
+          : null;
+        const resolvedDisplayName = officialMeta?.label || a.displayLabel || a.studentName || stu?.name || 'Unknown';
+
         const pt = {
           allocationId: a.id,
           studentId: a.studentId,
           chestNo: a.chestNo || stu?.chestNo || '-',
-          name: a.studentName || stu?.name || 'Unknown',
+          name: resolvedDisplayName,
           teamId: resolvedTeamId,
           teamName: normalizeOfficialTeamName(resolvedTeamId, stu?.teamName || a.teamName),
           category: normalizeCategoryName(a.category || stu?.classCategory, { migrateLegacy: true }),
           entryIndex: resolvedEntryIdx,
+          groupLabel: resolvedGroupLabel,
           entryType: isGroup ? 'Group' : (a.entryType || 'Individual'),
           isTeamEntry: Boolean(isGroup),
           isGroupLeader: Boolean(isGroup),
           leaderStudentId: isGroup ? a.studentId : null,
-          leaderName: isGroup ? (a.studentName || stu?.name || 'Unknown') : null,
+          leaderName: isGroup ? resolvedDisplayName : null,
           leaderChestNo: isGroup ? (a.chestNo || stu?.chestNo || '-') : null,
           registeredAt: a.createdAt ? String(a.createdAt).slice(0, 10) : new Date().toISOString().slice(0, 10)
         };
         participants.push(pt);
 
         if (isGroup && pt.teamId) {
-          const slotKey = isGeneralGroupSingle ? pt.teamId : `${pt.teamId}::${pt.entryIndex}`;
+          const slotKey = `${pt.teamId}::${pt.entryIndex}`;
+          const grpLbl = pt.groupLabel || (pt.entryIndex === 2 ? 'Group B' : 'Group A');
           if (!groupSlotMap.has(slotKey)) {
             groupSlotMap.set(slotKey, {
-              id: isGeneralGroupSingle ? `GEN-${pt.teamId}` : `GEN-${pt.teamId}-E${pt.entryIndex}`,
+              id: `GEN-${pt.teamId}-E${pt.entryIndex}`,
               teamId: pt.teamId,
               teamName: pt.teamName,
-              entryIndex: isGeneralGroupSingle ? 1 : pt.entryIndex,
+              entryIndex: pt.entryIndex,
+              groupLabel: grpLbl,
               isTeamEntry: true,
-              isGroupLeaderEntry: isGeneralGroupSingle,
+              isGroupLeaderEntry: Boolean(isGeneralGroup),
               leaderStudentId: pt.studentId,
               leaderName: pt.name,
               leaderChestNo: pt.chestNo,
               chestNo: pt.chestNo,
-              entryLabel: `${pt.teamName} — Group Leader: ${pt.name}`,
+              entryLabel: `${pt.teamName} — ${grpLbl} (${pt.name})`,
               memberIds: [pt.studentId],
               memberNames: [pt.name],
               chestNos: [pt.chestNo],
               registeredAt: pt.registeredAt
             });
-          } else if (!isSingleLeaderGenGroup) {
+          } else if (!isGeneralGroup) {
             const ge = groupSlotMap.get(slotKey);
             ge.memberIds.push(pt.studentId);
             ge.memberNames.push(pt.name);
             ge.chestNos.push(pt.chestNo);
-            if (isTalkMaster) {
-              ge.entryLabel = `${pt.teamName} — Team ${pt.entryIndex} (${ge.memberNames.join(' & ')})`;
-            }
           }
         }
       });

@@ -369,44 +369,52 @@ export default function JudgePortal({ onNavigatePublic }) {
     const resolveGeneralTeamCandidates = (compObj) => {
       const seenTeams = new Map();
       const rawGe = Array.isArray(compObj?.generalEntries) ? compObj.generalEntries : [];
-      rawGe.forEach(ge => {
-        if (!ge?.teamId || seenTeams.has(ge.teamId)) return;
-        seenTeams.set(ge.teamId, {
-          entryKey: `${ge.teamId}::1`,
+      rawGe.forEach((ge, idx) => {
+        const eIdx = Number(ge?.entryIndex || (idx + 1));
+        const slotKey = `${ge?.teamId || 'team'}::${eIdx}`;
+        if (!ge?.teamId || seenTeams.has(slotKey)) return;
+        const grpLabel = ge.groupLabel || (eIdx === 2 ? 'Group B' : 'Group A');
+        seenTeams.set(slotKey, {
+          entryKey: slotKey,
           teamId: ge.teamId,
           teamName: ge.teamName,
-          entryIndex: 1,
+          entryIndex: eIdx,
+          groupLabel: grpLabel,
           isTeamEntry: true,
           leaderStudentId: ge.leaderStudentId || null,
           leaderName: ge.leaderName || null,
           leaderChestNo: ge.leaderChestNo || ge.chestNo || null,
           name: ge.leaderName
-            ? `${ge.teamName} — Team Entry (Group Leader: ${ge.leaderName})`
-            : `${ge.teamName} — Team Entry`,
-          chestNo: ge.leaderChestNo || ge.chestNo || (ge.teamId === 'team-1' ? 'T1' : 'T2'),
+            ? `${ge.teamName} — ${grpLabel}: ${ge.leaderName}`
+            : `${ge.teamName} — ${grpLabel}`,
+          chestNo: ge.leaderChestNo || ge.chestNo || (ge.teamId === 'team-1' ? `N-${eIdx}` : `H-${eIdx}`),
           memberIds: ge.memberIds || [],
           memberNames: ge.memberNames || []
         });
       });
 
       const rawPts = Array.isArray(compObj?.participants) ? compObj.participants : [];
-      rawPts.forEach(pt => {
-        if (!pt?.teamId || seenTeams.has(pt.teamId)) return;
+      rawPts.forEach((pt, idx) => {
+        const eIdx = Number(pt?.entryIndex || (idx + 1));
+        const slotKey = `${pt?.teamId || 'team'}::${eIdx}`;
+        if (!pt?.teamId || seenTeams.has(slotKey)) return;
         const leaderName = pt.leaderName || pt.name || null;
         const leaderChest = pt.leaderChestNo || pt.chestNo || null;
-        seenTeams.set(pt.teamId, {
-          entryKey: `${pt.teamId}::1`,
+        const grpLabel = pt.groupLabel || (eIdx === 2 ? 'Group B' : 'Group A');
+        seenTeams.set(slotKey, {
+          entryKey: slotKey,
           teamId: pt.teamId,
           teamName: pt.teamName || pt.teamId,
-          entryIndex: 1,
+          entryIndex: eIdx,
+          groupLabel: grpLabel,
           isTeamEntry: true,
           leaderStudentId: pt.leaderStudentId || pt.studentId || null,
           leaderName,
           leaderChestNo: leaderChest,
           name: leaderName
-            ? `${pt.teamName} — Team Entry (Group Leader: ${leaderName})`
-            : `${pt.teamName} — Team Entry`,
-          chestNo: leaderChest || (pt.teamId === 'team-1' ? 'T1' : 'T2'),
+            ? `${pt.teamName} — ${grpLabel}: ${leaderName}`
+            : `${pt.teamName} — ${grpLabel}`,
+          chestNo: leaderChest || (pt.teamId === 'team-1' ? `N-${eIdx}` : `H-${eIdx}`),
           memberIds: pt.studentId ? [pt.studentId] : [],
           memberNames: leaderName ? [leaderName] : []
         });
@@ -1245,38 +1253,46 @@ export default function JudgePortal({ onNavigatePublic }) {
                 let activeCandidatesList = [];
                 if (isGeneral) {
                   const seenTeams = new Map();
-                  (Array.isArray(currentAssignment.generalEntries) ? currentAssignment.generalEntries : []).forEach(ge => {
-                    if (!ge?.teamId || seenTeams.has(ge.teamId)) return;
-                    seenTeams.set(ge.teamId, {
-                      entryKey: `${ge.teamId}::1`,
+                  (Array.isArray(currentAssignment.generalEntries) ? currentAssignment.generalEntries : []).forEach((ge, idx) => {
+                    const eIdx = Number(ge?.entryIndex || (idx + 1));
+                    const slotKey = `${ge?.teamId || 'team'}::${eIdx}`;
+                    if (!ge?.teamId || seenTeams.has(slotKey)) return;
+                    const grpLabel = ge.groupLabel || (eIdx === 2 ? 'Group B' : 'Group A');
+                    seenTeams.set(slotKey, {
+                      entryKey: slotKey,
                       teamId: ge.teamId,
                       teamName: ge.teamName,
-                      entryIndex: 1,
+                      entryIndex: eIdx,
+                      groupLabel: grpLabel,
                       isTeamEntry: true,
                       leaderStudentId: ge.leaderStudentId || null,
                       leaderName: ge.leaderName || null,
                       leaderChestNo: ge.leaderChestNo || ge.chestNo || null,
-                      name: ge.leaderName ? `${ge.teamName} — Group Leader: ${ge.leaderName}` : `${ge.teamName} — Team Entry`,
-                      chestNo: ge.leaderChestNo || ge.chestNo || (ge.teamId === 'team-1' ? 'T1' : 'T2'),
+                      name: ge.leaderName ? `${ge.teamName} — ${grpLabel}: ${ge.leaderName}` : `${ge.teamName} — ${grpLabel}`,
+                      chestNo: ge.leaderChestNo || ge.chestNo || (ge.teamId === 'team-1' ? `N-${eIdx}` : `H-${eIdx}`),
                       memberIds: ge.memberIds || [],
                       memberNames: ge.memberNames || []
                     });
                   });
-                  (Array.isArray(currentAssignment.participants) ? currentAssignment.participants : []).forEach(pt => {
-                    if (!pt?.teamId || seenTeams.has(pt.teamId)) return;
+                  (Array.isArray(currentAssignment.participants) ? currentAssignment.participants : []).forEach((pt, idx) => {
+                    const eIdx = Number(pt?.entryIndex || (idx + 1));
+                    const slotKey = `${pt?.teamId || 'team'}::${eIdx}`;
+                    if (!pt?.teamId || seenTeams.has(slotKey)) return;
                     const lName = pt.leaderName || pt.name || null;
                     const lChest = pt.leaderChestNo || pt.chestNo || null;
-                    seenTeams.set(pt.teamId, {
-                      entryKey: `${pt.teamId}::1`,
+                    const grpLabel = pt.groupLabel || (eIdx === 2 ? 'Group B' : 'Group A');
+                    seenTeams.set(slotKey, {
+                      entryKey: slotKey,
                       teamId: pt.teamId,
                       teamName: pt.teamName || pt.teamId,
-                      entryIndex: 1,
+                      entryIndex: eIdx,
+                      groupLabel: grpLabel,
                       isTeamEntry: true,
                       leaderStudentId: pt.leaderStudentId || pt.studentId || null,
                       leaderName: lName,
                       leaderChestNo: lChest,
-                      name: lName ? `${pt.teamName} — Group Leader: ${lName}` : `${pt.teamName} — Team Entry`,
-                      chestNo: lChest || (pt.teamId === 'team-1' ? 'T1' : 'T2'),
+                      name: lName ? `${pt.teamName} — ${grpLabel}: ${lName}` : `${pt.teamName} — ${grpLabel}`,
+                      chestNo: lChest || (pt.teamId === 'team-1' ? `N-${eIdx}` : `H-${eIdx}`),
                       memberIds: pt.studentId ? [pt.studentId] : [],
                       memberNames: lName ? [lName] : []
                     });
