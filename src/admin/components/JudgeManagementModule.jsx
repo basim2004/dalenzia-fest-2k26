@@ -406,13 +406,13 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
     }
   };
 
-  // Handle Official Result Verification & Publication
-  const handleVerifyAndPublish = (competitionId) => {
-    if (window.confirm('Verify all judge marks and publish official results to Public Leaderboard & generate Award Poster?')) {
+  // Handle Result Verification ONLY (VERIFY != APPROVE != COMPLETE != PUBLISH)
+  const handleVerifyResultOnly = (competitionId) => {
+    if (window.confirm('Verify all judge marks and calculated rankings? This keeps the result UNPUBLISHED and forwards it to Results & Publishing.')) {
       try {
-        const res = festivalStore.verifyAndPublishResult(competitionId, { actorSession });
+        const res = festivalStore.verifyResult(competitionId, { actorSession });
         refreshState();
-        showToast(`Official results & poster for ${res.assignment.competitionTitle} PUBLISHED!`);
+        showToast(`Result VERIFIED for ${res.assignment.competitionTitle} (still unpublished — ready in Results & Publishing).`);
       } catch (err) {
         alert(err.message);
       }
@@ -440,7 +440,7 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
                 </span>
               </div>
               <p className="text-xs text-stone-500 font-medium mt-0.5">
-                Centralized adjudication governance, live mark-sheet cross tabulation & automated publication.
+                Centralized adjudication governance, live mark-sheet cross tabulation & result verification (VERIFY ≠ APPROVE ≠ COMPLETE ≠ PUBLISH).
               </p>
             </div>
           </div>
@@ -497,7 +497,7 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
             { id: 'monitoring', label: 'Evaluation Monitoring', icon: Clock },
             { id: 'marks', label: 'Submitted Marks', count: storeData.submittedEvaluations.length, icon: FileText },
             { id: 'verification', label: 'Result Verification', icon: CheckCircle },
-            { id: 'posters', label: 'Result Posters', count: storeData.resultPosters.length, icon: Award },
+            { id: 'posters', label: 'Result Posters', count: festivalStore.getPublishedResultPosters().length, icon: Award },
             { id: 'reports', label: 'Judge Reports', icon: Printer }
           ].map((tab) => {
             const Icon = tab.icon;
@@ -720,7 +720,7 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
                     onClick={() => setActiveTab('verification')}
                     className="w-full text-left px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 transition-all text-xs font-bold flex items-center justify-between"
                   >
-                    <span>Verify & Publish Calculated Ranks</span>
+                    <span>Verify Calculated Ranks</span>
                     <CheckCheck className="w-4 h-4 text-[#E6A916]" />
                   </button>
                 </div>
@@ -1321,10 +1321,10 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
           <div className="border-b border-stone-100 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h3 className="text-base font-bold text-[#A91F35] font-serif">
-                Automatic Result Calculation, Publish, Revert & Correction Control
+                Result Verification & Mark-Sheet Audit Control (Private)
               </h3>
               <p className="text-xs text-stone-500">
-                Marks auto-calculate on submission. Inspect ranks, correct marks with reason, revert published results, republish, or cancel sessions.
+                Inspect judge-wise marks, verify calculated rankings, or correct marks with reason. Verification NEVER publishes results — Official Publication happens manually in Results & Publishing.
               </p>
             </div>
           </div>

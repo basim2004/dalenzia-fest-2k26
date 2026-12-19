@@ -304,7 +304,9 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
       cloudResults.forEach((r) => {
         if (!r) return;
         const k = r.id || r.competitionId;
-        if (k) byKey.set(k, { ...byKey.get(k), ...r, isPublished: r.isPublished !== false });
+        const stLower = String(r.status || '').toLowerCase();
+        const genuinelyPub = (r.isPublished === true || r.isOfficialPublished === true) && !['unpublished', 'verified', 'approved', 'draft', 'correction required', 'cancelled'].includes(stLower);
+        if (k) byKey.set(k, { ...byKey.get(k), ...r, isPublished: genuinelyPub, isOfficialPublished: genuinelyPub });
       });
       festivalStore.data.resultPosters = Array.from(byKey.values());
       syncStudentLive();
@@ -520,7 +522,9 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
             pubResultsRes.value.results.forEach((r) => {
               if (!r) return;
               const k = r.id || r.competitionId;
-              if (k) byKey.set(k, { ...byKey.get(k), ...r, isPublished: r.isPublished !== false });
+              const stLower = String(r.status || '').toLowerCase();
+              const genuinelyPub = (r.isPublished === true || r.isOfficialPublished === true) && !['unpublished', 'verified', 'approved', 'draft', 'correction required', 'cancelled'].includes(stLower);
+              if (k) byKey.set(k, { ...byKey.get(k), ...r, isPublished: genuinelyPub, isOfficialPublished: genuinelyPub });
             });
             festivalStore.data.resultPosters = Array.from(byKey.values());
           }

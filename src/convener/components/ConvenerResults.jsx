@@ -422,33 +422,15 @@ export default function ConvenerResults() {
         </div>
       </div>
 
-      {/* 8 Mutually Exclusive KPI Metric Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
-        <div className="p-4 rounded-2xl bg-white border border-stone-200 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-stone-500 mb-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Total Comps</span>
-            <Trophy className="w-4 h-4 text-stone-400" />
-          </div>
-          <div className="text-2xl font-serif font-black text-stone-900">{stats.totalCompetitions}</div>
-          <div className="text-[10px] text-stone-500 mt-1">All festival events</div>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-white border border-stone-200 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-blue-600 mb-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider">With Judges</span>
-            <Users className="w-4 h-4 text-blue-500" />
-          </div>
-          <div className="text-2xl font-serif font-black text-blue-900">{stats.competitionsWithJudges}</div>
-          <div className="text-[10px] text-blue-600 mt-1">Jury panels mapped</div>
-        </div>
-
+      {/* 7 Mutually Exclusive Workflow KPI Metric Cards + Context */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
         <div className="p-4 rounded-2xl bg-white border border-stone-200 shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between text-amber-600 mb-1">
             <span className="text-[10px] font-bold uppercase tracking-wider">Pending Evaluations</span>
             <Clock className="w-4 h-4 text-amber-500" />
           </div>
           <div className="text-2xl font-serif font-black text-amber-900">{stats.pendingJudgeEvaluations}</div>
-          <div className="text-[10px] text-amber-600 mt-1">Awaiting marksheet</div>
+          <div className="text-[10px] text-amber-600 mt-1">Of {stats.totalCompetitions} comps ({stats.competitionsWithJudges} mapped)</div>
         </div>
 
         <div className="p-4 rounded-2xl bg-white border border-stone-200 shadow-xs flex flex-col justify-between">
@@ -457,16 +439,25 @@ export default function ConvenerResults() {
             <CheckCheck className="w-4 h-4 text-indigo-500" />
           </div>
           <div className="text-2xl font-serif font-black text-indigo-900">{stats.submittedJudgeEvaluations}</div>
-          <div className="text-[10px] text-indigo-600 mt-1">Sheets submitted</div>
+          <div className="text-[10px] text-indigo-600 mt-1">Judge sheets logged</div>
         </div>
 
         <div className="p-4 rounded-2xl bg-white border border-stone-200 shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between text-purple-600 mb-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Awaiting Review</span>
+            <span className="text-[10px] font-bold uppercase tracking-wider">Awaiting Verification</span>
             <FileText className="w-4 h-4 text-purple-500" />
           </div>
-          <div className="text-2xl font-serif font-black text-purple-900">{stats.resultsAwaitingConvenerReview}</div>
-          <div className="text-[10px] text-purple-600 mt-1">Ready for Convener</div>
+          <div className="text-2xl font-serif font-black text-purple-900">{stats.resultsAwaitingVerification ?? 0}</div>
+          <div className="text-[10px] text-purple-600 mt-1">In Judge Management</div>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-white border border-teal-200 shadow-xs flex flex-col justify-between">
+          <div className="flex items-center justify-between text-teal-700 mb-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider">Verified</span>
+            <Shield className="w-4 h-4 text-teal-600" />
+          </div>
+          <div className="text-2xl font-serif font-black text-teal-900">{stats.verifiedResults ?? 0}</div>
+          <div className="text-[10px] text-teal-700 mt-1">Private — Ready for Approval</div>
         </div>
 
         <div className="p-4 rounded-2xl bg-white border border-emerald-200 shadow-xs flex flex-col justify-between">

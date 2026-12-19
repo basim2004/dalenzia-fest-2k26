@@ -26,7 +26,10 @@ import {
 } from '../data/scoringEngine';
 
 const STATUS_BADGE_MAP = {
-  'Published': 'bg-emerald-100 text-emerald-800 border-emerald-300',
+  'Published': 'bg-purple-100 text-purple-900 border-purple-300',
+  'Completed – Not Published': 'bg-sky-100 text-sky-900 border-sky-300',
+  'Approved – Not Published': 'bg-emerald-100 text-emerald-800 border-emerald-300',
+  'Verified': 'bg-teal-100 text-teal-900 border-teal-300',
   'Ready for Approval': 'bg-blue-100 text-blue-800 border-blue-300',
   'Calculated': 'bg-indigo-100 text-indigo-800 border-indigo-300',
   'Validation Required': 'bg-amber-100 text-amber-800 border-amber-300',
@@ -183,19 +186,34 @@ export default function CompetitionJudgeControlPanel({
     }
   };
 
-  const handlePublishOrRepublish = (comp, isRepublish) => {
-    const label = isRepublish ? 'REPUBLISH CORRECTED RESULT' : 'PUBLISH OFFICIAL RESULT';
-    if (!window.confirm(`${label} for "${comp.competitionTitle || comp.title}"?\nTeam leaderboard standings and public result portals will be updated immediately.`)) {
+  const handleVerifyResultOnly = (comp) => {
+    if (!window.confirm(`Verify judge marks and calculated rankings for "${comp.competitionTitle || comp.title}"?\n\nVerification ONLY checks marks and forwards the result to Results & Publishing. It will NOT publish to the Public Website, Leaderboard, or Posters.`)) {
       return;
     }
     try {
-      const res = isRepublish
-        ? festivalStore.republishCompetitionResult(comp.competitionId || comp.id, { actorSession })
-        : festivalStore.verifyAndPublishResult(comp.competitionId || comp.id, { actorSession });
+      festivalStore.verifyResult(comp.competitionId || comp.id, { actorSession });
       onDataChanged?.();
-      showToast?.(`${isRepublish ? 'Republished' : 'Published'} v${res.version} results for ${comp.competitionTitle || comp.title}!`);
+      showToast?.(`Result VERIFIED for ${comp.competitionTitle || comp.title}. Forwarded to Results & Publishing (still UNPUBLISHED).`);
     } catch (err) {
-      alert(err?.message || 'Failed to publish result.');
+      alert(err?.message || 'Failed to verify result.');
+    }
+  };
+
+  const handleUnpublishToVerified = (comp) => {
+    const reason = window.prompt(
+      `Unpublish "${comp.competitionTitle || comp.title}" and restore it to VERIFIED (unpublished)?\n\nAll genuine judge marks, verified scores, rankings, and poster assets will be preserved, while public visibility is removed immediately.\n\nEnter audit reason:`,
+      'Restored to Verified — awaiting Convener Final Approval & manual Official Publication'
+    );
+    if (!reason || !reason.trim()) return;
+    try {
+      festivalStore.unpublishResultToVerified(comp.competitionId || comp.id, {
+        reason: reason.trim(),
+        actorSession
+      });
+      onDataChanged?.();
+      showToast?.(`${comp.competitionTitle || comp.title} restored to VERIFIED & removed from Public Website.`);
+    } catch (err) {
+      alert(err?.message || 'Failed to unpublish result.');
     }
   };
 
@@ -262,7 +280,10 @@ export default function CompetitionJudgeControlPanel({
             <option value="Pending Judge Marks">Pending Judge Marks</option>
             <option value="Validation Required">Validation Required</option>
             <option value="Ready for Approval">Ready for Approval</option>
-            <option value="Published">Published</option>
+            <option value="Verified">Verified (Unpublished)</option>
+            <option value="Approved – Not Published">Approved – Not Published</option>
+            <option value="Completed – Not Published">Completed – Not Published</option>
+            <option value="Published">Officially Published</option>
             <option value="Correction Required">Correction Required</option>
             <option value="Cancelled">Cancelled</option>
           </select>
@@ -680,26 +701,30 @@ export default function CompetitionJudgeControlPanel({
                         {wfStatus === 'Published' && (
                           <button
                             type="button"
-                            onClick={() => onOpenActionReasonModal?.({ type: 'revert', comp })}
-                            className="px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-600 text-white hover:bg-rose-700 flex items-center gap-1.5 shadow-xs"
+                            onClick={() => handleUnpublishToVerified(comp)}
+                            className="px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-600 text-white hover:bg-rose-700 flex items-center gap-1.5 shadow-xs cursor-pointer"
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
-                            <span>REVERT / UNPUBLISH RESULT</span>
+                            <span>Unpublish → Return to Verified</span>
                           </button>
                         )}
 
-                        {wfStatus !== 'Published' && wfStatus !== 'Cancelled' && agg?.rankedParticipants?.length > 0 && (
+                        {!['Published', 'Cancelled', 'Verified', 'Approved – Not Published', 'Completed – Not Published'].includes(wfStatus) && agg?.rankedParticipants?.length > 0 && (
                           <button
                             type="button"
-                            onClick={() => handlePublishOrRepublish(comp, Boolean(comp.wasReverted || comp.publishVersion > 0))}
+                            onClick={() => handleVerifyResultOnly(comp)}
                             disabled={(validationSummary.reopenedCount || 0) > 0 || (validationSummary.errors?.length || 0) > 0 || comp.needsCorrectionRecalc === true}
-                            className="px-4 py-2 rounded-xl text-xs font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] disabled:opacity-50 flex items-center gap-1.5 shadow-sm"
+                            className="px-4 py-2 rounded-xl text-xs font-bold bg-teal-700 text-white hover:bg-teal-800 disabled:opacity-50 flex items-center gap-1.5 shadow-sm cursor-pointer"
                           >
-                            <CheckCircle2 className="w-3.5 h-3.5 text-[#E6A916]" />
-                            <span>
-                              {comp.wasReverted || comp.publishVersion > 0 ? 'REPUBLISH RESULT' : 'Approve & Publish Result'}
-                            </span>
+                            <CheckCircle2 className="w-3.5 h-3.5 text-teal-200" />
+                            <span>Verify Result (Private)</span>
                           </button>
+                        )}
+
+                        {['Verified', 'Approved – Not Published', 'Completed – Not Published'].includes(wfStatus) && (
+                          <span className="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-teal-50 text-teal-900 border border-teal-200">
+                            {wfStatus} — Publish manually in Results & Publishing
+                          </span>
                         )}
 
                         {wfStatus !== 'Cancelled' && (

@@ -1818,7 +1818,8 @@ class FestivalStore {
           if (!key) return;
           const local = map.get(key);
           const statusLower = String(cr.status || '').toLowerCase();
-          const normalizedPub = cr.isPublished === true && statusLower !== 'correction required' && statusLower !== 'cancelled';
+          const nonPublishedStatuses = ['correction required', 'cancelled', 'unpublished', 'verified', 'approved', 'draft', 'pending'];
+          const normalizedPub = (cr.isPublished === true || cr.isOfficialPublished === true) && !nonPublishedStatuses.includes(statusLower);
           if (
             !local ||
             Boolean(normalizedPub) !== Boolean(local.isPublished) ||
@@ -1826,10 +1827,11 @@ class FestivalStore {
             cr.status !== local.status ||
             Number(cr.version || 0) !== Number(local.version || 0)
           ) {
-            map.set(key, { ...(local || {}), ...cr, id: cr.id || key, isPublished: normalizedPub });
+            map.set(key, { ...(local || {}), ...cr, id: cr.id || key, isPublished: normalizedPub, isOfficialPublished: normalizedPub });
             const comp = (this.data.programmeAssignments || []).find(a => a && (a.competitionId === key || a.id === key));
             if (comp) {
               comp.isPublished = normalizedPub;
+              comp.isOfficialPublished = normalizedPub;
               if (statusLower === 'correction required') {
                 comp.status = 'Correction Required';
                 comp.resultStatus = 'Correction Required';
@@ -1838,9 +1840,13 @@ class FestivalStore {
                 comp.status = 'Cancelled';
                 comp.resultStatus = 'Cancelled';
                 comp.scoringSessionCancelled = true;
+              } else if (statusLower === 'unpublished' || statusLower === 'verified') {
+                comp.status = 'VERIFIED';
+                comp.resultStatus = 'VERIFIED';
+                comp.verificationStatus = 'Verified';
               } else if (normalizedPub) {
-                comp.status = 'APPROVED';
-                comp.resultStatus = 'Published';
+                comp.status = 'PUBLISHED';
+                comp.resultStatus = 'PUBLISHED';
               }
             }
             changed = true;
@@ -3238,8 +3244,32 @@ class FestivalStore {
     if (hasReopened || comp.needsCorrectionRecalc === true || String(comp.resultStatus || '').toLowerCase() === 'correction required' || String(comp.status || '').toLowerCase() === 'correction required') {
       return 'Correction Required';
     }
-    if (comp.isPublished === true) {
+    if (comp.isPublished === true || comp.isOfficialPublished === true || String(comp.status || '').toUpperCase() === 'PUBLISHED') {
       return 'Published';
+    }
+    const isApproved = Boolean(
+      comp.convenerApproved ||
+      comp.adminApproved ||
+      ['approved', 'approved by convener', 'approved by admin'].includes(String(comp.status || '').toLowerCase()) ||
+      String(comp.resultStatus || '').toLowerCase() === 'approved'
+    );
+    const isCompleted = Boolean(
+      comp.competitionCompleted === true ||
+      String(comp.operationalStatus || '').toLowerCase() === 'completed' ||
+      String(comp.stageStatus || '').toLowerCase() === 'completed'
+    );
+    if (isApproved && isCompleted) {
+      return 'Completed – Not Published';
+    }
+    if (isApproved) {
+      return 'Approved – Not Published';
+    }
+    if (
+      comp.verificationStatus === 'Verified' ||
+      String(comp.status || '').toUpperCase() === 'VERIFIED' ||
+      String(comp.resultStatus || '').toUpperCase() === 'VERIFIED'
+    ) {
+      return 'Verified';
     }
     if (comp.resultStatus && ['Calculating', 'Calculated', 'Validation Required', 'Ready for Approval', 'Pending Judge Marks'].includes(comp.resultStatus)) {
       return comp.resultStatus;
@@ -4659,6 +4689,25 @@ class FestivalStore {
       throw new Error('Cannot publish a cancelled scoring session. Start a replacement scoring session first.');
     }
 
+    // STRICT GLOBAL GUARD: VERIFY != APPROVE != COMPLETE != PUBLISH
+    const isApproved = Boolean(
+      assignment.convenerApproved ||
+      assignment.adminApproved ||
+      ['approved', 'approved by convener', 'approved by admin'].includes(String(assignment.status || '').toLowerCase()) ||
+      String(assignment.resultStatus || '').toLowerCase() === 'approved'
+    );
+    const isCompleted = Boolean(
+      assignment.competitionCompleted === true ||
+      String(assignment.operationalStatus || '').toLowerCase() === 'completed' ||
+      String(assignment.stageStatus || '').toLowerCase() === 'completed'
+    );
+    if (!isRepublish && !isApproved) {
+      throw new Error('Cannot publish before Final Approval. Complete Result Verification and Convener Final Approval first.');
+    }
+    if (!isRepublish && !isCompleted) {
+      throw new Error('Cannot publish before Competition Completion. Mark the competition as Completed first.');
+    }
+
     const wf = this.recalculateCompetitionWorkflow(assignment.competitionId, {
       aggregationMode: aggregationMode || assignment.aggregationMode,
       tieBreakerRule: tieBreakerRule || 'criteria_weight',
@@ -4892,11 +4941,107 @@ class FestivalStore {
   }
 
   verifyAndPublishResult(competitionId, options = {}) {
-    return this._publishCompetitionResultInternal(competitionId, { ...options, isRepublish: false });
+    // STRICT MASTER WORKFLOW: VERIFY != APPROVE != COMPLETE != PUBLISH
+    // Verification in Judge Management NEVER publishes results.
+    return this.verifyResult(competitionId, options);
   }
 
   republishCompetitionResult(competitionId, options = {}) {
     return this._publishCompetitionResultInternal(competitionId, { ...options, isRepublish: true });
+  }
+
+  /**
+   * Safely unpublishes a prematurely published competition back to VERIFIED (unpublished)
+   * while strictly preserving all genuine judge marks, verified scores, rankings, and poster assets.
+   * Removes public visibility from Public Website, Homepage, Leaderboard, and active Posters.
+   */
+  unpublishResultToVerified(competitionId, { reason = 'Restored to Verified — awaiting Convener Final Approval & manual Official Publication', actorSession } = {}) {
+    const actor = this._resolveJudgeControlActor(actorSession);
+    const trimmedReason = String(reason || '').trim() || 'Restored to Verified — awaiting manual Official Publication';
+
+    const assignment = (this.data.programmeAssignments || []).find(a =>
+      a && (a.competitionId === competitionId || a.id === competitionId || a.competitionCode === competitionId)
+    );
+    if (!assignment) throw new Error('Target competition not found.');
+
+    const poster = (this.data.resultPosters || []).find(p =>
+      p && (p.competitionId === assignment.competitionId || p.competitionCode === assignment.competitionCode)
+    );
+
+    const nowIso = new Date().toISOString();
+    const auditEntry = {
+      id: `UNPUB-${Date.now().toString().slice(-6)}`,
+      action: 'RESULT_UNPUBLISHED_TO_VERIFIED',
+      competitionId: assignment.competitionId,
+      competitionTitle: assignment.competitionTitle || assignment.title,
+      previousStatus: assignment.status || 'PUBLISHED',
+      newStatus: 'VERIFIED',
+      reason: trimmedReason,
+      actorName: actor.name,
+      actorRole: actor.role,
+      timestamp: nowIso
+    };
+
+    assignment.publicationHistory = assignment.publicationHistory || [];
+    assignment.publicationHistory.unshift(auditEntry);
+    assignment.correctionHistory = assignment.correctionHistory || [];
+    assignment.correctionHistory.unshift(auditEntry);
+
+    this.data.resultCorrectionHistory = this.data.resultCorrectionHistory || [];
+    this.data.resultCorrectionHistory.unshift(auditEntry);
+
+    // Preserve poster asset without deleting it, but strictly remove public visibility
+    if (poster) {
+      poster.isPublished = false;
+      poster.isOfficialPublished = false;
+      poster.status = 'Unpublished';
+      poster.unpublishedAt = nowIso;
+      poster.unpublishedBy = actor.name;
+      poster.unpublishReason = trimmedReason;
+      syncPublishedResultToFirebase(poster).catch(() => {});
+    }
+
+    // Restore competition cleanly to VERIFIED (unpublished, awaiting Convener Final Approval)
+    assignment.isPublished = false;
+    assignment.isOfficialPublished = false;
+    assignment.verificationStatus = 'Verified';
+    assignment.verifiedAt = assignment.verifiedAt || nowIso;
+    assignment.verifiedBy = assignment.verifiedBy || actor.name;
+    assignment.status = 'VERIFIED';
+    assignment.resultStatus = 'VERIFIED';
+    assignment.needsCorrectionRecalc = false;
+    assignment.wasReverted = false;
+    assignment.convenerApproved = false;
+    assignment.adminApproved = false;
+    assignment.approvedByRole = null;
+    assignment.approvedByName = null;
+    assignment.approvedAt = null;
+    assignment.publishedAt = null;
+    assignment.publishedBy = null;
+
+    // Keep all genuine judge marks intact; only clear published flag on evaluations
+    (this.data.submittedEvaluations || []).forEach(e => {
+      if (e && (e.competitionId === assignment.competitionId || e.assignmentId === assignment.id) && e.sessionCancelled !== true) {
+        e.isPublished = false;
+        e.status = 'Verified';
+        syncEvaluationToFirebase(e).catch(() => {});
+      }
+    });
+
+    // Recalculate public team standings so unpublished points are removed immediately
+    this.recalculateApprovedTeamPoints();
+
+    syncCompetitionToFirebase(assignment).catch(() => {});
+
+    this.addAuditLog(
+      'RESULT_UNPUBLISHED_TO_VERIFIED',
+      `Restored ${assignment.competitionTitle || assignment.title} from Published to VERIFIED (unpublished). Reason: ${trimmedReason}`,
+      actor.name
+    );
+
+    this.saveData();
+    this._notify();
+    return { success: true, assignment, poster, auditEntry };
   }
 
   revertPublishedResult(competitionId, { reason = '', actorSession } = {}) {
@@ -10308,24 +10453,58 @@ class FestivalStore {
     };
   }
 
-  verifyResult(competitionId, { adminNotes = '', verifiedBy = 'Super Admin', actorSession } = {}) {
+  verifyResult(competitionId, { adminNotes = '', verifiedBy = '', actorSession } = {}) {
     const actor = this._resolveJudgeControlActor(actorSession);
     const assignment = (this.data.programmeAssignments || []).find(a =>
       a && (a.competitionId === competitionId || a.id === competitionId || a.competitionCode === competitionId)
     );
     if (!assignment) throw new Error('Competition not found.');
+    if (assignment.scoringSessionCancelled === true || String(assignment.status || '').toLowerCase() === 'cancelled') {
+      throw new Error('Cannot verify a cancelled scoring session.');
+    }
 
+    const wf = this.recalculateCompetitionWorkflow(assignment.competitionId, {
+      silent: true,
+      skipFirebaseSync: true
+    });
+    const agg = wf?.agg;
+    if (!agg || !Array.isArray(agg.rankedParticipants) || agg.rankedParticipants.length === 0) {
+      throw new Error('No submitted judge marks available to verify.');
+    }
+    if ((wf.validationSummary?.reopenedCount || 0) > 0) {
+      throw new Error('One or more judge sheets are reopened for correction. Complete corrections before verifying.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const verifierName = verifiedBy || actor.name || 'Convener';
+
+    // STRICT: VERIFY != APPROVE != COMPLETE != PUBLISH
     assignment.verificationStatus = 'Verified';
-    assignment.verifiedAt = new Date().toISOString();
-    assignment.verifiedBy = verifiedBy || actor.name;
+    assignment.verifiedAt = nowIso;
+    assignment.verifiedBy = verifierName;
     assignment.verificationNotes = adminNotes;
+    assignment.status = 'VERIFIED';
+    assignment.resultStatus = 'VERIFIED';
+    assignment.isPublished = false;
+    assignment.isOfficialPublished = false;
+    assignment.needsCorrectionRecalc = false;
+    assignment.verifiedRankings = agg.rankedParticipants;
 
-    const wf = this.recalculateCompetitionWorkflow(assignment.competitionId, { silent: true });
+    // Mark linked submitted evaluations as Verified (never Published)
+    (this.data.submittedEvaluations || []).forEach(e => {
+      if (e && (e.competitionId === assignment.competitionId || e.assignmentId === assignment.id) && e.sessionCancelled !== true) {
+        e.status = 'Verified';
+        e.isPublished = false;
+        syncEvaluationToFirebase(e).catch(() => {});
+      }
+    });
+
+    syncCompetitionToFirebase(assignment).catch(() => {});
 
     this.addAuditLog(
       'RESULT_VERIFIED',
-      `Reviewed & verified calculations for ${assignment.competitionTitle || assignment.title} by ${verifiedBy || actor.name}`,
-      actor.name
+      `Verified judge marks & calculated rankings for ${assignment.competitionTitle || assignment.title} by ${verifierName} (UNPUBLISHED — forwarded to Results & Publishing)`,
+      verifierName
     );
     this.saveData();
     this._notify();
@@ -11574,243 +11753,6 @@ class FestivalStore {
       fileUrl: options.fileUrl || '/assets/results/results_hero_stage.png',
       fileName: `result_${comp.code || comp.id}.png`,
       fileSize: '5.2 MB',
-      fileType: 'image/png',
-      dimensions: '1080 x 1350 px',
-      relatedProgrammeId: comp.programmeId || null,
-      relatedProgrammeTitle: comp.programmeTitle || null,
-      relatedCompetitionId: comp.id,
-      relatedCompetitionTitle: comp.title,
-      relatedResultId: resultPoster ? resultPoster.id : null,
-      displayOrder: 1,
-      status: 'Published',
-      tags: ['Result', 'Verified', 'Official', comp.category || 'Competition']
-    }, adminUser);
-
-    return newPoster;
-  }
-
-  // --- POSTERS DASHBOARD METRICS ---
-
-  getPosterDashboardStats() {
-    const posters = this.data.posters || [];
-    const templates = this.data.posterTemplates || [];
-
-    const totalPosters = posters.length;
-    const publishedPosters = posters.filter(p => p.status === 'Published' && !p.isArchived).length;
-    const draftPosters = posters.filter(p => p.status === 'Draft' && !p.isArchived).length;
-    const pendingPosters = posters.filter(p => p.status === 'Pending Approval' && !p.isArchived).length;
-    const approvedPosters = posters.filter(p => p.status === 'Approved' && !p.isArchived).length;
-    const archivedPosters = posters.filter(p => p.status === 'Archived' || p.isArchived).length;
-
-    const totalTemplates = templates.length;
-    const activeTemplates = templates.filter(t => t.status === 'Active' && !t.isArchived).length;
-    const archivedTemplates = templates.filter(t => t.status === 'Archived' || t.isArchived).length;
-
-    const totalDownloads = posters.reduce((sum, p) => sum + (p.downloadsCount || 0), 0) +
-      templates.reduce((sum, t) => sum + (t.downloadsCount || 0), 0);
-
-    const recentPosters = [...posters]
-      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
-      .slice(0, 5);
-
-    const recentTemplates = [...templates]
-      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
-      .slice(0, 4);
-
-    return {
-      totalPosters,
-      publishedPosters,
-      draftPosters,
-      pendingPosters,
-      approvedPosters,
-      archivedPosters,
-      totalTemplates,
-      activeTemplates,
-      archivedTemplates,
-      totalDownloads,
-      recentPosters,
-      recentTemplates
-    };
-  }
-
-  // --- PUBLIC WEBSITE INTEGRATION ---
-
-  getPublicPosters(options = {}) {
-    // Strictly ONLY Published, non-archived posters
-    const { category = 'all', query = '', sortBy = 'order' } = options;
-    const list = this.getPosters({
-      category,
-      status: 'Published',
-      includeArchived: false,
-      query,
-      sortBy
-    });
-
-    // Strip internal administrative data
-    return list.map(p => ({
-      id: p.id,
-      title: p.title,
-      shortDescription: p.shortDescription,
-      category: p.category,
-      fileUrl: p.fileUrl,
-      fileName: p.fileName,
-      fileSize: p.fileSize,
-      fileType: p.fileType,
-      dimensions: p.dimensions,
-      relatedProgrammeId: p.relatedProgrammeId,
-      relatedProgrammeTitle: p.relatedProgrammeTitle,
-      relatedCompetitionId: p.relatedCompetitionId,
-      relatedCompetitionTitle: p.relatedCompetitionTitle,
-      displayOrder: p.displayOrder,
-      downloadsCount: p.downloadsCount,
-      createdDate: p.createdDate,
-      tags: p.tags
-    }));
-  }
-
-  getPublicPosterTemplates(options = {}) {
-    // Strictly Active, non-archived templates
-    const { category = 'all', query = '' } = options;
-    const list = this.getPosterTemplates({
-      category,
-      status: 'Active',
-      includeArchived: false,
-      query
-    });
-
-    return list.map(t => ({
-      id: t.id,
-      name: t.name,
-      category: t.category,
-      previewUrl: t.previewUrl,
-      originalFileUrl: t.originalFileUrl,
-      originalFileName: t.originalFileName,
-      description: t.description,
-      dimensions: t.dimensions,
-      softwareFormat: t.softwareFormat,
-      fileSize: t.fileSize,
-      downloadsCount: t.downloadsCount
-    }));
-  }
-
-
-  // =========================================================================
-  // STEP 11 - ANNOUNCEMENTS MANAGEMENT
-  // =========================================================================
-
-  getAnnouncementCategories() {
-    return this.data.announcementCategories || [];
-  }
-
-  // Evaluate scheduled releases and expired entries based on current local time
-  _evaluateAnnouncementTimings() {
-    const now = new Date();
-    let hasChanges = false;
-
-    (this.data.announcements || []).forEach(ann => {
-      // 1. Scheduled -> Published transition if scheduled time reached
-      if (ann.status === 'Scheduled' && ann.publishTimestamp) {
-        const schedTime = new Date(ann.publishTimestamp);
-        if (now >= schedTime) {
-          ann.status = 'Published';
-          ann.updatedAt = now.toISOString();
-          hasChanges = true;
-          // Dispatch in-app notification if audience includes Judges or Everyone
-          this._syncAnnouncementNotification(ann);
-        }
-      }
-
-      // 2. Published -> Expired transition if expiry time passed
-      if (ann.status === 'Published' && ann.expiryTimestamp) {
-        const expTime = new Date(ann.expiryTimestamp);
-        if (now > expTime) {
-          ann.status = 'Expired';
-          ann.updatedAt = now.toISOString();
-          hasChanges = true;
-        }
-      }
-    });
-
-    if (hasChanges) {
-      this.saveData();
-    }
-  }
-
-  _syncAnnouncementNotification(ann) {
-    if (!this.data.notifications) this.data.notifications = [];
-    const notifKey = `ANN-NOTIF-${ann.id}`;
-    const alreadyExists = this.data.notifications.some(n => n.announcementId === ann.id || n.id === notifKey);
-    if (alreadyExists) return;
-
-    if (ann.targetAudience === 'Judges' || ann.targetAudience === 'Everyone') {
-      const newNotif = {
-        id: notifKey,
-        announcementId: ann.id,
-        judgeId: null, // Broadcast to all judges
-        recipientName: 'All Official Adjudicators',
-        type: ann.category || 'Announcement',
-        title: ann.title,
-        message: ann.summary || ann.title,
-        date: `${ann.publishDate || 'Today'}, ${ann.publishTime || 'Now'}`,
-        priority: ann.priority,
-        read: false,
-        createdAt: new Date().toISOString()
-      };
-      this.data.notifications.unshift(newNotif);
-    }
-  }
-
-  getAnnouncements(options = {}) {
-    this._evaluateAnnouncementTimings();
-
-    let list = [...(this.data.announcements || [])];
-    const {
-      category = 'all',
-      audience = 'all',
-      priority = 'all',
-      status = 'all',
-      includeArchived = false,
-      programmeId = 'all',
-      competitionId = 'all',
-      query = '',
-      sortBy = 'newest',
-      portalRole = null // 'student' | 'team_leader' | 'judge' | 'public' | 'admin'
-    } = options;
-
-    if (!includeArchived) {
-      list = list.filter(a => !a.isArchived && a.status !== 'Archived');
-    }
-
-    // Role-based Audience Filtering
-    if (portalRole === 'public') {
-      list = list.filter(a => a.targetAudience === 'Everyone' && a.status === 'Published');
-    } else if (portalRole === 'student') {
-      list = list.filter(a => (a.targetAudience === 'Everyone' || a.targetAudience === 'Students') && a.status === 'Published');
-    } else if (portalRole === 'team_leader') {
-      list = list.filter(a => (a.targetAudience === 'Everyone' || a.targetAudience === 'Team Leaders') && a.status === 'Published');
-    } else if (portalRole === 'judge') {
-      list = list.filter(a => (a.targetAudience === 'Everyone' || a.targetAudience === 'Judges') && a.status === 'Published');
-    } else if (audience && audience !== 'all') {
-      list = list.filter(a => a.targetAudience === audience);
-    }
-
-    if (category && category !== 'all') {
-      list = list.filter(a => a.category === category);
-    }
-
-    if (priority && priority !== 'all') {
-      list = list.filter(a => a.priority === priority);
-    }
-
-    if (status && status !== 'all') {
-      list = list.filter(a => a.status === status);
-    }
-
-    if (programmeId && programmeId !== 'all') {
-      list = list.filter(a => a.relatedProgrammeId === programmeId);
-    }
-
-    if (competitionId && competitionId !== 'all') {
       list = list.filter(a => a.relatedCompetitionId === competitionId);
     }
 
@@ -14358,11 +14300,29 @@ class FestivalStore {
       return Boolean(a.competitionCompleted) || op === 'completed';
     };
 
-    // Mutually exclusive workflow counts across all 78 competitions
-    const resultsAwaitingConvenerReview = assignments.filter(a => {
+    const isCompVerified = (a) => {
+      if (!a) return false;
+      const st = String(a.status || '').trim().toLowerCase();
+      const rst = String(a.resultStatus || '').trim().toLowerCase();
+      return (
+        String(a.verificationStatus || '').trim().toLowerCase() === 'verified' ||
+        st === 'verified' ||
+        rst === 'verified'
+      );
+    };
+
+    // Mutually exclusive workflow counts across all 78 competitions:
+    // Awaiting Verification | Verified | Approved – Not Published | Completed – Not Published | Officially Published
+    const resultsAwaitingVerification = assignments.filter(a => {
       const hasEvals = evals.some(e => e.competitionId === a.competitionId || e.assignmentId === a.id);
-      return hasEvals && !isCompApproved(a) && !isCompPublished(a);
+      return hasEvals && !isCompVerified(a) && !isCompApproved(a) && !isCompPublished(a);
     }).length;
+
+    const verifiedResults = assignments.filter(a =>
+      isCompVerified(a) && !isCompApproved(a) && !isCompPublished(a)
+    ).length;
+
+    const resultsAwaitingConvenerReview = resultsAwaitingVerification + verifiedResults;
 
     const approvedNotPublished = assignments.filter(a =>
       isCompApproved(a) && !isCompCompleted(a) && !isCompPublished(a)
@@ -14381,6 +14341,8 @@ class FestivalStore {
       competitionsWithJudges,
       pendingJudgeEvaluations,
       submittedJudgeEvaluations,
+      resultsAwaitingVerification,
+      verifiedResults,
       resultsAwaitingConvenerReview,
       approvedNotPublished,
       completedNotPublished,
