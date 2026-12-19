@@ -5,7 +5,9 @@ import {
   setDoc,
   deleteDoc,
   getDoc,
+  getDocFromServer,
   getDocs,
+  getDocsFromServer,
   onSnapshot,
   query,
   where,
@@ -1448,6 +1450,20 @@ export function subscribeToOffStageSchedules(onUpdate, onError, scope = {}) {
  * Resilient cloud mirror for Stages, Stage Controllers (without passwords), and Off Stage Schedules
  * inside existing system_config/stages_offstage_registry so desktop & mobile syncs cleanly even before console rules updates.
  */
+function stripUndefinedDeep(value) {
+  if (value === undefined) return undefined;
+  if (value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) {
+    return value.map(stripUndefinedDeep).filter((v) => v !== undefined);
+  }
+  const out = {};
+  Object.keys(value).forEach((k) => {
+    const cleaned = stripUndefinedDeep(value[k]);
+    if (cleaned !== undefined) out[k] = cleaned;
+  });
+  return out;
+}
+
 export async function syncStagesAndOffStageRegistryToConfig({
   stages = [],
   stageControllers = [],
@@ -1499,16 +1515,18 @@ export async function syncStagesAndOffStageRegistryToConfig({
     const cleanDrawResults = Array.isArray(stageDrawResults) ? stageDrawResults : [];
     const cleanAnnouncements = Array.isArray(announcements) ? announcements : [];
     await setDoc(doc(db, COLLECTIONS.CONFIG, 'stages_offstage_registry'), {
-      stages: cleanStages,
-      stageControllers: cleanCtrls,
-      offStageSchedules: cleanSchedules,
-      onStageSchedules: cleanOnStageSchedules,
-      offStageAttendance: cleanAttendance,
-      judges: cleanJudges,
-      stageDrawSessions: cleanDrawSessions,
-      stageDrawResults: cleanDrawResults,
-      announcements: cleanAnnouncements,
-      updatedAt: new Date().toISOString(),
+      ...stripUndefinedDeep({
+        stages: cleanStages,
+        stageControllers: cleanCtrls,
+        offStageSchedules: cleanSchedules,
+        onStageSchedules: cleanOnStageSchedules,
+        offStageAttendance: cleanAttendance,
+        judges: cleanJudges,
+        stageDrawSessions: cleanDrawSessions,
+        stageDrawResults: cleanDrawResults,
+        announcements: cleanAnnouncements,
+        updatedAt: new Date().toISOString()
+      }),
       syncedAt: serverTimestamp()
     }, { merge: true });
     return { success: true };
@@ -1524,7 +1542,13 @@ export async function fetchStagesAndOffStageRegistryFromConfig() {
   }
   try {
     if (isIsolatedTestEnv() || !db) return { success: false, data: null };
-    const snap = await getDoc(doc(db, COLLECTIONS.CONFIG, 'stages_offstage_registry'));
+    const docRef = doc(db, COLLECTIONS.CONFIG, 'stages_offstage_registry');
+    let snap;
+    try {
+      snap = await getDocFromServer(docRef);
+    } catch {
+      snap = await getDoc(docRef);
+    }
     if (!snap || !snap.exists()) return { success: true, data: null };
     return { success: true, data: snap.data() || null };
   } catch (error) {
@@ -1558,7 +1582,7 @@ export async function syncOffStageAttendanceToFirebase(attendanceRecord) {
     if (isIsolatedTestEnv() || !db || !attendanceRecord?.id) return { success: false };
     const docRef = doc(db, COLLECTIONS.OFF_STAGE_ATTENDANCE, String(attendanceRecord.id));
     await setDoc(docRef, {
-      ...attendanceRecord,
+      ...stripUndefinedDeep(attendanceRecord),
       syncedAt: serverTimestamp()
     }, { merge: true });
     return { success: true, id: attendanceRecord.id };
@@ -1586,16 +1610,18 @@ export async function syncStageCodeAndDrawBundleToFirebase({
     const docId = `DRAW_${String(stageId).trim()}_${String(competitionId).trim()}`;
     const docRef = doc(db, COLLECTIONS.OFF_STAGE_ATTENDANCE, docId);
     await setDoc(docRef, {
-      id: docId,
-      docType: 'STAGE_CODE_DRAW_BUNDLE',
-      stageId: String(stageId).trim(),
-      competitionId: String(competitionId).trim(),
-      status: 'Saved',
-      codes: Array.isArray(codes) ? codes : [],
-      session: session || null,
-      results: Array.isArray(results) ? results : [],
-      ...(operationalStatus ? { operationalStatus: String(operationalStatus) } : {}),
-      updatedAt: new Date().toISOString(),
+      ...stripUndefinedDeep({
+        id: docId,
+        docType: 'STAGE_CODE_DRAW_BUNDLE',
+        stageId: String(stageId).trim(),
+        competitionId: String(competitionId).trim(),
+        status: 'Saved',
+        codes: Array.isArray(codes) ? codes : [],
+        session: session || null,
+        results: Array.isArray(results) ? results : [],
+        ...(operationalStatus ? { operationalStatus: String(operationalStatus) } : {}),
+        updatedAt: new Date().toISOString()
+      }),
       syncedAt: serverTimestamp()
     }, { merge: true });
     return { success: true, id: docId };
@@ -1617,7 +1643,12 @@ export async function fetchOffStageSchedulesFromFirebase(scope = {}) {
     const targetQuery = role === 'STAGE_CONTROLLER' && scope?.stageId
       ? query(colRef, where('stageId', '==', String(scope.stageId)))
       : colRef;
-    const snap = await getDocs(targetQuery);
+    let snap;
+    try {
+      snap = await getDocsFromServer(targetQuery);
+    } catch {
+      snap = await getDocs(targetQuery);
+    }
     const list = [];
     snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
     return { success: true, schedules: list };
@@ -1639,7 +1670,12 @@ export async function fetchOffStageAttendanceFromFirebase(scope = {}) {
     const targetQuery = role === 'STAGE_CONTROLLER' && scope?.stageId
       ? query(colRef, where('stageId', '==', String(scope.stageId)))
       : colRef;
-    const snap = await getDocs(targetQuery);
+    let snap;
+    try {
+      snap = await getDocsFromServer(targetQuery);
+    } catch {
+      snap = await getDocs(targetQuery);
+    }
     const list = [];
     snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
     return { success: true, attendance: list };

@@ -36,6 +36,7 @@ function createFirestoreInstance(firebaseApp) {
   if (typeof window !== "undefined" && typeof window.indexedDB !== "undefined") {
     try {
       return initializeFirestore(firebaseApp, {
+        ignoreUndefinedProperties: true,
         localCache: persistentLocalCache({
           tabManager: persistentMultipleTabManager()
         })
@@ -44,7 +45,11 @@ function createFirestoreInstance(firebaseApp) {
       return getFirestore(firebaseApp);
     }
   }
-  return getFirestore(firebaseApp);
+  try {
+    return initializeFirestore(firebaseApp, { ignoreUndefinedProperties: true });
+  } catch {
+    return getFirestore(firebaseApp);
+  }
 }
 
 export const auth = getAuth(app);
