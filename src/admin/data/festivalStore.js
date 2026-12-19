@@ -805,15 +805,28 @@ class FestivalStore {
     if (typeof window === 'undefined' || typeof sessionStorage === 'undefined') {
       return { role: 'PUBLIC' };
     }
-    const readKey = (k) => {
+    const readKey = (k, fromLocal = false) => {
       try {
-        const raw = sessionStorage.getItem(k);
+        const storage = fromLocal ? localStorage : sessionStorage;
+        const raw = storage.getItem(k);
         if (!raw || raw === 'logged_out') return null;
         return JSON.parse(raw);
       } catch {
         return null;
       }
     };
+    // Respect the active URL hash when multiple portal sessions exist in the same browser
+    const activeHash = String(window.location?.hash || '').toLowerCase();
+    if (activeHash.startsWith('#stage') && !activeHash.startsWith('#stagedisplay')) {
+      const scDirect = readKey('dalanzia_stage_direct_session', false);
+      if (scDirect?.stageId || scDirect?.id) {
+        return { role: 'STAGE_CONTROLLER', stageId: scDirect.stageId || '', controllerId: scDirect.id || '' };
+      }
+      const scLocal = readKey('dalanzia_stage_controller_session', true) || readKey('dalenzia_stage_session', false);
+      if (scLocal?.stageId || scLocal?.id) {
+        return { role: 'STAGE_CONTROLLER', stageId: scLocal.stageId || '', controllerId: scLocal.id || '' };
+      }
+    }
     const admin = readKey('dalenzia_admin_session');
     if (admin) return { role: 'MAIN_ADMIN' };
     const conv = readKey('dalenzia_convener_session');
@@ -822,7 +835,9 @@ class FestivalStore {
     if (tl?.teamId) return { role: 'TEAM_LEADER', teamId: tl.teamId };
     const jdg = readKey('dalenzia_judge_session');
     if (jdg?.id || jdg?.judgeId) return { role: 'JUDGE', judgeId: jdg.id || jdg.judgeId };
-    const sc = readKey('dalanzia_stage_controller_session');
+    const scDirect = readKey('dalanzia_stage_direct_session', false);
+    if (scDirect?.stageId || scDirect?.id) return { role: 'STAGE_CONTROLLER', stageId: scDirect.stageId || '', controllerId: scDirect.id || '' };
+    const sc = readKey('dalanzia_stage_controller_session', true) || readKey('dalenzia_stage_session', false);
     if (sc?.stageId || sc?.id) return { role: 'STAGE_CONTROLLER', stageId: sc.stageId || '', controllerId: sc.id || '' };
     const stu = readKey('dalenzia_student_session');
     if (stu?.studentId || stu?.id) return { role: 'STUDENT', studentId: stu.studentId || stu.id };
@@ -1390,7 +1405,7 @@ class FestivalStore {
       (isAdminOrConv || isStageCtrl || ['JUDGE', 'TEAM_LEADER', 'STUDENT'].includes(role))
         ? fetchOffStageSchedulesFromFirebase(scope)
         : Promise.resolve({ success: false, schedules: [] }),
-      (isAdminOrConv || isStageCtrl)
+      (isAdminOrConv || isStageCtrl || role === 'JUDGE')
         ? fetchOffStageAttendanceFromFirebase(scope)
         : Promise.resolve({ success: false, attendance: [] }),
       (isAdminOrConv)
@@ -1460,6 +1475,27 @@ class FestivalStore {
         });
         localGroups.forEach(({ competitionId, stageId: stId }) => {
           this._syncCompetitionCodesAndDrawToCloud(competitionId, stId);
+        });
+        // Also push any local newer Off Stage Attendance sheets up to Firestore
+        const remoteAttMap = new Map(
+          offAttRes.attendance
+            .filter(a => a && a.docType !== 'STAGE_CODE_DRAW_BUNDLE' && !String(a.id || '').startsWith('DRAW_'))
+            .map(a => [String(a.id), a])
+        );
+        (this.data.offStageAttendance || []).forEach(localAtt => {
+          if (!localAtt?.id || !localAtt?.stageId) return;
+          if (isStageCtrl && stageId && localAtt.stageId !== stageId) return;
+          const remote = remoteAttMap.get(String(localAtt.id));
+          const localTs = new Date(localAtt.updatedAt || localAtt.submittedAt || 0).getTime();
+          const remoteTs = remote ? new Date(remote.updatedAt || remote.submittedAt || 0).getTime() : -1;
+          if (!remote || localTs > remoteTs) {
+            syncOffStageAttendanceToFirebase(localAtt).then((r) => {
+              if (r && !r.success && r.error) {
+                this._lastCloudSyncError = `Attendance cloud sync failed: ${r.error}`;
+                this._notify();
+              }
+            }).catch(() => {});
+          }
         });
       }
     }
@@ -11793,57 +11829,6 @@ class FestivalStore {
     const newAnnouncement = {
       id: newId,
       title: annData.title.trim(),
-      summary: (annData.summary || '').trim(),
-      content: (annData.content || annData.summary || '').trim(),
-      category: annData.category || 'General Announcement',
-      targetAudience: annData.targetAudience || 'Everyone',
-      relatedProgrammeId: annData.relatedProgrammeId || null,
-      relatedProgrammeTitle: progTitle,
-      relatedCompetitionId: annData.relatedCompetitionId || null,
-      relatedCompetitionTitle: compTitle,
-      priority: annData.priority || 'Normal',
-      status: initialStatus,
-      publishDate: annData.publishDate || createdDateStr,
-      publishTime: annData.publishTime || createdTimeStr,
-      publishTimestamp: pubTimestamp,
-      expiryDate: annData.expiryDate || null,
-      expiryTime: annData.expiryTime || null,
-      expiryTimestamp: expTimestamp,
-      featuredImageUrl: annData.featuredImageUrl || null,
-      attachmentUrl: annData.attachmentUrl || null,
-      attachmentName: annData.attachmentName || null,
-      attachmentSize: annData.attachmentSize || null,
-      viewsCount: 0,
-      isPinned: Boolean(annData.isPinned),
-      isArchived: false,
-      author: annData.author || adminUser || 'Festival Secretariat',
-      createdAt: now.toISOString(),
-      updatedAt: now.toISOString()
-    };
-
-    this.data.announcements.unshift(newAnnouncement);
-
-    // If published immediately, dispatch notification to judges
-    if (newAnnouncement.status === 'Published') {
-      this._syncAnnouncementNotification(newAnnouncement);
-    }
-
-    this.addAuditLog('ANNOUNCEMENT_CREATED', adminUser, `Created announcement "${newAnnouncement.title}" (${newAnnouncement.id}) for audience ${newAnnouncement.targetAudience}`);
-    this.saveData();
-    return newAnnouncement;
-  }
-
-  updateAnnouncement(id, updateData, adminUser = 'Super Admin') {
-    const ann = this.getAnnouncementById(id);
-    if (!ann) throw new Error(`Announcement ${id} not found`);
-
-    // Auto-resolve programme title if changed
-    if (updateData.relatedProgrammeId && updateData.relatedProgrammeId !== ann.relatedProgrammeId) {
-      const prog = (this.data.programmes || []).find(p => p.id === updateData.relatedProgrammeId);
-      if (prog) updateData.relatedProgrammeTitle = prog.title;
-    }
-
-    // Auto-resolve competition title if changed
     if (updateData.relatedCompetitionId && updateData.relatedCompetitionId !== ann.relatedCompetitionId) {
       const comp = this.getCompetitionById(updateData.relatedCompetitionId);
       if (comp) updateData.relatedCompetitionTitle = comp.title;
@@ -20107,7 +20092,15 @@ class FestivalStore {
       syncOffStageScheduleToFirebase(schedule).catch(() => {});
     }
 
-    syncOffStageAttendanceToFirebase(nextDoc).catch(() => {});
+    syncOffStageAttendanceToFirebase(nextDoc).then((res) => {
+      if (res && !res.success && res.error) {
+        this._lastCloudSyncError = `Firebase attendance sync failed (${res.error}). Please ensure you are signed in with an authorized account and Firestore rules are published.`;
+        this._notify();
+      } else if (res?.success) {
+        this._lastCloudSyncError = '';
+        this._notify();
+      }
+    }).catch(() => {});
     this._mirrorOperationalStagesAndSchedulesToConfig();
     this.addAuditLog(
       submitFinal ? 'OFF_STAGE_ATTENDANCE_SUBMITTED' : 'OFF_STAGE_ATTENDANCE_SAVED',
@@ -20239,7 +20232,15 @@ class FestivalStore {
       syncOffStageScheduleToFirebase(schedule).catch(() => {});
     }
 
-    syncOffStageAttendanceToFirebase(docRecord).catch(() => {});
+    syncOffStageAttendanceToFirebase(docRecord).then((res) => {
+      if (res && !res.success && res.error) {
+        this._lastCloudSyncError = `Firebase attendance reopen sync failed (${res.error}). Please ensure Firestore rules are published.`;
+        this._notify();
+      } else if (res?.success) {
+        this._lastCloudSyncError = '';
+        this._notify();
+      }
+    }).catch(() => {});
     this._mirrorOperationalStagesAndSchedulesToConfig();
     this.addAuditLog(
       'OFF_STAGE_ATTENDANCE_REOPENED',

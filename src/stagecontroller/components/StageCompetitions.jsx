@@ -172,7 +172,7 @@ export default function StageCompetitions({
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="text-stone-500 font-medium">Scratch Card Progress:</span>
                     <span className="font-bold text-stone-800">
-                      {comp.completedCount || 0} / {comp.totalParticipants || comp.participants?.length || 0} Completed
+                      {comp.drawnCount || 0} / {comp.totalParticipants || comp.participants?.length || 0} Completed
                     </span>
                   </div>
                 </div>

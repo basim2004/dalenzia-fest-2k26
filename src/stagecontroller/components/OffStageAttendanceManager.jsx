@@ -491,11 +491,11 @@ export default function OffStageAttendanceManager({
       )}
 
       {/* Error Alert */}
-      {errorMsg && (
+      {(errorMsg || (festivalStore.getLastCloudSyncError && festivalStore.getLastCloudSyncError())) && (
         <div className="rounded-2xl bg-rose-50 border border-[#A91F35]/30 px-4 py-3 text-xs font-bold text-[#A91F35] flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{errorMsg}</span>
+            <span>{errorMsg || festivalStore.getLastCloudSyncError()}</span>
           </span>
           <button type="button" onClick={() => setErrorMsg('')} className="cursor-pointer">
             <X className="w-4 h-4" />

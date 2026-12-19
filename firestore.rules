@@ -279,8 +279,8 @@ service cloud.firestore {
           callerStageId() != '' &&
           resource.data.get('stageId', '') == callerStageId() &&
           request.resource.data.get('stageId', '') == callerStageId() &&
-          resource.data.get('status', 'Draft') in ['Draft', 'Saved', 'Reopened', 'Returned'] &&
-          request.resource.data.get('status', 'Draft') in ['Draft', 'Saved', 'Submitted']
+          resource.data.get('status', 'Draft') in ['Draft', 'Saved', 'Submitted', 'Reopened', 'Returned'] &&
+          request.resource.data.get('status', 'Draft') in ['Draft', 'Saved', 'Submitted', 'Reopened']
         )
       );
       allow delete: if isMainAdmin();
