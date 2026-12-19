@@ -1195,6 +1195,63 @@ class FestivalStore {
     return this._mergeCloudScheduleArray('onStageSchedules', cloudSchedules, role, stageId, opts);
   }
 
+  async forceSyncStageToCloud(stageId, actorSession = null) {
+    if (!stageId) return { success: false, error: 'Missing stageId' };
+    const scope = {
+      role: actorSession?.role || 'STAGE_CONTROLLER',
+      stageId,
+      controllerId: actorSession?.id || ''
+    };
+    let pushedDraws = 0;
+    let pushedAtt = 0;
+    let firstError = '';
+
+    const stageComps = this.getStageCompetitions(stageId) || [];
+    for (const comp of stageComps) {
+      const compId = comp.competitionId || comp.id;
+      if (!compId) continue;
+      const codes = (this.data.competitionCodeAssignments || []).filter(
+        c => c && (c.competitionId === compId || c.competitionId === comp.id || c.competitionCode === comp.code)
+      );
+      const matchingSessions = (this.data.stageDrawSessions || []).filter(
+        s => s && (s.competitionId === compId || s.competitionId === comp.id || s.competitionCode === comp.code)
+      );
+      const bestSession = matchingSessions.sort((a, b) => Number(b.totalDrawn || 0) - Number(a.totalDrawn || 0))[0] || null;
+      const results = (this.data.stageDrawResults || []).filter(
+        r => r && (r.competitionId === compId || r.competitionId === comp.id || (bestSession && r.sessionId === bestSession.id))
+      );
+      const opStatus = comp.operationalStatus || comp.stageStatus || '';
+      if (codes.length > 0 || (bestSession && Number(bestSession.totalDrawn || 0) > 0) || results.length > 0 || opStatus === 'Completed') {
+        const res = await syncStageCodeAndDrawBundleToFirebase({
+          stageId,
+          competitionId: compId,
+          codes,
+          session: bestSession,
+          results,
+          operationalStatus: opStatus
+        });
+        if (res?.success) pushedDraws++;
+        else if (!firstError && res?.error) firstError = res.error;
+      }
+    }
+
+    const stageAtt = (this.data.offStageAttendance || []).filter(a => a && a.stageId === stageId);
+    for (const att of stageAtt) {
+      const res = await syncOffStageAttendanceToFirebase(att);
+      if (res?.success) pushedAtt++;
+      else if (!firstError && res?.error) firstError = res.error;
+    }
+
+    await this.refreshOperationalCloudData(scope);
+    this._notify();
+    return {
+      success: !firstError,
+      pushedDraws,
+      pushedAtt,
+      error: firstError
+    };
+  }
+
   _syncCompetitionCodesAndDrawToCloud(competitionId, stageId) {
     if (typeof globalThis !== 'undefined' && globalThis.__DALENZIA_ISOLATED_TEST__) return;
     if (!competitionId || !stageId) return;
@@ -16370,11 +16427,23 @@ class FestivalStore {
     );
 
     const sessions = this.data.stageDrawSessions || [];
+    const drawResultsAll = this.data.stageDrawResults || [];
     const callingRecords = this.data.stageCallingRecords || [];
 
     return stageComps.map(comp => {
-      const session = sessions.find(s => s.competitionId === comp.competitionId || s.competitionId === comp.id);
-      const records = callingRecords.filter(r => r.competitionId === comp.competitionId || r.competitionId === comp.id);
+      const compId = comp.competitionId || comp.id;
+      const matchingSessions = sessions.filter(
+        s => s && (s.competitionId === compId || s.competitionId === comp.id || (comp.code && s.competitionCode === comp.code))
+      );
+      const session = matchingSessions.sort((a, b) => {
+        const dDiff = Number(b.totalDrawn || 0) - Number(a.totalDrawn || 0);
+        if (dDiff !== 0) return dDiff;
+        return new Date(b.updatedAt || b.completedAt || 0).getTime() - new Date(a.updatedAt || a.completedAt || 0).getTime();
+      })[0] || null;
+      const drawnResultsCount = drawResultsAll.filter(
+        r => r && (r.competitionId === compId || r.competitionId === comp.id || (session && r.sessionId === session.id))
+      ).length;
+      const records = callingRecords.filter(r => r.competitionId === compId || r.competitionId === comp.id);
 
       const calledCount = records.filter(r => r.callingStatus === 'Called').length;
       const presentCount = records.filter(r => r.callingStatus === 'Present' || r.callingStatus === 'In Progress').length;
@@ -16382,6 +16451,7 @@ class FestivalStore {
       const absentCount = records.filter(r => r.callingStatus === 'Absent' || r.callingStatus === 'Skipped').length;
 
       const opStatus = comp.operationalStatus || comp.stageStatus || (comp.status === 'Completed' || comp.status === 'Approved' ? 'Completed' : 'Upcoming');
+      const totalDrawn = Math.max(Number(session?.totalDrawn || 0), drawnResultsCount);
       return {
         ...comp,
         title: comp.title || comp.competitionTitle,
@@ -16390,9 +16460,9 @@ class FestivalStore {
         stageName: stage?.name || comp.venue,
         operationalStatus: opStatus,
         stageStatus: opStatus,
-        drawSessionStatus: session ? session.sessionStatus : 'Draft',
+        drawSessionStatus: session ? session.sessionStatus : (totalDrawn > 0 ? 'Active' : 'Draft'),
         drawSessionId: session ? session.id : null,
-        totalDrawn: session ? session.totalDrawn : 0,
+        totalDrawn,
         calledCount,
         presentCount,
         completedCount,

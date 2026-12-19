@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import {
   Sparkles, Clock,
   Calendar, Users, CheckCircle2,
-  ShieldCheck
+  ShieldCheck, RefreshCw
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
 
@@ -19,6 +19,23 @@ export default function StageCompetitions({
   const [competitions, setCompetitions] = useState([]);
   const [toast, setToast] = useState('');
   const [updatingId, setUpdatingId] = useState(null);
+  const [syncingCloud, setSyncingCloud] = useState(false);
+
+  const handleForceCloudSync = async () => {
+    if (syncingCloud) return;
+    setSyncingCloud(true);
+    try {
+      const res = await festivalStore.forceSyncStageToCloud(stageId, session);
+      loadData();
+      if (res?.success) {
+        showToast(`Synced to Firebase: ${res.pushedDraws} competition draw(s) & ${res.pushedAtt} attendance sheet(s).`);
+      } else {
+        showToast(`Sync error: ${res?.error || 'Sign in again with an authorized account.'}`);
+      }
+    } finally {
+      setSyncingCloud(false);
+    }
+  };
 
   const session = stageSession || stageInfo || {};
   const stageId = propStageId || session?.stageId || 'STG-01';
@@ -89,7 +106,16 @@ export default function StageCompetitions({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            disabled={syncingCloud}
+            onClick={handleForceCloudSync}
+            className="px-3.5 py-1.5 rounded-full bg-[#A91F35] hover:bg-[#8B1A2C] text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-[#E6A916] ${syncingCloud ? 'animate-spin' : ''}`} />
+            <span>{syncingCloud ? 'Syncing...' : 'Sync Firebase'}</span>
+          </button>
           <span className="px-3 py-1 rounded-full bg-[#A91F35]/10 text-[#A91F35] font-bold text-xs">
             {competitions.filter(c => c.operationalStatus === 'Ongoing').length} Ongoing
           </span>
