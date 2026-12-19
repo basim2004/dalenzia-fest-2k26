@@ -12,13 +12,25 @@ import StageSettings from './components/StageSettings';
 import OffStageAttendanceManager from './components/OffStageAttendanceManager';
 import ConvenerHelpdesk from '../components/ConvenerHelpdesk';
 import { festivalStore } from '../admin/data/festivalStore';
+import {
+  STAGE_DIRECT_SESSION_KEY,
+  consumeAuthorizedStagePortalHandoff
+} from '../services/stagePortalAccessService';
 
 const STAGE_SESSION_KEY = 'dalanzia_stage_controller_session';
 
 export default function StageControllerPortal({ onNavigatePublic }) {
-  // Session state
+  // Session state: prioritize single-use Admin/Convener direct handoff, then tab-isolated direct session, then standard login
   const [session, setSession] = useState(() => {
     try {
+      const handoffSession = consumeAuthorizedStagePortalHandoff(
+        typeof window !== 'undefined' ? window.location.hash : ''
+      );
+      if (handoffSession) return handoffSession;
+
+      const tabDirect = sessionStorage.getItem(STAGE_DIRECT_SESSION_KEY);
+      if (tabDirect) return JSON.parse(tabDirect);
+
       const saved = localStorage.getItem(STAGE_SESSION_KEY);
       if (saved) return JSON.parse(saved);
     } catch {
@@ -31,10 +43,27 @@ export default function StageControllerPortal({ onNavigatePublic }) {
   const [selectedCompetitionId, setSelectedCompetitionId] = useState(null);
   const [refreshProfileKey, setRefreshProfileKey] = useState(0);
 
-  // Sync session to localStorage, scope Firebase listeners, and hydrate live schedules for assigned stage
+  // Listen for direct-access handoff hash changes
+  useEffect(() => {
+    const onHash = () => {
+      const handoffSession = consumeAuthorizedStagePortalHandoff(window.location.hash);
+      if (handoffSession) {
+        setSession(handoffSession);
+        setActiveTab('dashboard');
+      }
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  // Sync session (tab-isolated for direct access; localStorage for standard controller login) & scope Firebase listeners
   useEffect(() => {
     if (session) {
-      localStorage.setItem(STAGE_SESSION_KEY, JSON.stringify(session));
+      if (session.isDirectAccess) {
+        sessionStorage.setItem(STAGE_DIRECT_SESSION_KEY, JSON.stringify(session));
+      } else {
+        localStorage.setItem(STAGE_SESSION_KEY, JSON.stringify(session));
+      }
       const scope = {
         role: 'STAGE_CONTROLLER',
         stageId: session.stageId || '',
@@ -43,19 +72,25 @@ export default function StageControllerPortal({ onNavigatePublic }) {
       festivalStore.setCloudSyncScope(scope);
       festivalStore.refreshOperationalCloudData(scope).catch(() => {});
     } else {
+      sessionStorage.removeItem(STAGE_DIRECT_SESSION_KEY);
       localStorage.removeItem(STAGE_SESSION_KEY);
       festivalStore.setCloudSyncScope({ role: 'PUBLIC' });
     }
   }, [session]);
 
   const handleLoginSuccess = (controllerData) => {
+    sessionStorage.removeItem(STAGE_DIRECT_SESSION_KEY);
     setSession(controllerData);
     setActiveTab('dashboard');
   };
 
   const handleLogout = () => {
+    const wasDirect = Boolean(session?.isDirectAccess);
     setSession(null);
-    localStorage.removeItem(STAGE_SESSION_KEY);
+    sessionStorage.removeItem(STAGE_DIRECT_SESSION_KEY);
+    if (!wasDirect) {
+      localStorage.removeItem(STAGE_SESSION_KEY);
+    }
   };
 
   // Navigations between modules

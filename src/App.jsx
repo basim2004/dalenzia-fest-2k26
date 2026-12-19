@@ -112,7 +112,15 @@ export default function App() {
       if (isVerificationRoute(hash, path)) return 'verify';
       if (hash === '#previous' || hash === '#dalenzia2k25' || hash === '#2k25' || hash.startsWith('#2k25') || hash.startsWith('#previous') || path === '/previous' || path === '/dalenzia2k25') return 'previous';
       if (hash === '#stagedisplay' || hash === '#display' || path === '/stagedisplay' || path === '/display') return 'stagedisplay';
-      if (hash === '#stage' || hash === '#stagecontroller' || path === '/stage' || path === '/stagecontroller') return 'stage';
+      if (
+        hash === '#stage' ||
+        hash.startsWith('#stage?') ||
+        hash.startsWith('#stage/') ||
+        hash === '#stagecontroller' ||
+        hash.startsWith('#stagecontroller?') ||
+        path === '/stage' ||
+        path === '/stagecontroller'
+      ) return 'stage';
       if (hash === '#register' || hash.startsWith('#register') || path === '/register' || path.startsWith('/register')) return 'register';
       if (hash === '#student' || hash.startsWith('#student/') || path === '/student' || path.startsWith('/student/')) return 'student';
       if (hash === '#teamleader' || hash.startsWith('#teamleader/') || path === '/teamleader' || path.startsWith('/teamleader/')) return 'teamleader';
@@ -158,7 +166,15 @@ export default function App() {
       // 2K26 Operational Portals and Public Routes (Exact Matches Only)
       if (hash === '#stagedisplay' || hash === '#display' || path === '/stagedisplay' || path === '/display') {
         setCurrentPage('stagedisplay');
-      } else if (hash === '#stage' || hash === '#stagecontroller' || path === '/stage' || path === '/stagecontroller') {
+      } else if (
+        hash === '#stage' ||
+        hash.startsWith('#stage?') ||
+        hash.startsWith('#stage/') ||
+        hash === '#stagecontroller' ||
+        hash.startsWith('#stagecontroller?') ||
+        path === '/stage' ||
+        path === '/stagecontroller'
+      ) {
         setCurrentPage('stage');
       } else if (hash === '#register' || hash.startsWith('#register') || path === '/register' || path.startsWith('/register')) {
         setCurrentPage('register');

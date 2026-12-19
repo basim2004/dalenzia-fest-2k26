@@ -24,6 +24,7 @@ import { festivalStore } from '../admin/data/festivalStore';
 import { OFFICIAL_STAGES } from '../admin/data/officialCharterData';
 import OffStageOperationsPanel from './OffStageOperationsPanel';
 import { PendingStageProgrammesPanel, OnStageSchedulingPanel } from './PendingAndOnStagePanel';
+import { issueAuthorizedStagePortalHandoff } from '../services/stagePortalAccessService';
 
 export default function StageManagementModule({ actorSession = null, portalRole = 'MAIN_ADMIN' }) {
   const [stages, setStages] = useState(() => festivalStore.getProgrammeStages());
@@ -304,6 +305,62 @@ export default function StageManagementModule({ actorSession = null, portalRole 
     }
   };
 
+  const handleOpenDirectStagePortal = ({ stage, controller, fallbackStageId, fallbackLabel }) => {
+    setErrorMsg('');
+    const targetStageId = stage?.id || controller?.stageId || fallbackStageId || '';
+    if (!targetStageId) {
+      setErrorMsg('No assigned stage found for this controller.');
+      return;
+    }
+    try {
+      const { url } = issueAuthorizedStagePortalHandoff({
+        stageId: targetStageId,
+        controllerId: controller?.id || stage?.assignedControllerId || '',
+        stageName: stage?.name || controller?.stageName || fallbackLabel || targetStageId,
+        controllerName: controller?.name || '',
+        loginUsername: controller?.loginUsername || '',
+        actorSession,
+        portalRole
+      });
+      const win = window.open(url, '_blank', 'noopener,noreferrer');
+      if (!win) {
+        // Fallback if popup blocker prevents new tab
+        window.location.hash = url;
+      }
+      showToast(`Opened ${fallbackLabel || stage?.name || targetStageId} Stage Controller Portal directly.`);
+    } catch (err) {
+      setErrorMsg(err?.message || 'Failed to open Stage Controller Portal.');
+    }
+  };
+
+  // Resolve the two primary stage controller cards: FAJR (STG-01) and UFUQ (STG-02)
+  const directAccessControllers = [
+    {
+      key: 'fajr',
+      title: 'FAJR (فجر)',
+      stageBadge: 'STAGE 01',
+      defaultStageId: 'STG-01',
+      accent: 'from-[#A91F35] to-[#7A1426]'
+    },
+    {
+      key: 'ufuq',
+      title: 'UFUQ (أفق)',
+      stageBadge: 'STAGE 02',
+      defaultStageId: 'STG-02',
+      accent: 'from-[#B45309] to-[#78350F]'
+    }
+  ].map((slot) => {
+    const stage =
+      stages.find((s) => s.id === slot.defaultStageId) ||
+      stages.find((s) => String(s.stageNumber || '').padStart(2, '0') === slot.stageBadge.slice(-2)) ||
+      null;
+    const controller =
+      controllers.find((c) => stage && (c.id === stage.assignedControllerId || c.stageId === stage.id)) ||
+      controllers.find((c) => c.stageId === slot.defaultStageId) ||
+      null;
+    return { ...slot, stage, controller };
+  });
+
   return (
     <div className="space-y-6">
       {toast && (
@@ -394,6 +451,97 @@ export default function StageManagementModule({ actorSession = null, portalRole 
           <div className="text-[10px] font-bold uppercase text-stone-500">Competition Dropdown</div>
           <div className="text-2xl font-black text-emerald-700 mt-0.5">{activeStagesCount}</div>
           <div className="text-[11px] text-stone-500">Live Active Venues</div>
+        </div>
+      </div>
+
+      {/* Direct Stage Controller Portal Access Cards (FAJR & UFUQ) */}
+      <div className="bg-white rounded-3xl p-5 border border-[#E6A916]/35 shadow-xs space-y-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <div className="text-[10px] font-black uppercase tracking-widest text-[#A91F35] flex items-center gap-1.5">
+              <Shield className="w-3.5 h-3.5 text-[#E6A916]" />
+              <span>Authorized Direct Stage Controller Access ({portalRole === 'CONVENER' ? 'Convener' : 'Admin'})</span>
+            </div>
+            <h2 className="text-base font-serif font-black text-stone-900 mt-0.5">
+              Stage Controllers — FAJR (فجر) &amp; UFUQ (أفق)
+            </h2>
+          </div>
+          <span className="text-[11px] font-semibold text-stone-500">
+            Opens each stage&apos;s isolated controller dashboard directly without re-login
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {directAccessControllers.map(({ key, title, stageBadge, defaultStageId, accent, stage, controller }) => {
+            const resolvedStageName = stage?.name || controller?.stageName || title;
+            const resolvedVenue = stage?.venue || stage?.locationDesc || 'Official Festival Stage';
+            const resolvedStatus = controller?.status || stage?.status || 'Active';
+            const isActive = resolvedStatus === 'Active';
+            return (
+              <div
+                key={key}
+                className="rounded-2xl border border-stone-200 bg-[#FAF7F0] p-4 flex flex-col justify-between gap-3.5 hover:border-[#A91F35]/40 transition-all"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className={`w-11 h-11 rounded-2xl bg-gradient-to-br ${accent} text-white flex items-center justify-center shadow-sm shrink-0`}>
+                      <Mic2 className="w-5 h-5 text-[#E6A916]" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="text-sm font-black text-stone-900 tracking-tight">{title}</h3>
+                        <span className="px-2 py-0.5 rounded-md bg-[#A91F35]/10 text-[#A91F35] text-[10px] font-black font-mono">
+                          {stage?.code || defaultStageId}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-[#E6A916]/20 text-amber-900 text-[10px] font-black">
+                          {stageBadge}
+                        </span>
+                      </div>
+                      <div className="text-xs font-bold text-stone-700 mt-0.5 truncate">
+                        Assigned Stage: {resolvedStageName}
+                      </div>
+                      <div className="text-[11px] text-stone-500 truncate">
+                        {resolvedVenue}
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                      isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-stone-200 text-stone-600'
+                    }`}
+                  >
+                    {resolvedStatus}
+                  </span>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-stone-200/80">
+                  <div className="text-[11px] text-stone-600 min-w-0">
+                    <div className="font-bold text-stone-800 truncate">
+                      Controller: {controller?.name || 'Stage Controller'}
+                    </div>
+                    <div className="font-mono text-[10px] text-stone-500 truncate">
+                      {controller?.loginUsername || `${defaultStageId.toLowerCase()}@stagecontroller`}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleOpenDirectStagePortal({
+                        stage,
+                        controller,
+                        fallbackStageId: defaultStageId,
+                        fallbackLabel: title
+                      })
+                    }
+                    className="px-4 py-2 rounded-xl bg-[#A91F35] hover:bg-[#8B1A2C] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-95 shrink-0 cursor-pointer"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 text-[#E6A916]" />
+                    <span>Open Stage Portal</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
 
@@ -489,6 +637,20 @@ export default function StageManagementModule({ actorSession = null, portalRole 
                         <td className="py-3.5 px-4 text-right space-x-2 whitespace-nowrap">
                           <button
                             type="button"
+                            onClick={() =>
+                              handleOpenDirectStagePortal({
+                                stage: st,
+                                controller: assignedCtrl,
+                                fallbackStageId: st.id,
+                                fallbackLabel: st.name
+                              })
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-[#A91F35] hover:bg-[#8B1A2C] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <ExternalLink className="w-3 h-3 text-[#E6A916]" /> Open Stage Portal
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => openEditStageModal(st)}
                             className="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                           >
@@ -560,6 +722,20 @@ export default function StageManagementModule({ actorSession = null, portalRole 
                       </span>
                     </td>
                     <td className="py-3.5 px-4 text-right space-x-1.5 whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleOpenDirectStagePortal({
+                            stage: stages.find(s => s.id === ctrl.stageId) || null,
+                            controller: ctrl,
+                            fallbackStageId: ctrl.stageId,
+                            fallbackLabel: stages.find(s => s.id === ctrl.stageId)?.name || ctrl.stageName || ctrl.name
+                          })
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-[#A91F35] hover:bg-[#8B1A2C] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <ExternalLink className="w-3 h-3 text-[#E6A916]" /> Open Stage Portal
+                      </button>
                       <button
                         type="button"
                         onClick={() => openEditControllerModal(ctrl)}
