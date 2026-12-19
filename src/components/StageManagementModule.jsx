@@ -322,9 +322,9 @@ export default function StageManagementModule({ actorSession = null, portalRole 
         actorSession,
         portalRole
       });
-      const win = window.open(url, '_blank', 'noopener,noreferrer');
+      const targetFullUrl = `${window.location.origin}/${url}`;
+      const win = window.open(targetFullUrl, '_blank');
       if (!win) {
-        // Fallback if popup blocker prevents new tab
         window.location.hash = url;
       }
       showToast(`Opened ${fallbackLabel || stage?.name || targetStageId} Stage Controller Portal directly.`);
@@ -409,15 +409,6 @@ export default function StageManagementModule({ actorSession = null, portalRole 
             <RotateCcw className="w-3.5 h-3.5 text-[#E6A916]" />
             <span>Sync Firebase</span>
           </button>
-          <a
-            href="#stage"
-            target="_blank"
-            rel="noreferrer"
-            className="px-3.5 py-2 rounded-xl bg-white text-[#A91F35] text-xs font-black flex items-center gap-1.5 hover:bg-stone-100"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            <span>Open Stage Portal</span>
-          </a>
         </div>
       </div>
 

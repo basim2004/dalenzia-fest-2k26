@@ -132,6 +132,19 @@ export function consumeAuthorizedStagePortalHandoff(hashString = '') {
   const nonce = params.get('handoff');
   if (!nonce) return null;
 
+  // Handle React StrictMode / double-mount: if this tab already consumed this exact nonce, reuse it
+  try {
+    const existingTabRaw = sessionStorage.getItem(STAGE_DIRECT_SESSION_KEY);
+    if (existingTabRaw) {
+      const existingTab = JSON.parse(existingTabRaw);
+      if (existingTab && existingTab.handoffNonce === nonce && existingTab.stageId) {
+        return existingTab;
+      }
+    }
+  } catch {
+    // Ignore
+  }
+
   let stored = null;
   try {
     const raw = localStorage.getItem(STAGE_DIRECT_HANDOFF_KEY);
@@ -140,13 +153,16 @@ export function consumeAuthorizedStagePortalHandoff(hashString = '') {
     stored = null;
   }
 
-  // Always consume immediately (single-use)
-  localStorage.removeItem(STAGE_DIRECT_HANDOFF_KEY);
-
   if (!stored || stored.nonce !== nonce) return null;
   if (!AUTHORIZED_ROLES.has(normalizeRole(stored.authorizedByRole))) return null;
-  if (!stored.issuedAt || Date.now() - Number(stored.issuedAt) > HANDOFF_TTL_MS) return null;
+  if (!stored.issuedAt || Date.now() - Number(stored.issuedAt) > HANDOFF_TTL_MS) {
+    localStorage.removeItem(STAGE_DIRECT_HANDOFF_KEY);
+    return null;
+  }
   if (!stored.stageId) return null;
+
+  // Consume once validated
+  localStorage.removeItem(STAGE_DIRECT_HANDOFF_KEY);
 
   const controllers = festivalStore.getStageControllers() || [];
   const matchedCtrl =
@@ -171,6 +187,7 @@ export function consumeAuthorizedStagePortalHandoff(hashString = '') {
     role: 'STAGE_CONTROLLER',
     status: matchedCtrl?.status || 'Active',
     isDirectAccess: true,
+    handoffNonce: nonce,
     directAccessBy: {
       role: stored.authorizedByRole,
       name: stored.authorizedByName
