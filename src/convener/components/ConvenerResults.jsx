@@ -344,6 +344,20 @@ export default function ConvenerResults() {
     setShowPublishModal(true);
   };
 
+  const handleUnpublishResult = (compId, compTitle) => {
+    const reason = window.prompt(
+      `Unpublish "${compTitle || compId}" from Public Website & Leaderboard?\n\nAll judge marks, verified scores, rankings, and poster assets will be safely preserved in VERIFIED state (Private). Enter reason:`,
+      'Unpublished by Convener — awaiting official release timing'
+    );
+    if (!reason || !reason.trim()) return;
+    try {
+      festivalStore.unpublishResultToVerified(compId, { reason: reason.trim() });
+      showToast(`"${compTitle || compId}" UNPUBLISHED! Removed from Public Website & Leaderboard and returned to VERIFIED.`);
+    } catch (err) {
+      showToast(err.message || 'Failed to unpublish result.', 'error');
+    }
+  };
+
   const handleConfirmPublish = () => {
     try {
       festivalStore.convenerPublishOfficialResult(selectedCompId, {
@@ -1371,6 +1385,15 @@ export default function ConvenerResults() {
                                 Publish Official Result
                               </button>
                             )}
+                            {isPublished && (
+                              <button
+                                onClick={() => handleUnpublishResult(comp.competitionId || comp.id, comp.competitionTitle)}
+                                className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs transition-colors flex items-center gap-1 cursor-pointer"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span>Unpublish Result</span>
+                              </button>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1478,10 +1501,19 @@ export default function ConvenerResults() {
                         </button>
 
                         {isPublished ? (
-                          <span className="text-xs font-bold text-purple-700 flex items-center gap-1">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>Published</span>
-                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold text-purple-700 flex items-center gap-1">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Published</span>
+                            </span>
+                            <button
+                              onClick={() => handleUnpublishResult(comp.competitionId || comp.id, comp.competitionTitle)}
+                              className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1 cursor-pointer"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>Unpublish</span>
+                            </button>
+                          </div>
                         ) : !isCompleted ? (
                           <button
                             onClick={() => handleMarkCompetitionCompleted(comp.competitionId, comp.competitionTitle)}
@@ -1533,41 +1565,59 @@ export default function ConvenerResults() {
                     <th className="py-3 px-4">Third Prize</th>
                     <th className="py-3 px-4">Published By</th>
                     <th className="py-3 px-4">Published Timestamp</th>
+                    <th className="py-3 px-4 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100">
                   {publishedHistory.length === 0 ? (
                     <tr>
-                      <td colSpan="7" className="py-8 text-center text-stone-500 font-medium">
+                      <td colSpan="8" className="py-8 text-center text-stone-500 font-medium">
                         No published history entries found.
                       </td>
                     </tr>
                   ) : (
-                    publishedHistory.map(h => (
-                      <tr key={h.id} className="hover:bg-stone-50/60 transition-colors">
-                        <td className="py-3 px-4">
-                          <div className="font-bold text-stone-900">{h.competitionTitle}</div>
-                          <div className="text-[10px] text-stone-500">{h.competitionCode}</div>
-                        </td>
-                        <td className="py-3 px-4 font-mono font-bold text-[#A91F35]">v{h.version}</td>
-                        <td className="py-3 px-4 font-semibold text-stone-900">
-                          {h.podium?.first?.name || '—'}
-                          <div className="text-[10px] text-stone-500">{h.podium?.first?.teamName}</div>
-                        </td>
-                        <td className="py-3 px-4 text-stone-800">
-                          {h.podium?.second?.name || '—'}
-                          <div className="text-[10px] text-stone-500">{h.podium?.second?.teamName}</div>
-                        </td>
-                        <td className="py-3 px-4 text-stone-800">
-                          {h.podium?.third?.name || '—'}
-                          <div className="text-[10px] text-stone-500">{h.podium?.third?.teamName}</div>
-                        </td>
-                        <td className="py-3 px-4 text-stone-700 font-medium">{h.publishedBy}</td>
-                        <td className="py-3 px-4 text-stone-500 font-mono text-[11px]">
-                          {new Date(h.publishedAt).toLocaleString()}
-                        </td>
-                      </tr>
-                    ))
+                    publishedHistory.map(h => {
+                      const liveComp = competitions.find(c => c.competitionId === h.competitionId || c.id === h.competitionId);
+                      const isStillPublished = Boolean(liveComp?.isPublished || liveComp?.isOfficialPublished);
+                      return (
+                        <tr key={h.id} className="hover:bg-stone-50/60 transition-colors">
+                          <td className="py-3 px-4">
+                            <div className="font-bold text-stone-900">{h.competitionTitle}</div>
+                            <div className="text-[10px] text-stone-500">{h.competitionCode}</div>
+                          </td>
+                          <td className="py-3 px-4 font-mono font-bold text-[#A91F35]">v{h.version}</td>
+                          <td className="py-3 px-4 font-semibold text-stone-900">
+                            {h.podium?.first?.name || '—'}
+                            <div className="text-[10px] text-stone-500">{h.podium?.first?.teamName}</div>
+                          </td>
+                          <td className="py-3 px-4 text-stone-800">
+                            {h.podium?.second?.name || '—'}
+                            <div className="text-[10px] text-stone-500">{h.podium?.second?.teamName}</div>
+                          </td>
+                          <td className="py-3 px-4 text-stone-800">
+                            {h.podium?.third?.name || '—'}
+                            <div className="text-[10px] text-stone-500">{h.podium?.third?.teamName}</div>
+                          </td>
+                          <td className="py-3 px-4 text-stone-700 font-medium">{h.publishedBy}</td>
+                          <td className="py-3 px-4 text-stone-500 font-mono text-[11px]">
+                            {new Date(h.publishedAt).toLocaleString()}
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            {isStillPublished ? (
+                              <button
+                                onClick={() => handleUnpublishResult(h.competitionId, h.competitionTitle)}
+                                className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold shadow-xs inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                <span>Unpublish</span>
+                              </button>
+                            ) : (
+                              <span className="text-[11px] font-bold text-stone-400">Unpublished</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>

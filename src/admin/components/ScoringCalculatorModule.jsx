@@ -280,6 +280,21 @@ export default function ScoringCalculatorModule({ activeSection }) {
     }
   };
 
+  const handleUnpublishResult = (compId, compTitle) => {
+    const reason = window.prompt(
+      `Unpublish "${compTitle || compId}" from Public Website & Leaderboard?\n\nAll judge marks, verified scores, rankings, and poster assets will be safely preserved in VERIFIED state (Private). Enter reason:`,
+      'Unpublished by Admin — awaiting official release timing'
+    );
+    if (!reason || !reason.trim()) return;
+    try {
+      festivalStore.unpublishResultToVerified(compId, { reason: reason.trim() });
+      showToast(`"${compTitle || compId}" UNPUBLISHED & removed from Public Website.`);
+      refreshData();
+    } catch (err) {
+      alert(err.message || 'Unpublish failed.');
+    }
+  };
+
   // Open Correction Modal
   const handleOpenCorrection = (comp) => {
     setActiveCorrectionComp(comp);
@@ -753,6 +768,15 @@ export default function ScoringCalculatorModule({ activeSection }) {
                       Publish Official Results
                     </button>
                   )}
+                  {(selectedComp.isPublished || selectedComp.isOfficialPublished) && (
+                    <button
+                      onClick={() => handleUnpublishResult(selectedComp.competitionId || selectedComp.id, selectedComp.competitionTitle || selectedComp.title)}
+                      className="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                      Unpublish Result
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -938,6 +962,15 @@ export default function ScoringCalculatorModule({ activeSection }) {
                             className="px-3.5 py-2 rounded-xl bg-[#A91F35] hover:bg-[#8B1A2C] text-white text-xs font-bold cursor-pointer"
                           >
                             Publish Official Results
+                          </button>
+                        )}
+                        {(comp.isPublished || comp.isOfficialPublished) && (
+                          <button
+                            onClick={() => handleUnpublishResult(comp.competitionId || comp.id, comp.competitionTitle || comp.title)}
+                            className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Unpublish Result</span>
                           </button>
                         )}
                         {!comp.isPublished && agg?.rankedParticipants?.length > 0 && (

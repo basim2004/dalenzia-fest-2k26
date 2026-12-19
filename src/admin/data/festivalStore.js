@@ -11753,6 +11753,243 @@ class FestivalStore {
       fileUrl: options.fileUrl || '/assets/results/results_hero_stage.png',
       fileName: `result_${comp.code || comp.id}.png`,
       fileSize: '5.2 MB',
+      fileType: 'image/png',
+      dimensions: '1080 x 1350 px',
+      relatedProgrammeId: comp.programmeId || null,
+      relatedProgrammeTitle: comp.programmeTitle || null,
+      relatedCompetitionId: comp.id,
+      relatedCompetitionTitle: comp.title,
+      relatedResultId: resultPoster ? resultPoster.id : null,
+      displayOrder: 1,
+      status: 'Published',
+      tags: ['Result', 'Verified', 'Official', comp.category || 'Competition']
+    }, adminUser);
+
+    return newPoster;
+  }
+
+  // --- POSTERS DASHBOARD METRICS ---
+
+  getPosterDashboardStats() {
+    const posters = this.data.posters || [];
+    const templates = this.data.posterTemplates || [];
+
+    const totalPosters = posters.length;
+    const publishedPosters = posters.filter(p => p.status === 'Published' && !p.isArchived).length;
+    const draftPosters = posters.filter(p => p.status === 'Draft' && !p.isArchived).length;
+    const pendingPosters = posters.filter(p => p.status === 'Pending Approval' && !p.isArchived).length;
+    const approvedPosters = posters.filter(p => p.status === 'Approved' && !p.isArchived).length;
+    const archivedPosters = posters.filter(p => p.status === 'Archived' || p.isArchived).length;
+
+    const totalTemplates = templates.length;
+    const activeTemplates = templates.filter(t => t.status === 'Active' && !t.isArchived).length;
+    const archivedTemplates = templates.filter(t => t.status === 'Archived' || t.isArchived).length;
+
+    const totalDownloads = posters.reduce((sum, p) => sum + (p.downloadsCount || 0), 0) +
+      templates.reduce((sum, t) => sum + (t.downloadsCount || 0), 0);
+
+    const recentPosters = [...posters]
+      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
+      .slice(0, 5);
+
+    const recentTemplates = [...templates]
+      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
+      .slice(0, 4);
+
+    return {
+      totalPosters,
+      publishedPosters,
+      draftPosters,
+      pendingPosters,
+      approvedPosters,
+      archivedPosters,
+      totalTemplates,
+      activeTemplates,
+      archivedTemplates,
+      totalDownloads,
+      recentPosters,
+      recentTemplates
+    };
+  }
+
+  // --- PUBLIC WEBSITE INTEGRATION ---
+
+  getPublicPosters(options = {}) {
+    // Strictly ONLY Published, non-archived posters
+    const { category = 'all', query = '', sortBy = 'order' } = options;
+    const list = this.getPosters({
+      category,
+      status: 'Published',
+      includeArchived: false,
+      query,
+      sortBy
+    });
+
+    // Strip internal administrative data
+    return list.map(p => ({
+      id: p.id,
+      title: p.title,
+      shortDescription: p.shortDescription,
+      category: p.category,
+      fileUrl: p.fileUrl,
+      fileName: p.fileName,
+      fileSize: p.fileSize,
+      fileType: p.fileType,
+      dimensions: p.dimensions,
+      relatedProgrammeId: p.relatedProgrammeId,
+      relatedProgrammeTitle: p.relatedProgrammeTitle,
+      relatedCompetitionId: p.relatedCompetitionId,
+      relatedCompetitionTitle: p.relatedCompetitionTitle,
+      displayOrder: p.displayOrder,
+      downloadsCount: p.downloadsCount,
+      createdDate: p.createdDate,
+      tags: p.tags
+    }));
+  }
+
+  getPublicPosterTemplates(options = {}) {
+    // Strictly Active, non-archived templates
+    const { category = 'all', query = '' } = options;
+    const list = this.getPosterTemplates({
+      category,
+      status: 'Active',
+      includeArchived: false,
+      query
+    });
+
+    return list.map(t => ({
+      id: t.id,
+      name: t.name,
+      category: t.category,
+      previewUrl: t.previewUrl,
+      originalFileUrl: t.originalFileUrl,
+      originalFileName: t.originalFileName,
+      description: t.description,
+      dimensions: t.dimensions,
+      softwareFormat: t.softwareFormat,
+      fileSize: t.fileSize,
+      downloadsCount: t.downloadsCount
+    }));
+  }
+
+
+  // =========================================================================
+  // STEP 11 - ANNOUNCEMENTS MANAGEMENT
+  // =========================================================================
+
+  getAnnouncementCategories() {
+    return this.data.announcementCategories || [];
+  }
+
+  // Evaluate scheduled releases and expired entries based on current local time
+  _evaluateAnnouncementTimings() {
+    const now = new Date();
+    let hasChanges = false;
+
+    (this.data.announcements || []).forEach(ann => {
+      // 1. Scheduled -> Published transition if scheduled time reached
+      if (ann.status === 'Scheduled' && ann.publishTimestamp) {
+        const schedTime = new Date(ann.publishTimestamp);
+        if (now >= schedTime) {
+          ann.status = 'Published';
+          ann.updatedAt = now.toISOString();
+          hasChanges = true;
+          // Dispatch in-app notification if audience includes Judges or Everyone
+          this._syncAnnouncementNotification(ann);
+        }
+      }
+
+      // 2. Published -> Expired transition if expiry time passed
+      if (ann.status === 'Published' && ann.expiryTimestamp) {
+        const expTime = new Date(ann.expiryTimestamp);
+        if (now > expTime) {
+          ann.status = 'Expired';
+          ann.updatedAt = now.toISOString();
+          hasChanges = true;
+        }
+      }
+    });
+
+    if (hasChanges) {
+      this.saveData();
+    }
+  }
+
+  _syncAnnouncementNotification(ann) {
+    if (!this.data.notifications) this.data.notifications = [];
+    const notifKey = `ANN-NOTIF-${ann.id}`;
+    const alreadyExists = this.data.notifications.some(n => n.announcementId === ann.id || n.id === notifKey);
+    if (alreadyExists) return;
+
+    if (ann.targetAudience === 'Judges' || ann.targetAudience === 'Everyone') {
+      const newNotif = {
+        id: notifKey,
+        announcementId: ann.id,
+        judgeId: null, // Broadcast to all judges
+        recipientName: 'All Official Adjudicators',
+        type: ann.category || 'Announcement',
+        title: ann.title,
+        message: ann.summary || ann.title,
+        date: `${ann.publishDate || 'Today'}, ${ann.publishTime || 'Now'}`,
+        priority: ann.priority,
+        read: false,
+        createdAt: new Date().toISOString()
+      };
+      this.data.notifications.unshift(newNotif);
+    }
+  }
+
+  getAnnouncements(options = {}) {
+    this._evaluateAnnouncementTimings();
+
+    let list = [...(this.data.announcements || [])];
+    const {
+      category = 'all',
+      audience = 'all',
+      priority = 'all',
+      status = 'all',
+      includeArchived = false,
+      programmeId = 'all',
+      competitionId = 'all',
+      query = '',
+      sortBy = 'newest',
+      portalRole = null // 'student' | 'team_leader' | 'judge' | 'public' | 'admin'
+    } = options;
+
+    if (!includeArchived) {
+      list = list.filter(a => !a.isArchived && a.status !== 'Archived');
+    }
+
+    // Role-based Audience Filtering
+    if (portalRole === 'public') {
+      list = list.filter(a => a.targetAudience === 'Everyone' && a.status === 'Published');
+    } else if (portalRole === 'student') {
+      list = list.filter(a => (a.targetAudience === 'Everyone' || a.targetAudience === 'Students') && a.status === 'Published');
+    } else if (portalRole === 'team_leader') {
+      list = list.filter(a => (a.targetAudience === 'Everyone' || a.targetAudience === 'Team Leaders') && a.status === 'Published');
+    } else if (portalRole === 'judge') {
+      list = list.filter(a => (a.targetAudience === 'Everyone' || a.targetAudience === 'Judges') && a.status === 'Published');
+    } else if (audience && audience !== 'all') {
+      list = list.filter(a => a.targetAudience === audience);
+    }
+
+    if (category && category !== 'all') {
+      list = list.filter(a => a.category === category);
+    }
+
+    if (priority && priority !== 'all') {
+      list = list.filter(a => a.priority === priority);
+    }
+
+    if (status && status !== 'all') {
+      list = list.filter(a => a.status === status);
+    }
+
+    if (programmeId && programmeId !== 'all') {
+      list = list.filter(a => a.relatedProgrammeId === programmeId);
+    }
+
+    if (competitionId && competitionId !== 'all') {
       list = list.filter(a => a.relatedCompetitionId === competitionId);
     }
 
