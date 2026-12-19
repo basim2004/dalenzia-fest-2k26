@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { WebsiteQrButton } from '../components/WebsiteQrModal';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Shield,
@@ -783,6 +784,7 @@ export default function JudgePortal({ onNavigatePublic }) {
               <Lock className="w-3.5 h-3.5 text-[#E6A916]" />
               <span>Independent Evaluation Lock Active</span>
             </div>
+            <WebsiteQrButton label="Website QR" />
             <a
               href="#home"
               className="px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] shrink-0"

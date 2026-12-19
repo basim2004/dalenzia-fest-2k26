@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { WebsiteQrButton } from '../../components/WebsiteQrModal';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard,
@@ -244,6 +245,7 @@ export default function TeamLeaderLayout({
 
           {/* Right Profile Dropdown */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <WebsiteQrButton label="Website QR" />
             <button
               onClick={onViewPublicWebsite}
               className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-stone-200 text-xs font-bold text-stone-700 hover:text-[#A91F35] hover:bg-stone-50 transition-colors"

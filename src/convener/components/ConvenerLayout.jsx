@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { WebsiteQrButton } from '../../components/WebsiteQrModal';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard,
@@ -314,6 +315,7 @@ export default function ConvenerLayout({
 
           {/* Right Profile & Notifications */}
           <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+            <WebsiteQrButton label="Website QR" />
             <button
               type="button"
               onClick={() => setShowConvenorBadgeModal(true)}

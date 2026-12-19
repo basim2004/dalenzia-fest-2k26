@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { WebsiteQrButton } from '../../components/WebsiteQrModal';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard, User, QrCode, Users, Trophy, Calendar,
@@ -215,6 +216,7 @@ export default function StudentLayout({
 
           {/* Right Header Badges & Actions */}
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <WebsiteQrButton label="Website QR" />
             <button
               onClick={() => setActiveModule('notifications')}
               className="relative p-2 rounded-xl text-stone-600 hover:text-[#A91F35] hover:bg-stone-100 transition-colors"

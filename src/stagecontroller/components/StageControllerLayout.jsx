@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { WebsiteQrButton } from '../../components/WebsiteQrModal';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard, CalendarDays, Trophy, Hash, Sparkles, Volume2,
@@ -216,6 +217,7 @@ export default function StageControllerLayout({
 
           {/* Right Header Actions */}
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <WebsiteQrButton label="Website QR" />
             <button
               onClick={() => {
                 if (onOpenLiveDisplay) onOpenLiveDisplay();

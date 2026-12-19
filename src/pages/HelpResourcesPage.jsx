@@ -24,6 +24,7 @@ import {
   Home
 } from 'lucide-react';
 import { OFFICIAL_DEVELOPER_CONTACT } from '../data/centralContactConfig';
+import { WebsiteQrCard } from '../components/WebsiteQrModal';
 import {
   submitPublicFeedback,
   getFeedbackSubmissions,
@@ -643,6 +644,9 @@ export default function HelpResourcesPage({ onNavigateHome }) {
         {/* ========================================================= */}
         {activeTab === 'resources' && (
           <div className="space-y-6">
+            {/* Official Website QR Code Scanner Card */}
+            <WebsiteQrCard />
+
             <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-md border border-[#A91F35]/15 space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stone-100 pb-5">
                 <div>

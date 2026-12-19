@@ -29,6 +29,7 @@ import {
   Tv,
   ClipboardCheck
 } from 'lucide-react';
+import { WebsiteQrButton } from '../../components/WebsiteQrModal';
 
 export default function AdminLayout({
   activeModule,
@@ -424,6 +425,7 @@ export default function AdminLayout({
 
           {/* Right Profile & Notifications */}
           <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+            <WebsiteQrButton label="Website QR" />
             {/* Quick Access to Convener Portal */}
             <a
               href="#convener"
