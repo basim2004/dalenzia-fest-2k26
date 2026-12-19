@@ -1453,16 +1453,25 @@ export async function syncStagesAndOffStageRegistryToConfig({
   stageControllers = [],
   offStageSchedules = [],
   onStageSchedules = [],
-  offStageAttendance = []
+  offStageAttendance = [],
+  judges = []
 } = {}) {
   const mock = getMockFirestoreAdapter();
   if (mock?.syncStagesRegistryConfig) {
-    return mock.syncStagesRegistryConfig({ stages, stageControllers, offStageSchedules, onStageSchedules, offStageAttendance });
+    return mock.syncStagesRegistryConfig({ stages, stageControllers, offStageSchedules, onStageSchedules, offStageAttendance, judges });
   }
   try {
     if (isIsolatedTestEnv() || !db) return { success: false };
     const cleanStages = (Array.isArray(stages) ? stages : []).map(({ password: _p, initialPassword: _ip, ...rest }) => rest);
     const cleanCtrls = (Array.isArray(stageControllers) ? stageControllers : []).map(({
+      password: _p,
+      initialPassword: _ip,
+      plaintextPassword: _pp,
+      rawPassword: _rp,
+      pass: _ps,
+      ...rest
+    }) => rest);
+    const cleanJudges = (Array.isArray(judges) ? judges : []).map(({
       password: _p,
       initialPassword: _ip,
       plaintextPassword: _pp,
@@ -1479,6 +1488,7 @@ export async function syncStagesAndOffStageRegistryToConfig({
       offStageSchedules: cleanSchedules,
       onStageSchedules: cleanOnStageSchedules,
       offStageAttendance: cleanAttendance,
+      judges: cleanJudges,
       updatedAt: new Date().toISOString(),
       syncedAt: serverTimestamp()
     }, { merge: true });
@@ -1500,6 +1510,23 @@ export async function fetchStagesAndOffStageRegistryFromConfig() {
     return { success: true, data: snap.data() || null };
   } catch (error) {
     return { success: false, data: null, error: error.message };
+  }
+}
+
+export function subscribeToStagesAndOffStageRegistryConfig(onUpdate, onError) {
+  if (isIsolatedTestEnv() || !db) return () => {};
+  try {
+    const docRef = doc(db, COLLECTIONS.CONFIG, 'stages_offstage_registry');
+    return onSnapshot(docRef, (snap) => {
+      if (snap && snap.exists()) {
+        onUpdate(snap.data() || null);
+      }
+    }, (error) => {
+      if (onError) onError(error);
+    });
+  } catch (error) {
+    if (onError) onError(error);
+    return () => {};
   }
 }
 

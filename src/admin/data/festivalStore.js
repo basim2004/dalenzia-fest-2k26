@@ -96,7 +96,8 @@ import {
   subscribeToOffStageAttendance,
   fetchSchedulesFromFirebase,
   syncStagesAndOffStageRegistryToConfig,
-  fetchStagesAndOffStageRegistryFromConfig
+  fetchStagesAndOffStageRegistryFromConfig,
+  subscribeToStagesAndOffStageRegistryConfig
 } from '../../firebase/firebaseService.js';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from '../../firebase/config.js';
@@ -946,12 +947,55 @@ class FestivalStore {
       stageControllers: this.data.stageControllers || [],
       offStageSchedules: this.data.offStageSchedules || [],
       onStageSchedules: this.data.onStageSchedules || [],
-      offStageAttendance: this.data.offStageAttendance || []
+      offStageAttendance: this.data.offStageAttendance || [],
+      judges: this.data.judges || []
     }).then((res) => {
       if (res?.success) {
         this._lastCloudSyncError = '';
       }
     }).catch(() => {});
+  }
+
+  _mergeCloudJudges(cloudJudges = []) {
+    if (!Array.isArray(cloudJudges) || cloudJudges.length === 0) return false;
+    if (!Array.isArray(this.data.judges)) this.data.judges = [];
+    const map = new Map(this.data.judges.filter(j => j?.id).map(j => [j.id, j]));
+    let changed = false;
+
+    cloudJudges.forEach((cj) => {
+      if (!cj?.id) return;
+      const existing = map.get(cj.id);
+      if (!existing) {
+        map.set(cj.id, {
+          ...cj,
+          status: cj.status || 'Active',
+          assignedCompIds: Array.isArray(cj.assignedCompIds) ? cj.assignedCompIds : [],
+          submittedCompIds: Array.isArray(cj.submittedCompIds) ? cj.submittedCompIds : []
+        });
+        changed = true;
+      } else {
+        const remoteTs = new Date(cj.updatedAt || cj.accountCreated || 0).getTime();
+        const localTs = new Date(existing.updatedAt || existing.accountCreated || 0).getTime();
+        if (remoteTs >= localTs) {
+          map.set(cj.id, {
+            ...existing,
+            ...cj,
+            // Preserve local password credentials when cloud copy omits them
+            password: existing.password || cj.password || existing.phone || cj.phone || '',
+            initialPassword: existing.initialPassword || cj.initialPassword || existing.phone || cj.phone || ''
+          });
+          changed = true;
+        }
+      }
+    });
+
+    if (changed) {
+      this.data.judges = Array.from(map.values());
+      this._syncJudgeAssignedCompIdsFromAssignments(this.data);
+      this.saveData();
+      this._notify();
+    }
+    return changed;
   }
 
   _mergeCloudStages(cloudStages = []) {
@@ -1222,6 +1266,18 @@ class FestivalStore {
       if (Array.isArray(m.offStageSchedules)) this._mergeCloudOffStageSchedules(m.offStageSchedules, role, stageId);
       if (Array.isArray(m.onStageSchedules)) this._mergeCloudOnStageSchedules(m.onStageSchedules, role, stageId);
       if (Array.isArray(m.offStageAttendance)) this._mergeCloudOffStageAttendance(m.offStageAttendance, role, stageId);
+      if (Array.isArray(m.judges)) this._mergeCloudJudges(m.judges);
+
+      // If this Admin/Convener device has local judges created before cloud sync was enabled, mirror them up automatically
+      if (isAdminOrConv) {
+        const remoteJudgeIds = new Set((Array.isArray(m.judges) ? m.judges : []).map(j => j?.id).filter(Boolean));
+        const hasLocalOnlyJudge = (this.data.judges || []).some(j => j?.id && !remoteJudgeIds.has(j.id));
+        if (hasLocalOnlyJudge) {
+          this._mirrorOperationalStagesAndSchedulesToConfig();
+        }
+      }
+    } else if (isAdminOrConv && (this.data.judges || []).length > 0) {
+      this._mirrorOperationalStagesAndSchedulesToConfig();
     }
 
     if (this._reconcileStagesAndOffStageSchedulesFromAssignments(this.data)) {
@@ -1372,7 +1428,19 @@ class FestivalStore {
           this._mergeCloudOffStageAttendance(cloudAtt, role, resolvedScope.stageId);
         }, noop, resolvedScope);
 
-        this._protectedCloudUnsubs.push(unsubCtrls, unsubOffSchedules, unsubOffAttendance);
+        const unsubRegistryConfig = (role === 'MAIN_ADMIN' || role === 'SUPER_ADMIN' || role === 'ADMIN' || role === 'DEVELOPER' || role === 'CONVENER')
+          ? subscribeToStagesAndOffStageRegistryConfig((m) => {
+              if (!m) return;
+              if (Array.isArray(m.stages)) this._mergeCloudStages(m.stages);
+              if (Array.isArray(m.stageControllers)) this._mergeCloudStageControllers(m.stageControllers);
+              if (Array.isArray(m.offStageSchedules)) this._mergeCloudOffStageSchedules(m.offStageSchedules, role, resolvedScope.stageId);
+              if (Array.isArray(m.onStageSchedules)) this._mergeCloudOnStageSchedules(m.onStageSchedules, role, resolvedScope.stageId);
+              if (Array.isArray(m.offStageAttendance)) this._mergeCloudOffStageAttendance(m.offStageAttendance, role, resolvedScope.stageId);
+              if (Array.isArray(m.judges)) this._mergeCloudJudges(m.judges);
+            }, noop)
+          : noop;
+
+        this._protectedCloudUnsubs.push(unsubCtrls, unsubOffSchedules, unsubOffAttendance, unsubRegistryConfig);
       } else if (role === 'JUDGE' || role === 'TEAM_LEADER' || role === 'STUDENT') {
         this._attachStageCloudListener();
         const unsubOffSchedules = subscribeToOffStageSchedules((cloudSchedules) => {
@@ -2970,26 +3038,37 @@ class FestivalStore {
   }
 
   addJudge(judgeData) {
-    const nextNum = 1000 + this.data.judges.length + 1;
+    const existingNums = (this.data.judges || [])
+      .map(j => Number(String(j?.id || '').replace(/[^0-9]/g, '')))
+      .filter(n => Number.isFinite(n) && n >= 1000);
+    const nextNum = existingNums.length > 0 ? Math.max(...existingNums) + 1 : 1001;
+    const nowIso = new Date().toISOString();
+    const baseName = String(judgeData.name || '').trim();
+    const autoUser = String(judgeData.username || baseName.toLowerCase().replace(/[^a-z0-9]+/g, '') || `judge${nextNum}`);
     const newJudge = {
       id: `JDG-${nextNum}`,
-      name: judgeData.name.trim(),
-      designation: judgeData.designation.trim(),
-      institution: judgeData.institution.trim() || 'Dalailussunna Academic Council',
-      phone: judgeData.phone.trim(),
-      email: judgeData.email.trim().toLowerCase(),
-      qualification: judgeData.qualification.trim() || 'Scholastic Adjudicator',
+      name: baseName,
+      username: autoUser,
+      loginUsername: judgeData.loginUsername || `${autoUser}@judge`,
+      designation: String(judgeData.designation || '').trim(),
+      institution: String(judgeData.institution || '').trim() || 'Dalailussunna Academic Council',
+      phone: String(judgeData.phone || '').trim(),
+      email: String(judgeData.email || '').trim().toLowerCase(),
+      qualification: String(judgeData.qualification || '').trim() || 'Scholastic Adjudicator',
       status: 'Active',
       evaluationStatus: 'Not Started',
       assignedCompIds: [],
       submittedCompIds: [],
       avatarColor: '#A91F35',
-      accountCreated: new Date().toISOString().split('T')[0]
+      accountCreated: nowIso.split('T')[0],
+      updatedAt: nowIso
     };
 
     this.data.judges.unshift(newJudge);
     this.addAuditLog('JUDGE_CREATED', `Created judge account for ${newJudge.name} (${newJudge.id})`);
     this.saveData();
+    this._notify();
+    this._mirrorOperationalStagesAndSchedulesToConfig();
     return { success: true, judge: newJudge };
   }
 
@@ -2997,9 +3076,11 @@ class FestivalStore {
     const judge = this.data.judges.find(j => j.id === id);
     if (!judge) throw new Error('Judge not found');
 
-    Object.assign(judge, updateFields);
+    Object.assign(judge, updateFields, { updatedAt: new Date().toISOString() });
     this.addAuditLog('JUDGE_UPDATED', `Updated details for ${judge.name} (${judge.id})`);
     this.saveData();
+    this._notify();
+    this._mirrorOperationalStagesAndSchedulesToConfig();
     return { success: true, judge };
   }
 
@@ -3008,8 +3089,11 @@ class FestivalStore {
     if (!judge) throw new Error('Judge not found');
 
     judge.status = judge.status === 'Active' ? 'Inactive' : 'Active';
+    judge.updatedAt = new Date().toISOString();
     this.addAuditLog('JUDGE_STATUS_TOGGLED', `Changed status of ${judge.name} (${judge.id}) to ${judge.status}`);
     this.saveData();
+    this._notify();
+    this._mirrorOperationalStagesAndSchedulesToConfig();
     return { success: true, judge };
   }
 
@@ -3204,6 +3288,7 @@ class FestivalStore {
     );
     this.saveData();
     this._notify();
+    this._mirrorOperationalStagesAndSchedulesToConfig();
     return { success: true, assignment };
   }
 
@@ -3224,6 +3309,7 @@ class FestivalStore {
     this.addAuditLog('JUDGE_REMOVED', `Removed judge ${judgeId} from competition ${assignment.competitionTitle || assignmentId}`, actor.name);
     this.saveData();
     this._notify();
+    this._mirrorOperationalStagesAndSchedulesToConfig();
     return { success: true, assignment };
   }
 
@@ -19807,6 +19893,7 @@ class FestivalStore {
     }
 
     syncOffStageAttendanceToFirebase(nextDoc).catch(() => {});
+    this._mirrorOperationalStagesAndSchedulesToConfig();
     this.addAuditLog(
       submitFinal ? 'OFF_STAGE_ATTENDANCE_SUBMITTED' : 'OFF_STAGE_ATTENDANCE_SAVED',
       `${submitFinal ? 'Submitted final' : 'Saved'} Off Stage attendance for ${schedule.programmeName} (${schedule.programmeCode}) on ${schedule.stageName} — Present: ${totalPresent}, Absent: ${totalAbsent}`,
@@ -19938,6 +20025,7 @@ class FestivalStore {
     }
 
     syncOffStageAttendanceToFirebase(docRecord).catch(() => {});
+    this._mirrorOperationalStagesAndSchedulesToConfig();
     this.addAuditLog(
       'OFF_STAGE_ATTENDANCE_REOPENED',
       `Returned Off Stage attendance for ${docRecord.programmeName} (${docRecord.programmeCode}) for correction — Reason: ${cleanReason}`,
