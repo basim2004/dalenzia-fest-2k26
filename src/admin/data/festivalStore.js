@@ -1208,12 +1208,16 @@ class FestivalStore {
     const results = (this.data.stageDrawResults || []).filter(
       r => r && (r.competitionId === compKey || (session && r.sessionId === session.id))
     );
+    const assignment = (this.data.programmeAssignments || []).find(
+      a => a && (a.id === compKey || a.competitionId === compKey || a.competitionCode === compKey)
+    ) || null;
     syncStageCodeAndDrawBundleToFirebase({
       stageId,
       competitionId: compKey,
       codes,
       session,
-      results
+      results,
+      operationalStatus: assignment?.operationalStatus || assignment?.stageStatus || ''
     }).catch(() => {});
   }
 
@@ -1290,6 +1294,17 @@ class FestivalStore {
             changed = true;
           }
         });
+      }
+      if (bundle.operationalStatus && compId) {
+        const assign = (this.data.programmeAssignments || []).find(
+          a => a && (a.id === compId || a.competitionId === compId || a.competitionCode === compId)
+        );
+        if (assign && assign.operationalStatus !== bundle.operationalStatus) {
+          assign.operationalStatus = bundle.operationalStatus;
+          assign.stageStatus = bundle.operationalStatus;
+          if (bundle.operationalStatus === 'Completed') assign.status = 'Completed';
+          changed = true;
+        }
       }
     });
 
@@ -11829,6 +11844,57 @@ class FestivalStore {
     const newAnnouncement = {
       id: newId,
       title: annData.title.trim(),
+      summary: (annData.summary || '').trim(),
+      content: (annData.content || annData.summary || '').trim(),
+      category: annData.category || 'General Announcement',
+      targetAudience: annData.targetAudience || 'Everyone',
+      relatedProgrammeId: annData.relatedProgrammeId || null,
+      relatedProgrammeTitle: progTitle,
+      relatedCompetitionId: annData.relatedCompetitionId || null,
+      relatedCompetitionTitle: compTitle,
+      priority: annData.priority || 'Normal',
+      status: initialStatus,
+      publishDate: annData.publishDate || createdDateStr,
+      publishTime: annData.publishTime || createdTimeStr,
+      publishTimestamp: pubTimestamp,
+      expiryDate: annData.expiryDate || null,
+      expiryTime: annData.expiryTime || null,
+      expiryTimestamp: expTimestamp,
+      featuredImageUrl: annData.featuredImageUrl || null,
+      attachmentUrl: annData.attachmentUrl || null,
+      attachmentName: annData.attachmentName || null,
+      attachmentSize: annData.attachmentSize || null,
+      viewsCount: 0,
+      isPinned: Boolean(annData.isPinned),
+      isArchived: false,
+      author: annData.author || adminUser || 'Festival Secretariat',
+      createdAt: now.toISOString(),
+      updatedAt: now.toISOString()
+    };
+
+    this.data.announcements.unshift(newAnnouncement);
+
+    // If published immediately, dispatch notification to judges
+    if (newAnnouncement.status === 'Published') {
+      this._syncAnnouncementNotification(newAnnouncement);
+    }
+
+    this.addAuditLog('ANNOUNCEMENT_CREATED', adminUser, `Created announcement "${newAnnouncement.title}" (${newAnnouncement.id}) for audience ${newAnnouncement.targetAudience}`);
+    this.saveData();
+    return newAnnouncement;
+  }
+
+  updateAnnouncement(id, updateData, adminUser = 'Super Admin') {
+    const ann = this.getAnnouncementById(id);
+    if (!ann) throw new Error(`Announcement ${id} not found`);
+
+    // Auto-resolve programme title if changed
+    if (updateData.relatedProgrammeId && updateData.relatedProgrammeId !== ann.relatedCompetitionId) {
+      const prog = (this.data.programmes || []).find(p => p.id === updateData.relatedProgrammeId);
+      if (prog) updateData.relatedProgrammeTitle = prog.title;
+    }
+
+    // Auto-resolve competition title if changed
     if (updateData.relatedCompetitionId && updateData.relatedCompetitionId !== ann.relatedCompetitionId) {
       const comp = this.getCompetitionById(updateData.relatedCompetitionId);
       if (comp) updateData.relatedCompetitionTitle = comp.title;
@@ -16361,6 +16427,8 @@ class FestivalStore {
 
     this.saveData();
     this._notify();
+    this._syncCompetitionCodesAndDrawToCloud(assignment.competitionId || assignment.id, stageId || assignment.stageId || 'STG-01');
+    syncCompetitionToFirebase(assignment).catch(() => {});
     return { success: true, operationalStatus: newStatus, stageStatus: newStatus };
   }
 

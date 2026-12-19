@@ -1578,7 +1578,8 @@ export async function syncStageCodeAndDrawBundleToFirebase({
   competitionId,
   codes = [],
   session = null,
-  results = []
+  results = [],
+  operationalStatus = ''
 } = {}) {
   try {
     if (isIsolatedTestEnv() || !db || !stageId || !competitionId) return { success: false };
@@ -1593,6 +1594,7 @@ export async function syncStageCodeAndDrawBundleToFirebase({
       codes: Array.isArray(codes) ? codes : [],
       session: session || null,
       results: Array.isArray(results) ? results : [],
+      ...(operationalStatus ? { operationalStatus: String(operationalStatus) } : {}),
       updatedAt: new Date().toISOString(),
       syncedAt: serverTimestamp()
     }, { merge: true });
