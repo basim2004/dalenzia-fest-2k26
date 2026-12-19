@@ -100,17 +100,27 @@ export default function ConvenerPortal({ onNavigatePublic }) {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
+  const hydrateAllConvenerFirebaseData = () => {
+    const scope = { role: 'CONVENER' };
+    festivalStore.setCloudSyncScope(scope);
+    Promise.allSettled([
+      festivalStore.refreshOperationalCloudData(scope),
+      festivalStore.refreshEvaluationsAndResultsFromFirebase(scope),
+      festivalStore.refreshCompetitionsFromFirebase(),
+      festivalStore.refreshStudentsFromFirebase(scope),
+      festivalStore.refreshStudentProgrammeAllocationsFromFirebase(scope)
+    ]);
+  };
+
   const handleLoginSuccess = (session) => {
     setConvenerSession(session);
-    festivalStore.setCloudSyncScope({ role: 'CONVENER' });
-    festivalStore.refreshEvaluationsAndResultsFromFirebase({ role: 'CONVENER' }).catch(() => {});
+    hydrateAllConvenerFirebaseData();
     setActiveModule('dashboard');
   };
 
   useEffect(() => {
     if (convenerSession) {
-      festivalStore.setCloudSyncScope({ role: 'CONVENER' });
-      festivalStore.refreshEvaluationsAndResultsFromFirebase({ role: 'CONVENER' }).catch(() => {});
+      hydrateAllConvenerFirebaseData();
     }
   }, [convenerSession]);
 

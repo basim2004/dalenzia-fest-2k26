@@ -333,18 +333,18 @@ export default function StageManagementModule({ actorSession = null, portalRole 
     }
   };
 
-  // Resolve the two primary stage controller cards: FAJR (STG-01) and UFUQ (STG-02)
+  // Resolve the two official stage controller cards: Giza (STG-01) and Saqqara (STG-02)
   const directAccessControllers = [
     {
-      key: 'fajr',
-      title: 'FAJR (فجر)',
+      key: 'giza',
+      title: 'Giza (الجيزة)',
       stageBadge: 'STAGE 01',
       defaultStageId: 'STG-01',
       accent: 'from-[#A91F35] to-[#7A1426]'
     },
     {
-      key: 'ufuq',
-      title: 'UFUQ (أفق)',
+      key: 'saqqara',
+      title: 'Saqqara (سقارة)',
       stageBadge: 'STAGE 02',
       defaultStageId: 'STG-02',
       accent: 'from-[#B45309] to-[#78350F]'
@@ -454,7 +454,7 @@ export default function StageManagementModule({ actorSession = null, portalRole 
               <span>Authorized Direct Stage Controller Access ({portalRole === 'CONVENER' ? 'Convener' : 'Admin'})</span>
             </div>
             <h2 className="text-base font-serif font-black text-stone-900 mt-0.5">
-              Stage Controllers — FAJR (فجر) &amp; UFUQ (أفق)
+              Stage Controllers — Giza (الجيزة) &amp; Saqqara (سقارة)
             </h2>
           </div>
           <span className="text-[11px] font-semibold text-stone-500">

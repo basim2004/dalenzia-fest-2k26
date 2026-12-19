@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   Hash, 
   RefreshCw, 
@@ -21,15 +21,23 @@ export default function CodeLetterManagement({ stageId, stageInfo, onNavigateToD
   const [searchTerm, setSearchTerm] = useState('');
   const [filterTeam, setFilterTeam] = useState('ALL');
   const [actionMessage, setActionMessage] = useState(null);
+  const [syncTick, setSyncTick] = useState(0);
 
   // Refresh competitions
   const refreshData = () => {
     const comps = festivalStore.getStageCompetitions(stageId);
     setCompetitions(comps);
+    setSyncTick(t => t + 1);
     if (!selectedCompId && comps.length > 0) {
       setSelectedCompId(comps[0].id);
     }
   };
+
+  useEffect(() => {
+    const unsub = festivalStore.subscribe(refreshData);
+    return () => unsub();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stageId]);
 
   const selectedComp = useMemo(() => {
     return competitions.find(c => c.id === selectedCompId) || competitions[0] || null;
@@ -39,12 +47,12 @@ export default function CodeLetterManagement({ stageId, stageInfo, onNavigateToD
   const codeAssignments = useMemo(() => {
     if (!selectedComp) return [];
     return festivalStore.getCompetitionCodeAssignments(selectedComp.id, stageId);
-  }, [selectedComp, stageId, actionMessage]);
+  }, [selectedComp, stageId, actionMessage, syncTick]);
 
   const drawSession = useMemo(() => {
     if (!selectedComp) return null;
     return festivalStore.getOrCreateDrawSession(stageId, selectedComp.id, stageInfo?.name || 'Stage Controller');
-  }, [selectedComp, stageId, actionMessage]);
+  }, [selectedComp, stageId, actionMessage, syncTick]);
 
   const isLocked = Boolean(drawSession && (drawSession.status === 'COMPLETED' || (drawSession.drawnSequence && drawSession.drawnSequence.length > 0)));
 

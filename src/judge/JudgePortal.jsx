@@ -110,8 +110,13 @@ export default function JudgePortal({ onNavigatePublic }) {
 
   useEffect(() => {
     if (isAuthenticated && currentJudgeId) {
-      festivalStore.setCloudSyncScope({ role: 'JUDGE', judgeId: currentJudgeId });
-      festivalStore.refreshEvaluationsAndResultsFromFirebase({ role: 'JUDGE', judgeId: currentJudgeId }).catch(() => {});
+      const scope = { role: 'JUDGE', judgeId: currentJudgeId };
+      festivalStore.setCloudSyncScope(scope);
+      Promise.allSettled([
+        festivalStore.refreshOperationalCloudData(scope),
+        festivalStore.refreshCompetitionsFromFirebase(),
+        festivalStore.refreshEvaluationsAndResultsFromFirebase(scope)
+      ]);
     }
   }, [isAuthenticated, currentJudgeId]);
 

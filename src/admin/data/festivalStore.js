@@ -92,6 +92,7 @@ import {
   deleteOffStageScheduleFromFirebase,
   subscribeToOffStageSchedules,
   syncOffStageAttendanceToFirebase,
+  syncStageCodeAndDrawBundleToFirebase,
   fetchOffStageAttendanceFromFirebase,
   subscribeToOffStageAttendance,
   fetchSchedulesFromFirebase,
@@ -948,12 +949,61 @@ class FestivalStore {
       offStageSchedules: this.data.offStageSchedules || [],
       onStageSchedules: this.data.onStageSchedules || [],
       offStageAttendance: this.data.offStageAttendance || [],
-      judges: this.data.judges || []
+      judges: this.data.judges || [],
+      stageDrawSessions: this.data.stageDrawSessions || [],
+      stageDrawResults: this.data.stageDrawResults || [],
+      announcements: this.data.announcements || []
     }).then((res) => {
       if (res?.success) {
         this._lastCloudSyncError = '';
       }
     }).catch(() => {});
+  }
+
+  _mergeCloudDrawsAndAnnouncements(m = {}) {
+    let changed = false;
+    if (Array.isArray(m.stageDrawSessions) && m.stageDrawSessions.length > 0) {
+      const map = new Map((this.data.stageDrawSessions || []).map(x => [x.id || x.competitionId, x]));
+      m.stageDrawSessions.forEach(cs => {
+        const k = cs?.id || cs?.competitionId;
+        if (!k) return;
+        const local = map.get(k);
+        if (!local || new Date(cs.updatedAt || cs.createdAt || 0).getTime() >= new Date(local.updatedAt || local.createdAt || 0).getTime()) {
+          map.set(k, { ...(local || {}), ...cs });
+          changed = true;
+        }
+      });
+      this.data.stageDrawSessions = Array.from(map.values());
+    }
+    if (Array.isArray(m.stageDrawResults) && m.stageDrawResults.length > 0) {
+      const map = new Map((this.data.stageDrawResults || []).map(x => [x.id || `${x.competitionId}_${x.studentId}`, x]));
+      m.stageDrawResults.forEach(cr => {
+        const k = cr?.id || `${cr?.competitionId}_${cr?.studentId}`;
+        if (!k) return;
+        if (!map.has(k)) {
+          map.set(k, cr);
+          changed = true;
+        }
+      });
+      this.data.stageDrawResults = Array.from(map.values());
+    }
+    if (Array.isArray(m.announcements) && m.announcements.length > 0) {
+      const map = new Map((this.data.announcements || []).map(x => [x.id, x]));
+      m.announcements.forEach(ca => {
+        if (!ca?.id) return;
+        const local = map.get(ca.id);
+        if (!local || new Date(ca.updatedAt || ca.createdAt || 0).getTime() >= new Date(local.updatedAt || local.createdAt || 0).getTime()) {
+          map.set(ca.id, { ...(local || {}), ...ca });
+          changed = true;
+        }
+      });
+      this.data.announcements = Array.from(map.values());
+    }
+    if (changed) {
+      this.saveData();
+      this._notify();
+    }
+    return changed;
   }
 
   _mergeCloudJudges(cloudJudges = []) {
@@ -1130,11 +1180,115 @@ class FestivalStore {
     return this._mergeCloudScheduleArray('onStageSchedules', cloudSchedules, role, stageId, opts);
   }
 
+  _syncCompetitionCodesAndDrawToCloud(competitionId, stageId) {
+    if (typeof globalThis !== 'undefined' && globalThis.__DALENZIA_ISOLATED_TEST__) return;
+    if (!competitionId || !stageId) return;
+    const compKey = String(competitionId).trim();
+    const codes = (this.data.competitionCodeAssignments || []).filter(
+      c => c && (c.competitionId === compKey || c.competitionCode === compKey)
+    );
+    const session = (this.data.stageDrawSessions || []).find(
+      s => s && (s.competitionId === compKey || s.competitionCode === compKey) && (!stageId || s.stageId === stageId)
+    ) || null;
+    const results = (this.data.stageDrawResults || []).filter(
+      r => r && (r.competitionId === compKey || (session && r.sessionId === session.id))
+    );
+    syncStageCodeAndDrawBundleToFirebase({
+      stageId,
+      competitionId: compKey,
+      codes,
+      session,
+      results
+    }).catch(() => {});
+  }
+
+  _mergeCloudCodeDrawBundles(bundles = []) {
+    if (!Array.isArray(bundles) || bundles.length === 0) return false;
+    if (!Array.isArray(this.data.competitionCodeAssignments)) this.data.competitionCodeAssignments = [];
+    if (!Array.isArray(this.data.stageDrawSessions)) this.data.stageDrawSessions = [];
+    if (!Array.isArray(this.data.stageDrawResults)) this.data.stageDrawResults = [];
+
+    let changed = false;
+    const codeMap = new Map(
+      this.data.competitionCodeAssignments.map(c => [c.id || `${c.competitionId}_${c.studentId}`, c])
+    );
+    const sessionMap = new Map(
+      this.data.stageDrawSessions.map(s => [s.id || `${s.stageId}_${s.competitionId}`, s])
+    );
+    const resultMap = new Map(
+      this.data.stageDrawResults.map(r => [r.id || `${r.competitionId}_${r.studentId}`, r])
+    );
+
+    bundles.forEach(bundle => {
+      if (!bundle) return;
+      if (Array.isArray(bundle.codes)) {
+        bundle.codes.forEach(c => {
+          if (!c) return;
+          const k = c.id || `${c.competitionId}_${c.studentId}`;
+          const prev = codeMap.get(k);
+          const remoteTs = new Date(c.updatedAt || c.createdAt || bundle.updatedAt || 0).getTime();
+          const localTs = prev ? new Date(prev.updatedAt || prev.createdAt || 0).getTime() : -1;
+          if (!prev || remoteTs >= localTs || prev.code !== c.code || prev.codeLetter !== c.codeLetter) {
+            codeMap.set(k, { ...(prev || {}), ...c });
+            changed = true;
+          }
+        });
+      }
+      if (bundle.session && (bundle.session.id || bundle.session.competitionId)) {
+        const s = bundle.session;
+        const k = s.id || `${s.stageId}_${s.competitionId}`;
+        const prev = sessionMap.get(k);
+        const remoteTs = new Date(s.updatedAt || s.completedAt || bundle.updatedAt || 0).getTime();
+        const localTs = prev ? new Date(prev.updatedAt || prev.completedAt || 0).getTime() : -1;
+        if (!prev || remoteTs >= localTs || (s.totalDrawn || 0) >= (prev.totalDrawn || 0)) {
+          sessionMap.set(k, { ...(prev || {}), ...s });
+          changed = true;
+        }
+      }
+      if (Array.isArray(bundle.results)) {
+        bundle.results.forEach(r => {
+          if (!r) return;
+          const k = r.id || `${r.competitionId}_${r.studentId}`;
+          if (!resultMap.has(k)) {
+            resultMap.set(k, r);
+            changed = true;
+          }
+        });
+      }
+    });
+
+    if (changed) {
+      this.data.competitionCodeAssignments = Array.from(codeMap.values());
+      this.data.stageDrawSessions = Array.from(sessionMap.values());
+      this.data.stageDrawResults = Array.from(resultMap.values());
+      this.saveData();
+      this._notify();
+    }
+    return changed;
+  }
+
   _mergeCloudOffStageAttendance(cloudAtt = [], role = '', stageId = '') {
     if (!Array.isArray(cloudAtt) || cloudAtt.length === 0) return false;
+
+    // Separate Code Letter / Scratch Card Draw bundles from Off Stage Attendance sheets
+    const drawBundles = cloudAtt.filter(
+      ca => ca && (ca.docType === 'STAGE_CODE_DRAW_BUNDLE' || String(ca.id || '').startsWith('DRAW_'))
+    );
+    const attendanceDocs = cloudAtt.filter(
+      ca => ca && ca.docType !== 'STAGE_CODE_DRAW_BUNDLE' && !String(ca.id || '').startsWith('DRAW_')
+    );
+
+    let bundleChanged = false;
+    if (drawBundles.length > 0) {
+      const scopedBundles = role === 'STAGE_CONTROLLER' && stageId
+        ? drawBundles.filter(b => b.stageId === stageId)
+        : drawBundles;
+      bundleChanged = this._mergeCloudCodeDrawBundles(scopedBundles);
+    }
+
     const map = new Map((this.data.offStageAttendance || []).map(a => [a.id, a]));
     let changed = false;
-    cloudAtt.forEach(ca => {
+    attendanceDocs.forEach(ca => {
       if (!ca?.id) return;
       if (role === 'STAGE_CONTROLLER' && stageId && ca.stageId !== stageId) return;
       const prev = map.get(ca.id);
@@ -1151,7 +1305,7 @@ class FestivalStore {
       this.saveData();
       this._notify();
     }
-    return changed;
+    return changed || bundleChanged;
   }
 
   _attachStageCloudListener() {
@@ -1258,6 +1412,26 @@ class FestivalStore {
     }
     if (offAttRes?.success && Array.isArray(offAttRes.attendance)) {
       this._mergeCloudOffStageAttendance(offAttRes.attendance, role, stageId);
+      // Auto-upload any locally generated Code Letters / Draw Sessions not yet in cloud
+      if (isAdminOrConv || isStageCtrl) {
+        const remoteBundleIds = new Set(
+          offAttRes.attendance
+            .filter(a => a && (a.docType === 'STAGE_CODE_DRAW_BUNDLE' || String(a.id || '').startsWith('DRAW_')))
+            .map(a => String(a.id))
+        );
+        const localGroups = new Map();
+        (this.data.competitionCodeAssignments || []).forEach(c => {
+          if (!c?.competitionId || !c?.stageId) return;
+          if (isStageCtrl && stageId && c.stageId !== stageId) return;
+          const bId = `DRAW_${c.stageId}_${c.competitionId}`;
+          if (!remoteBundleIds.has(bId) && !localGroups.has(bId)) {
+            localGroups.set(bId, { competitionId: c.competitionId, stageId: c.stageId });
+          }
+        });
+        localGroups.forEach(({ competitionId, stageId: stId }) => {
+          this._syncCompetitionCodesAndDrawToCloud(competitionId, stId);
+        });
+      }
     }
     if (cfgMirrorRes?.success && cfgMirrorRes.data) {
       const m = cfgMirrorRes.data;
@@ -1267,6 +1441,7 @@ class FestivalStore {
       if (Array.isArray(m.onStageSchedules)) this._mergeCloudOnStageSchedules(m.onStageSchedules, role, stageId);
       if (Array.isArray(m.offStageAttendance)) this._mergeCloudOffStageAttendance(m.offStageAttendance, role, stageId);
       if (Array.isArray(m.judges)) this._mergeCloudJudges(m.judges);
+      this._mergeCloudDrawsAndAnnouncements(m);
 
       // If this Admin/Convener device has local judges created before cloud sync was enabled, mirror them up automatically
       if (isAdminOrConv) {
@@ -1437,6 +1612,7 @@ class FestivalStore {
               if (Array.isArray(m.onStageSchedules)) this._mergeCloudOnStageSchedules(m.onStageSchedules, role, resolvedScope.stageId);
               if (Array.isArray(m.offStageAttendance)) this._mergeCloudOffStageAttendance(m.offStageAttendance, role, resolvedScope.stageId);
               if (Array.isArray(m.judges)) this._mergeCloudJudges(m.judges);
+              this._mergeCloudDrawsAndAnnouncements(m);
             }, noop)
           : noop;
 
@@ -16317,6 +16493,7 @@ class FestivalStore {
 
     this.saveData();
     this._notify();
+    this._syncCompetitionCodesAndDrawToCloud(assignment.competitionId || assignment.id, stageId || 'STG-01');
     return { success: true, count: participants.length };
   }
 
@@ -16485,6 +16662,7 @@ class FestivalStore {
 
     this.saveData();
     this._notify();
+    this._syncCompetitionCodesAndDrawToCloud(session.competitionId, session.stageId);
 
     const formattedDrawn = {
       ...drawResult,

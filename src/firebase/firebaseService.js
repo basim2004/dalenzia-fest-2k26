@@ -1454,11 +1454,24 @@ export async function syncStagesAndOffStageRegistryToConfig({
   offStageSchedules = [],
   onStageSchedules = [],
   offStageAttendance = [],
-  judges = []
+  judges = [],
+  stageDrawSessions = [],
+  stageDrawResults = [],
+  announcements = []
 } = {}) {
   const mock = getMockFirestoreAdapter();
   if (mock?.syncStagesRegistryConfig) {
-    return mock.syncStagesRegistryConfig({ stages, stageControllers, offStageSchedules, onStageSchedules, offStageAttendance, judges });
+    return mock.syncStagesRegistryConfig({
+      stages,
+      stageControllers,
+      offStageSchedules,
+      onStageSchedules,
+      offStageAttendance,
+      judges,
+      stageDrawSessions,
+      stageDrawResults,
+      announcements
+    });
   }
   try {
     if (isIsolatedTestEnv() || !db) return { success: false };
@@ -1482,6 +1495,9 @@ export async function syncStagesAndOffStageRegistryToConfig({
     const cleanSchedules = Array.isArray(offStageSchedules) ? offStageSchedules : [];
     const cleanOnStageSchedules = Array.isArray(onStageSchedules) ? onStageSchedules : [];
     const cleanAttendance = Array.isArray(offStageAttendance) ? offStageAttendance : [];
+    const cleanDrawSessions = Array.isArray(stageDrawSessions) ? stageDrawSessions : [];
+    const cleanDrawResults = Array.isArray(stageDrawResults) ? stageDrawResults : [];
+    const cleanAnnouncements = Array.isArray(announcements) ? announcements : [];
     await setDoc(doc(db, COLLECTIONS.CONFIG, 'stages_offstage_registry'), {
       stages: cleanStages,
       stageControllers: cleanCtrls,
@@ -1489,6 +1505,9 @@ export async function syncStagesAndOffStageRegistryToConfig({
       onStageSchedules: cleanOnStageSchedules,
       offStageAttendance: cleanAttendance,
       judges: cleanJudges,
+      stageDrawSessions: cleanDrawSessions,
+      stageDrawResults: cleanDrawResults,
+      announcements: cleanAnnouncements,
       updatedAt: new Date().toISOString(),
       syncedAt: serverTimestamp()
     }, { merge: true });
@@ -1543,6 +1562,41 @@ export async function syncOffStageAttendanceToFirebase(attendanceRecord) {
       syncedAt: serverTimestamp()
     }, { merge: true });
     return { success: true, id: attendanceRecord.id };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+}
+
+/**
+ * Syncs a stage competition's Participant Code Letters (A, B, C...) and Scratch Card Draw
+ * session/results via the existing stage-controller-writable off_stage_attendance channel
+ * (doc ID prefix: DRAW_<stageId>_<competitionId>, docType: STAGE_CODE_DRAW_BUNDLE)
+ * so Phone & Laptop Stage Controllers, Judges, Convener, and Admin stay 100% live-synced.
+ */
+export async function syncStageCodeAndDrawBundleToFirebase({
+  stageId,
+  competitionId,
+  codes = [],
+  session = null,
+  results = []
+} = {}) {
+  try {
+    if (isIsolatedTestEnv() || !db || !stageId || !competitionId) return { success: false };
+    const docId = `DRAW_${String(stageId).trim()}_${String(competitionId).trim()}`;
+    const docRef = doc(db, COLLECTIONS.OFF_STAGE_ATTENDANCE, docId);
+    await setDoc(docRef, {
+      id: docId,
+      docType: 'STAGE_CODE_DRAW_BUNDLE',
+      stageId: String(stageId).trim(),
+      competitionId: String(competitionId).trim(),
+      status: 'Saved',
+      codes: Array.isArray(codes) ? codes : [],
+      session: session || null,
+      results: Array.isArray(results) ? results : [],
+      updatedAt: new Date().toISOString(),
+      syncedAt: serverTimestamp()
+    }, { merge: true });
+    return { success: true, id: docId };
   } catch (error) {
     return { success: false, error: error.message };
   }

@@ -96,17 +96,27 @@ export default function AdminPortal({ onNavigatePublic }) {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
+  const hydrateAllAdminFirebaseData = () => {
+    const scope = { role: 'MAIN_ADMIN' };
+    festivalStore.setCloudSyncScope(scope);
+    Promise.allSettled([
+      festivalStore.refreshOperationalCloudData(scope),
+      festivalStore.refreshEvaluationsAndResultsFromFirebase(scope),
+      festivalStore.refreshCompetitionsFromFirebase(),
+      festivalStore.refreshStudentsFromFirebase(scope),
+      festivalStore.refreshStudentProgrammeAllocationsFromFirebase(scope)
+    ]);
+  };
+
   const handleLoginSuccess = (session) => {
     setUserSession(session);
-    festivalStore.setCloudSyncScope({ role: 'MAIN_ADMIN' });
-    festivalStore.refreshEvaluationsAndResultsFromFirebase({ role: 'MAIN_ADMIN' }).catch(() => {});
+    hydrateAllAdminFirebaseData();
     setActiveModule('dashboard');
   };
 
   useEffect(() => {
     if (userSession) {
-      festivalStore.setCloudSyncScope({ role: 'MAIN_ADMIN' });
-      festivalStore.refreshEvaluationsAndResultsFromFirebase({ role: 'MAIN_ADMIN' }).catch(() => {});
+      hydrateAllAdminFirebaseData();
     }
   }, [userSession]);
 
