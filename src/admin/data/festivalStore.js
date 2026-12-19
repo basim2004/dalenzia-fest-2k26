@@ -1213,14 +1213,16 @@ class FestivalStore {
       this.data.competitionCodeAssignments.map(c => [c.id || `${c.competitionId}_${c.studentId}`, c])
     );
     const sessionMap = new Map(
-      this.data.stageDrawSessions.map(s => [s.id || `${s.stageId}_${s.competitionId}`, s])
+      this.data.stageDrawSessions.map(s => [`${s.stageId || 'STG-01'}_${s.competitionId}`, s])
     );
     const resultMap = new Map(
-      this.data.stageDrawResults.map(r => [r.id || `${r.competitionId}_${r.studentId}`, r])
+      this.data.stageDrawResults.map(r => [`${r.competitionId}_${r.studentId || r.code}`, r])
     );
 
     bundles.forEach(bundle => {
       if (!bundle) return;
+      const compId = String(bundle.competitionId || bundle.session?.competitionId || '').trim();
+      const stId = String(bundle.stageId || bundle.session?.stageId || 'STG-01').trim();
       if (Array.isArray(bundle.codes)) {
         bundle.codes.forEach(c => {
           if (!c) return;
@@ -1234,23 +1236,42 @@ class FestivalStore {
           }
         });
       }
-      if (bundle.session && (bundle.session.id || bundle.session.competitionId)) {
+      if (bundle.session && compId) {
         const s = bundle.session;
-        const k = s.id || `${s.stageId}_${s.competitionId}`;
+        const k = `${stId}_${compId}`;
         const prev = sessionMap.get(k);
         const remoteTs = new Date(s.updatedAt || s.completedAt || bundle.updatedAt || 0).getTime();
         const localTs = prev ? new Date(prev.updatedAt || prev.completedAt || 0).getTime() : -1;
-        if (!prev || remoteTs >= localTs || (s.totalDrawn || 0) >= (prev.totalDrawn || 0)) {
-          sessionMap.set(k, { ...(prev || {}), ...s });
+        const remoteDrawn = Number(s.totalDrawn || 0);
+        const localDrawn = Number(prev?.totalDrawn || 0);
+
+        if (!prev || remoteTs > localTs || remoteDrawn > localDrawn) {
+          const canonicalSession = { ...(prev || {}), ...s, stageId: stId, competitionId: compId };
+          sessionMap.set(k, canonicalSession);
           changed = true;
+
+          if (remoteDrawn === 0 && remoteTs > localTs) {
+            for (const [rk, rv] of Array.from(resultMap.entries())) {
+              if (rv?.competitionId === compId) {
+                resultMap.delete(rk);
+              }
+            }
+          }
         }
       }
-      if (Array.isArray(bundle.results)) {
+      if (Array.isArray(bundle.results) && bundle.results.length > 0) {
+        const activeSession = sessionMap.get(`${stId}_${compId}`);
         bundle.results.forEach(r => {
           if (!r) return;
-          const k = r.id || `${r.competitionId}_${r.studentId}`;
-          if (!resultMap.has(k)) {
-            resultMap.set(k, r);
+          const rk = `${r.competitionId || compId}_${r.studentId || r.code}`;
+          const normalizedRes = {
+            ...r,
+            competitionId: r.competitionId || compId,
+            sessionId: activeSession?.id || r.sessionId
+          };
+          const prevR = resultMap.get(rk);
+          if (!prevR || prevR.sessionId !== normalizedRes.sessionId || prevR.drawPosition !== normalizedRes.drawPosition) {
+            resultMap.set(rk, normalizedRes);
             changed = true;
           }
         });
@@ -1412,20 +1433,29 @@ class FestivalStore {
     }
     if (offAttRes?.success && Array.isArray(offAttRes.attendance)) {
       this._mergeCloudOffStageAttendance(offAttRes.attendance, role, stageId);
-      // Auto-upload any locally generated Code Letters / Draw Sessions not yet in cloud
       if (isAdminOrConv || isStageCtrl) {
-        const remoteBundleIds = new Set(
+        const remoteBundleMap = new Map(
           offAttRes.attendance
             .filter(a => a && (a.docType === 'STAGE_CODE_DRAW_BUNDLE' || String(a.id || '').startsWith('DRAW_')))
-            .map(a => String(a.id))
+            .map(a => [String(a.id), a])
         );
         const localGroups = new Map();
         (this.data.competitionCodeAssignments || []).forEach(c => {
           if (!c?.competitionId || !c?.stageId) return;
           if (isStageCtrl && stageId && c.stageId !== stageId) return;
           const bId = `DRAW_${c.stageId}_${c.competitionId}`;
-          if (!remoteBundleIds.has(bId) && !localGroups.has(bId)) {
+          if (!remoteBundleMap.has(bId) && !localGroups.has(bId)) {
             localGroups.set(bId, { competitionId: c.competitionId, stageId: c.stageId });
+          }
+        });
+        (this.data.stageDrawSessions || []).forEach(s => {
+          if (!s?.competitionId || !s?.stageId) return;
+          if (isStageCtrl && stageId && s.stageId !== stageId) return;
+          const bId = `DRAW_${s.stageId}_${s.competitionId}`;
+          const remote = remoteBundleMap.get(bId);
+          const remoteDrawn = Number(remote?.session?.totalDrawn || 0);
+          if ((!remote || Number(s.totalDrawn || 0) > remoteDrawn) && !localGroups.has(bId)) {
+            localGroups.set(bId, { competitionId: s.competitionId, stageId: s.stageId });
           }
         });
         localGroups.forEach(({ competitionId, stageId: stId }) => {
@@ -16516,10 +16546,11 @@ class FestivalStore {
     );
 
     if (!session) {
+      const compId = assignment.competitionId || assignment.id;
       session = {
-        id: `DRW-SES-${Date.now()}`,
+        id: `DRW-SES-${stageId}-${compId}`,
         stageId,
-        competitionId: assignment.competitionId || assignment.id,
+        competitionId: compId,
         competitionCode: assignment.competitionCode,
         competitionTitle: assignment.competitionTitle,
         sessionStatus: 'Active',
@@ -16528,6 +16559,7 @@ class FestivalStore {
         remainingCount: codes.length,
         startedBy: operator,
         startedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
         completedAt: null
       };
       this.data.stageDrawSessions.push(session);
@@ -16543,13 +16575,15 @@ class FestivalStore {
     } else if (session.sessionStatus === 'Draft') {
       session.sessionStatus = 'Active';
       session.startedAt = new Date().toISOString();
+      session.updatedAt = new Date().toISOString();
       session.startedBy = operator;
       this.saveData();
       this._notify();
     }
 
+    const targetCompId = assignment.competitionId || assignment.id;
     const results = (this.data.stageDrawResults || [])
-      .filter(r => r.sessionId === session.id)
+      .filter(r => r.sessionId === session.id || r.competitionId === targetCompId)
       .map(r => ({
         ...r,
         codeLetter: r.code || r.codeLetter,
@@ -16649,9 +16683,10 @@ class FestivalStore {
     // Update Session Counters
     session.totalDrawn = drawPosition;
     session.remainingCount = undrawnPool.length - 1;
+    session.updatedAt = new Date().toISOString();
     if (session.remainingCount === 0) {
       session.sessionStatus = 'Completed';
-      session.completedAt = new Date().toISOString();
+      session.completedAt = session.updatedAt;
     }
 
     this.addAuditLog(
@@ -17091,6 +17126,7 @@ class FestivalStore {
     session.totalDrawn = 0;
     session.remainingCount = session.eligibleParticipantCount;
     session.completedAt = null;
+    session.updatedAt = new Date().toISOString();
 
     this.addAuditLog(
       'STAGE_DRAW_SESSION_RESET_BY_AUTHORITY',
@@ -17100,6 +17136,7 @@ class FestivalStore {
 
     this.saveData();
     this._notify();
+    this._syncCompetitionCodesAndDrawToCloud(session.competitionId, session.stageId);
     return { success: true, session };
   }
 
