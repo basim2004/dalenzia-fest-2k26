@@ -19662,6 +19662,7 @@ class FestivalStore {
 
     const now = new Date().toISOString();
     const changeDetails = [];
+    const structuredCorrections = [];
 
     const normalizedEntries = enrolled.map((p) => {
       const inc = incomingMap.get(p.participantKey) || incomingMap.get(p.studentId) || null;
@@ -19680,6 +19681,20 @@ class FestivalStore {
 
       if (didChange) {
         changeDetails.push(`${p.chestNo ? `#${p.chestNo} ` : ''}${p.studentName} (${p.teamName}): ${prevStatus} -> ${nextStatus}`);
+        if (nextStatus !== prevStatus) {
+          structuredCorrections.push({
+            studentId: p.studentId,
+            studentName: p.studentName,
+            chestNo: p.chestNo || '',
+            teamName: p.teamName || '',
+            previousStatus: prevStatus,
+            newStatus: nextStatus,
+            editedBy: actor.name,
+            editedById: actor.id,
+            editedByRole: actor.role,
+            timestamp: now
+          });
+        }
       }
 
       return {
@@ -19719,12 +19734,15 @@ class FestivalStore {
     const phoenixPresent = normalizedEntries.filter(e => e.teamName === 'HIKMORA' && e.attendanceStatus === 'Present').length;
     const phoenixAbsent = normalizedEntries.filter(e => e.teamName === 'HIKMORA' && e.attendanceStatus === 'Absent').length;
 
-    const nextDocStatus = submitFinal ? 'Submitted' : 'Saved';
+    const wasReopened = existingDoc?.status === 'Reopened';
+    const nextDocStatus = submitFinal ? 'Submitted' : (wasReopened ? 'Reopened' : 'Saved');
     const attendanceId = existingDoc?.id || `ATT-${schedule.id}`;
 
     const auditEntry = {
       id: `ATTAUD-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      action: submitFinal ? 'ATTENDANCE_SUBMITTED' : 'ATTENDANCE_SAVED',
+      action: submitFinal
+        ? (wasReopened ? 'ATTENDANCE_CORRECTED_AND_RESUBMITTED' : 'ATTENDANCE_SUBMITTED')
+        : (wasReopened ? 'ATTENDANCE_CORRECTION_SAVED' : 'ATTENDANCE_SAVED'),
       previousStatus: existingDoc?.status || 'Pending',
       updatedStatus: nextDocStatus,
       actorName: actor.name,
@@ -19732,7 +19750,8 @@ class FestivalStore {
       actorRole: actor.role,
       timestamp: now,
       summary: `Present: ${totalPresent}, Absent: ${totalAbsent} / ${totalRegistered} (NAJMOVA ${victoriaPresent}P/${victoriaAbsent}A, HIKMORA ${phoenixPresent}P/${phoenixAbsent}A)`,
-      changes: changeDetails
+      changes: changeDetails,
+      corrections: structuredCorrections
     };
 
     const nextDoc = {
@@ -19849,12 +19868,6 @@ class FestivalStore {
   }
 
   reopenOffStageAttendance(scheduleOrAttendanceId, { reason = '' } = {}, actorSession = null) {
-    const actor = this._assertOffStageAccess(null, actorSession, { requireAdminOrConvener: true });
-    const cleanReason = String(reason || '').trim();
-    if (!cleanReason) {
-      throw new Error('A mandatory correction reason is required to return or reopen a submitted attendance report.');
-    }
-
     const key = String(scheduleOrAttendanceId || '').trim();
     const docRecord = (this.data.offStageAttendance || []).find(
       a => a.id === key || a.scheduleId === key || a.programmeId === key
@@ -19862,10 +19875,20 @@ class FestivalStore {
     if (!docRecord) {
       throw new Error('Attendance record not found.');
     }
+
+    // Authorize Main Admin, Convener, OR the assigned Stage Controller for this stage
+    const actor = this._assertOffStageAccess(docRecord.stageId, actorSession);
+    const cleanReason =
+      String(reason || '').trim() ||
+      (actor.role === 'STAGE_CONTROLLER'
+        ? 'Attendance correction requested by assigned Stage Controller'
+        : 'Attendance correction requested');
+
     if (docRecord.status !== 'Submitted' && docRecord.status !== 'Verified') {
-      throw new Error(`Only submitted or verified attendance reports can be returned for correction (current status: ${docRecord.status}).`);
+      throw new Error(`Only submitted or verified attendance reports can be reopened for correction (current status: ${docRecord.status}).`);
     }
 
+    const previousDocStatus = docRecord.status;
     const now = new Date().toISOString();
     const nextVersionNo = (Array.isArray(docRecord.versionHistory) ? docRecord.versionHistory.length : 0) + 1;
     const versionSnapshot = {
@@ -19874,7 +19897,7 @@ class FestivalStore {
       archivedBy: actor.name,
       archivedByRole: actor.role,
       returnReason: cleanReason,
-      previousStatus: docRecord.status,
+      previousStatus: previousDocStatus,
       submittedBy: docRecord.submittedBy || null,
       submittedAt: docRecord.submittedAt || null,
       verifiedBy: docRecord.verifiedBy || null,
@@ -19895,13 +19918,15 @@ class FestivalStore {
       ...(Array.isArray(docRecord.auditTrail) ? docRecord.auditTrail : []),
       {
         id: `ATTAUD-${Date.now()}-REOPEN`,
-        action: 'ATTENDANCE_RETURNED_FOR_CORRECTION',
+        action: 'ATTENDANCE_REOPENED_FOR_EDIT',
+        previousStatus: previousDocStatus,
+        updatedStatus: 'Reopened',
         actorName: actor.name,
         actorId: actor.id,
         actorRole: actor.role,
         timestamp: now,
         reason: cleanReason,
-        summary: `Report returned for correction (v${nextVersionNo} archived). Reason: ${cleanReason}`
+        summary: `Report reopened for attendance correction (v${nextVersionNo} archived). Reason: ${cleanReason}`
       }
     ];
 

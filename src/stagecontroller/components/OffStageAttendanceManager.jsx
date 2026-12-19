@@ -20,7 +20,8 @@ import {
   CheckSquare,
   X,
   ShieldCheck,
-  RefreshCw
+  RefreshCw,
+  Edit3
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
 import { normalizeOfficialTeamName } from '../../admin/data/scoringEngine';
@@ -296,9 +297,11 @@ export default function OffStageAttendanceManager({
   const handleSaveOrSubmit = (submitFinal = false) => {
     if (!activeSheet) return;
     if (activeSheet.isLocked) {
-      setErrorMsg('Attendance is already submitted and locked. Only authorized Admin or Convener can reopen it for correction.');
+      setErrorMsg('Attendance is currently finalized. Click "Edit Attendance" to reopen and make a correction.');
       return;
     }
+
+    const isReopenedCorrection = activeSheet.status === 'Reopened';
 
     if (submitFinal) {
       if (liveCounts.totalRegistered === 0) {
@@ -311,8 +314,21 @@ export default function OffStageAttendanceManager({
         );
         return;
       }
+      const presentPct =
+        liveCounts.totalRegistered > 0
+          ? Math.round((liveCounts.totalPresent / liveCounts.totalRegistered) * 100)
+          : 0;
+      const changesText =
+        pendingCorrections.length > 0
+          ? `\n\nChanges (${pendingCorrections.length}):\n` +
+            pendingCorrections
+              .map((c) => `• ${c.chestNo ? `#${c.chestNo} ` : ''}${c.studentName}: ${c.previousStatus} → ${c.newStatus}`)
+              .join('\n')
+          : '';
       const ok = window.confirm(
-        `Submit Final Attendance for "${activeSheet.schedule?.programmeName}"?\n\nPresent: ${liveCounts.totalPresent} | Absent: ${liveCounts.totalAbsent}\n\nOnce submitted, editing will be locked unless reopened by authorized Admin or Convener.`
+        isReopenedCorrection
+          ? `Confirm & Save Attendance Correction for "${activeSheet.schedule?.programmeName}"?\n\nUpdated Totals — Present: ${liveCounts.totalPresent} (${presentPct}%) | Absent: ${liveCounts.totalAbsent}${changesText}\n\nThis correction will be logged in the audit history and updated in the submitted report and PDFs.`
+          : `Submit Final Attendance for "${activeSheet.schedule?.programmeName}"?\n\nPresent: ${liveCounts.totalPresent} (${presentPct}%) | Absent: ${liveCounts.totalAbsent}\n\nOnce submitted, you can still use "Edit Attendance" if an entry needs correction.`
       );
       if (!ok) return;
     }
@@ -331,7 +347,9 @@ export default function OffStageAttendanceManager({
       );
       showToast(
         submitFinal
-          ? `Final Attendance submitted for "${activeSheet.schedule?.programmeName}".`
+          ? isReopenedCorrection
+            ? `Attendance correction confirmed & updated for "${activeSheet.schedule?.programmeName}".`
+            : `Final Attendance submitted for "${activeSheet.schedule?.programmeName}".`
           : `Attendance progress saved for "${activeSheet.schedule?.programmeName}".`
       );
       loadAttendanceData();
@@ -339,6 +357,54 @@ export default function OffStageAttendanceManager({
       setErrorMsg(err?.message || 'Unable to save attendance.');
     }
   };
+
+  const handleEditSubmittedAttendance = (scheduleIdToEdit, programmeNameLabel = '') => {
+    const targetId = scheduleIdToEdit || activeSheet?.scheduleId;
+    if (!targetId) return;
+    const label = programmeNameLabel || activeSheet?.schedule?.programmeName || targetId;
+    const ok = window.confirm(
+      `Reopen submitted attendance for "${label}" to edit Present/Absent entries?\n\nThe current report snapshot will be preserved in version history, and all edits will be recorded in the audit log.`
+    );
+    if (!ok) return;
+
+    setErrorMsg('');
+    try {
+      festivalStore.reopenOffStageAttendance(
+        targetId,
+        { reason: `Attendance correction initiated by ${actorSession.name}` },
+        actorSession
+      );
+      if (!selectedScheduleId || selectedScheduleId !== targetId) {
+        setSelectedScheduleId(targetId);
+      }
+      showToast(`Attendance unlocked for editing ("${label}"). Update Present/Absent and click Save & Confirm Correction.`);
+      loadAttendanceData();
+    } catch (err) {
+      setErrorMsg(err?.message || 'Unable to reopen attendance for editing.');
+    }
+  };
+
+  // Track exact participant-level changes when editing a reopened report
+  const pendingCorrections = useMemo(() => {
+    if (!activeSheet || activeSheet.status !== 'Reopened') return [];
+    const baseline =
+      (activeSheet.versionHistory && activeSheet.versionHistory.length > 0
+        ? activeSheet.versionHistory[activeSheet.versionHistory.length - 1]?.entries
+        : activeSheet.participants) || [];
+    const baseMap = new Map(baseline.map((e) => [e.participantKey || e.studentId, e.attendanceStatus || 'Unmarked']));
+    return liveParticipants
+      .map((p) => {
+        const prev = baseMap.get(p.participantKey) || baseMap.get(p.studentId) || p.attendanceStatus || 'Unmarked';
+        return {
+          participantKey: p.participantKey,
+          studentName: p.studentName,
+          chestNo: p.chestNo,
+          previousStatus: prev,
+          newStatus: p.attendanceStatus
+        };
+      })
+      .filter((c) => c.previousStatus !== c.newStatus);
+  }, [activeSheet, liveParticipants]);
 
   // PDF Report Generation (Programme-wise, Stage-wise, Date-wise)
   const handleRunPdf = async (mode, download = false) => {
@@ -658,27 +724,35 @@ export default function OffStageAttendanceManager({
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setSelectedScheduleId(sheet.scheduleId)}
-                      className={`w-full py-2.5 px-4 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer ${
-                        isSubmitted
-                          ? 'bg-[#F7F3E9] hover:bg-[#E6A916]/25 text-[#A91F35] border border-[#A91F35]/20'
-                          : 'bg-[#A91F35] hover:bg-[#8E182B] text-white shadow-2xs'
-                      }`}
-                    >
-                      {isSubmitted ? (
-                        <>
+                    {isSubmitted ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedScheduleId(sheet.scheduleId)}
+                          className="w-full py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer bg-[#F7F3E9] hover:bg-[#E6A916]/25 text-[#A91F35] border border-[#A91F35]/20"
+                        >
                           <Eye className="w-3.5 h-3.5" />
-                          <span>View Submitted Attendance &amp; Report</span>
-                        </>
-                      ) : (
-                        <>
-                          <ClipboardCheck className="w-3.5 h-3.5 text-[#E6A916]" />
-                          <span>Open &amp; Mark Attendance</span>
-                        </>
-                      )}
-                    </button>
+                          <span>View Report</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleEditSubmittedAttendance(sheet.scheduleId, sc.programmeName)}
+                          className="w-full py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer bg-[#A91F35] hover:bg-[#8E182B] text-white shadow-2xs"
+                        >
+                          <Edit3 className="w-3.5 h-3.5 text-[#E6A916]" />
+                          <span>Edit Attendance</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedScheduleId(sheet.scheduleId)}
+                        className="w-full py-2.5 px-4 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer bg-[#A91F35] hover:bg-[#8E182B] text-white shadow-2xs"
+                      >
+                        <ClipboardCheck className="w-3.5 h-3.5 text-[#E6A916]" />
+                        <span>{sheet.status === 'Reopened' ? 'Continue Editing Attendance' : 'Open & Mark Attendance'}</span>
+                      </button>
+                    )}
                   </div>
                 );
               })}
@@ -874,7 +948,18 @@ export default function OffStageAttendanceManager({
                 </select>
               </div>
 
-              {!activeSheet.isLocked && (
+              {activeSheet.isLocked ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleEditSubmittedAttendance(activeSheet.scheduleId, activeSheet.schedule?.programmeName)}
+                    className="px-4 py-2 rounded-xl bg-[#A91F35] hover:bg-[#8E182B] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                  >
+                    <Edit3 className="w-3.5 h-3.5 text-[#E6A916]" />
+                    <span>Edit Attendance</span>
+                  </button>
+                </div>
+              ) : (
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
@@ -899,11 +984,34 @@ export default function OffStageAttendanceManager({
                     className="px-4 py-2 rounded-xl bg-[#A91F35] hover:bg-[#8E182B] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
                   >
                     <Send className="w-3.5 h-3.5 text-[#E6A916]" />
-                    <span>Submit Final Attendance</span>
+                    <span>
+                      {activeSheet.status === 'Reopened'
+                        ? `Save & Confirm Correction${pendingCorrections.length > 0 ? ` (${pendingCorrections.length})` : ''}`
+                        : 'Submit Final Attendance'}
+                    </span>
                   </button>
                 </div>
               )}
             </div>
+
+            {activeSheet.status === 'Reopened' && (
+              <div className="rounded-2xl bg-amber-50 border border-amber-300 px-4 py-3 text-xs text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-start gap-2">
+                  <Edit3 className="w-4 h-4 text-[#A91F35] shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-extrabold">Editing Submitted Attendance:</span> Toggle any student between{' '}
+                    <strong>PRESENT</strong> and <strong>ABSENT</strong>, then click{' '}
+                    <strong>Save &amp; Confirm Correction</strong> to update the official report, dashboard stats, and PDFs.
+                    {pendingCorrections.length > 0 && (
+                      <div className="mt-1 text-[11px] font-bold text-[#A91F35]">
+                        Pending changes ({pendingCorrections.length}):{' '}
+                        {pendingCorrections.map((c) => `${c.studentName} (${c.previousStatus} → ${c.newStatus})`).join(' · ')}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Participant Attendance Sheet (Clean 7-Column Layout — No Remarks/Notes Fields) */}
             <div className="rounded-3xl bg-white border border-[#A91F35]/15 shadow-sm overflow-hidden">
