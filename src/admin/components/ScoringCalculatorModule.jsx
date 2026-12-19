@@ -229,16 +229,50 @@ export default function ScoringCalculatorModule({ activeSection }) {
     }
   };
 
-  // Handle Approve and Publish Result
-  const handlePublishResult = (compId) => {
+  // Handle Final Approval ONLY (Approval != Completion != Publication)
+  const handleApproveResult = (compId) => {
     try {
-      const res = festivalStore.approveAndPublishResult(compId, {
-        aggregationMode,
-        tieBreakerRule,
+      festivalStore.approveEvaluation(compId, {
+        approvedByRole: 'ADMIN',
+        approvedByName: 'Main Admin'
+      });
+      showToast('Result approved successfully. Waiting for competition completion and official publication.');
+      refreshData();
+    } catch (err) {
+      alert(err.message || 'Approval failed.');
+    }
+  };
+
+  // Handle Competition Completion ONLY (remains UNPUBLISHED)
+  const handleMarkCompetitionCompleted = (compId, compTitle) => {
+    if (!window.confirm(`Mark "${compTitle || compId}" as Competition Completed?\n\nThis marks the competition as finished while keeping the result UNPUBLISHED until manual Official Publishing.`)) {
+      return;
+    }
+    try {
+      festivalStore.markCompetitionCompleted(compId, {
+        completedBy: 'Main Admin',
+        completedByRole: 'ADMIN'
+      });
+      showToast('Competition marked as Completed (still unpublished). Ready for Official Publication.');
+      refreshData();
+    } catch (err) {
+      alert(err.message || 'Failed to mark competition completed.');
+    }
+  };
+
+  // Handle Manual Official Publishing (requires Approved + Completed + Confirmation)
+  const handlePublishResult = (compId, compTitle) => {
+    if (!window.confirm(`OFFICIALLY PUBLISH results for "${compTitle || compId}"?\n\nThis will publish the result and poster to the Public Website, Leaderboard, Team Leader Portal, and Student Portal.`)) {
+      return;
+    }
+    try {
+      const res = festivalStore.convenerPublishOfficialResult(compId, {
+        convenerId: 'ADM-01',
+        convenerName: 'Main Admin',
         templateStyle: 'editorial_crimson'
       });
       if (res.success) {
-        showToast(`Official results and poster published for ${res.assignment.competitionTitle}!`);
+        showToast(`Official results and poster published for ${res.assignment?.competitionTitle || compTitle || compId}!`);
         refreshData();
       }
     } catch (err) {
@@ -402,15 +436,6 @@ export default function ScoringCalculatorModule({ activeSection }) {
                 Delete Demo #79
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => setIsDemoCleanupModalOpen(true)}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white/10 hover:bg-white/20 border border-amber-300/40 text-amber-200 font-bold text-xs backdrop-blur-md transition-all cursor-pointer"
-              title="Inspect & remove test/demo results while preserving competition programmes"
-            >
-              <RotateCcw className="w-4 h-4" />
-              Restore / Clean Test Results
-            </button>
           </div>
         </div>
 
@@ -693,21 +718,41 @@ export default function ScoringCalculatorModule({ activeSection }) {
                     </span>
                   )}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <button
                     onClick={() => handleVerifyResult(selectedComp.id)}
-                    className="px-4 py-2 rounded-xl bg-purple-700 text-white text-xs font-bold hover:bg-purple-800 transition-all flex items-center gap-1.5"
+                    className="px-4 py-2 rounded-xl bg-purple-700 text-white text-xs font-bold hover:bg-purple-800 transition-all flex items-center gap-1.5 cursor-pointer"
                   >
                     <ShieldCheck className="w-4 h-4" />
                     Verify Calculations
                   </button>
-                  <button
-                    onClick={() => handlePublishResult(selectedComp.id)}
-                    className="px-4 py-2 rounded-xl bg-[#A91F35] text-white text-xs font-bold hover:bg-[#851627] transition-all flex items-center gap-1.5 shadow-md"
-                  >
-                    <Award className="w-4 h-4" />
-                    Approve & Publish Official Result
-                  </button>
+                  {!(selectedComp.isPublished || selectedComp.isOfficialPublished) && !(selectedComp.status === 'APPROVED' || selectedComp.convenerApproved || selectedComp.adminApproved) && (
+                    <button
+                      onClick={() => handleApproveResult(selectedComp.competitionId || selectedComp.id)}
+                      className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      Approve Final Result
+                    </button>
+                  )}
+                  {!(selectedComp.isPublished || selectedComp.isOfficialPublished) && (selectedComp.status === 'APPROVED' || selectedComp.convenerApproved || selectedComp.adminApproved) && !(selectedComp.competitionCompleted || String(selectedComp.operationalStatus || '').toLowerCase() === 'completed' || String(selectedComp.stageStatus || '').toLowerCase() === 'completed') && (
+                    <button
+                      onClick={() => handleMarkCompetitionCompleted(selectedComp.competitionId || selectedComp.id, selectedComp.competitionTitle || selectedComp.title)}
+                      className="px-4 py-2 rounded-xl bg-sky-600 text-white text-xs font-bold hover:bg-sky-700 transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      Mark Competition Completed
+                    </button>
+                  )}
+                  {!(selectedComp.isPublished || selectedComp.isOfficialPublished) && (selectedComp.status === 'APPROVED' || selectedComp.convenerApproved || selectedComp.adminApproved) && (selectedComp.competitionCompleted || String(selectedComp.operationalStatus || '').toLowerCase() === 'completed' || String(selectedComp.stageStatus || '').toLowerCase() === 'completed') && (
+                    <button
+                      onClick={() => handlePublishResult(selectedComp.competitionId || selectedComp.id, selectedComp.competitionTitle || selectedComp.title)}
+                      className="px-4 py-2 rounded-xl bg-[#A91F35] text-white text-xs font-bold hover:bg-[#851627] transition-all flex items-center gap-1.5 shadow-md cursor-pointer"
+                    >
+                      <Award className="w-4 h-4" />
+                      Publish Official Results
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -871,29 +916,28 @@ export default function ScoringCalculatorModule({ activeSection }) {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
-                        {!isApproved && agg?.rankedParticipants?.length > 0 && (
+                        {!isApproved && !comp.isPublished && agg?.rankedParticipants?.length > 0 && (
                           <button
-                            onClick={() => {
-                              festivalStore.approveEvaluation(comp.competitionId || comp.id, {
-                                approvedByRole: 'ADMIN',
-                                approvedByName: 'Main Admin'
-                              });
-                              refreshData();
-                            }}
+                            onClick={() => handleApproveResult(comp.competitionId || comp.id)}
                             className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
                           >
-                            Approve Result
+                            Approve Final Result
                           </button>
                         )}
-                        {isApproved && !comp.isPublished && (
+                        {isApproved && !comp.isPublished && !(comp.competitionCompleted || String(comp.operationalStatus || '').toLowerCase() === 'completed' || String(comp.stageStatus || '').toLowerCase() === 'completed') && (
                           <button
-                            onClick={() => {
-                              festivalStore.approveAndPublishResult(comp.competitionId || comp.id);
-                              refreshData();
-                            }}
+                            onClick={() => handleMarkCompetitionCompleted(comp.competitionId || comp.id, comp.competitionTitle || comp.title)}
+                            className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold cursor-pointer"
+                          >
+                            Mark Competition Completed
+                          </button>
+                        )}
+                        {isApproved && !comp.isPublished && (comp.competitionCompleted || String(comp.operationalStatus || '').toLowerCase() === 'completed' || String(comp.stageStatus || '').toLowerCase() === 'completed') && (
+                          <button
+                            onClick={() => handlePublishResult(comp.competitionId || comp.id, comp.competitionTitle || comp.title)}
                             className="px-3.5 py-2 rounded-xl bg-[#A91F35] hover:bg-[#8B1A2C] text-white text-xs font-bold cursor-pointer"
                           >
-                            Publish Official Poster
+                            Publish Official Results
                           </button>
                         )}
                         {!comp.isPublished && agg?.rankedParticipants?.length > 0 && (

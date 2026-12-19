@@ -837,17 +837,37 @@ export function calculateStandingsFromApprovedResults({
     return false;
   };
 
+  const isGenuinelyPublishedRecord = (comp, statusValue, isPubFlag) => {
+    if (isPubFlag === false || comp?.isPublished === false || comp?.isOfficialPublished === false) {
+      return false;
+    }
+    const sNorm = String(statusValue || '').trim().toLowerCase();
+    const compSt = String(comp?.status || '').trim().toLowerCase();
+    const compResSt = String(comp?.resultStatus || '').trim().toLowerCase();
+    return (
+      isPubFlag === true ||
+      comp?.isPublished === true ||
+      comp?.isOfficialPublished === true ||
+      sNorm === 'published' ||
+      sNorm === 'officially published' ||
+      compSt === 'published' ||
+      compSt === 'officially published' ||
+      compResSt === 'published' ||
+      compResSt === 'officially published'
+    );
+  };
+
   const approvedByComp = new Map();
 
-  // 0. Authoritative competition-level calculated & approved/published records
+  // 0. Authoritative competition-level genuinely PUBLISHED records ONLY (APPROVED ≠ PUBLISHED)
   (programmeAssignments || []).forEach((comp) => {
     if (!comp) return;
     const compId = comp.competitionId || comp.id;
     if (!compId) return;
-    if (isBlockedCompOrStatus(comp, comp.resultStatus || comp.status, comp.isPublished === false && comp.wasReverted ? false : undefined)) {
+    if (isBlockedCompOrStatus(comp, comp.resultStatus || comp.status, comp.isPublished === false ? false : undefined)) {
       return;
     }
-    if (!comp.isPublished && !isOfficiallyApprovedStatus(comp.status) && !isOfficiallyApprovedStatus(comp.resultStatus)) {
+    if (!isGenuinelyPublishedRecord(comp, comp.resultStatus || comp.status, comp.isPublished)) {
       return;
     }
     const rawEntries = Array.isArray(comp.calculatedResults?.entries) ? comp.calculatedResults.entries : [];
@@ -860,16 +880,18 @@ export function calculateStandingsFromApprovedResults({
         id: comp.latestEvaluationId || `CALC-${compId}`,
         approvedAt: comp.approvedAt || comp.publishedAt || '',
         publishedAt: comp.publishedAt || comp.approvedAt || '',
+        isPublished: true,
+        status: 'PUBLISHED'
       },
     });
   });
 
-  // 1. Primary fallback: submittedEvaluations that are APPROVED / Published
+  // 1. Primary fallback: submittedEvaluations that are genuinely PUBLISHED
   (submittedEvaluations || []).forEach((ev) => {
     if (!ev || !ev.competitionId || ev.sessionCancelled === true) return;
     const compObj = assignmentMap.get(ev.competitionId);
     if (isBlockedCompOrStatus(compObj, ev.status, ev.isPublished)) return;
-    if (!isOfficiallyApprovedStatus(ev.status) && ev.isPublished !== true) return;
+    if (!isGenuinelyPublishedRecord(compObj, ev.status, ev.isPublished)) return;
     if (approvedByComp.has(ev.competitionId)) return;
 
     const rawEntries = ev.calculatedEntries || ev.calculatedResults?.entries || ev.scores || [];
@@ -903,7 +925,7 @@ export function calculateStandingsFromApprovedResults({
     if (!poster || !poster.competitionId) return;
     const compObj = assignmentMap.get(poster.competitionId);
     if (isBlockedCompOrStatus(compObj, poster.status, poster.isPublished)) return;
-    if (!isOfficiallyApprovedStatus(poster.status) && poster.isPublished !== true) return;
+    if (!isGenuinelyPublishedRecord(compObj, poster.status, poster.isPublished)) return;
     if (approvedByComp.has(poster.competitionId)) return;
 
     const posterCalcEntries = Array.isArray(poster.calculatedResults?.entries) ? poster.calculatedResults.entries : [];

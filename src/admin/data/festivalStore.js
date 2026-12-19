@@ -4362,8 +4362,12 @@ class FestivalStore {
     const roleDisplay = roleUpper === 'ADMIN' ? 'Admin' : 'Convener';
     const finalApproverName = approvedByName || (roleUpper === 'ADMIN' ? 'Main Admin' : 'Usthad Hashir Ali (Convener)');
 
-    // Update assignment
+    // Update assignment — STRICTLY Approval Only (APPROVAL ≠ COMPLETION ≠ PUBLICATION)
     assignment.status = 'APPROVED';
+    assignment.resultStatus = 'APPROVED';
+    assignment.isPublished = false;
+    assignment.isOfficialPublished = false;
+    assignment.approvalLocked = true;
     assignment.approvedByRole = roleUpper;
     assignment.approvedByName = finalApproverName;
     assignment.approvedAt = now;
@@ -4415,9 +4419,10 @@ class FestivalStore {
 
     assignment.calculatedResults = calculatedResults;
 
-    // Update all submitted evaluations for this competition
+    // Update all submitted evaluations for this competition (strictly APPROVED, NOT published)
     evalList.forEach(e => {
       e.status = 'APPROVED';
+      e.isPublished = false;
       e.approvedByRole = roleUpper;
       e.approvedByName = finalApproverName;
       e.approvedAt = now;
@@ -4427,19 +4432,20 @@ class FestivalStore {
     });
 
     syncCompetitionToFirebase(assignment).catch(() => {});
-    this.recalculateApprovedTeamPoints();
+    // Note: Do NOT trigger public leaderboard update or poster publishing during Approval.
+    // Public standings & posters update ONLY on explicit manual Publish Official Results.
 
     this.addAuditLog(
       'RESULT_APPROVED',
-      `Approved evaluation for ${assignment.competitionTitle || assignment.title} by ${roleDisplay} (${finalApproverName})`,
+      `Approved evaluation for ${assignment.competitionTitle || assignment.title} by ${roleDisplay} (${finalApproverName}) — Waiting for completion & official publication`,
       finalApproverName
     );
 
     this.addNotification({
       title: `Result Approved by ${roleDisplay}`,
-      message: `${assignment.competitionTitle || assignment.title} results approved by ${finalApproverName}. Points credited to leaderboard.`,
+      message: `${assignment.competitionTitle || assignment.title} result approved by ${finalApproverName}. Waiting for competition completion and official publication.`,
       type: 'success',
-      targetRole: 'all'
+      targetRole: 'convener'
     });
 
     this.saveData();
@@ -5449,11 +5455,26 @@ class FestivalStore {
     return (this.data.resultPosters || []).filter(p => {
       if (!p) return false;
       if (includeUnpublished) return true;
-      const st = String(p.status || '').toLowerCase();
-      if (p.isPublished === false || st === 'correction required' || st === 'cancelled') return false;
-      const comp = assignments.find(a => a && (a.competitionId === p.competitionId || a.id === p.competitionId));
-      if (comp && (comp.scoringSessionCancelled === true || comp.wasReverted === true && comp.isPublished !== true || String(comp.status || '').toLowerCase() === 'cancelled' || String(comp.status || '').toLowerCase() === 'correction required')) {
+      const st = String(p.status || '').trim().toLowerCase();
+      if (p.isPublished === false || st === 'correction required' || st === 'cancelled' || st === 'approved' || st === 'draft' || st === 'unpublished') {
         return false;
+      }
+      const isPosterPublished = p.isPublished === true || st === 'published' || st === 'officially published';
+      if (!isPosterPublished) return false;
+      const comp = assignments.find(a => a && (a.competitionId === p.competitionId || a.id === p.competitionId));
+      if (comp) {
+        const cSt = String(comp.status || '').trim().toLowerCase();
+        const cResSt = String(comp.resultStatus || '').trim().toLowerCase();
+        if (
+          comp.scoringSessionCancelled === true ||
+          comp.isPublished === false ||
+          comp.isOfficialPublished === false ||
+          cSt === 'cancelled' ||
+          cSt === 'correction required' ||
+          cResSt === 'unpublished'
+        ) {
+          return false;
+        }
       }
       return true;
     });
@@ -14302,21 +14323,58 @@ class FestivalStore {
       e.status === 'Submitted' || e.status === 'Verified' || e.status === 'Approved' || e.status === 'Under Verification'
     ).length;
 
-    // Competitions with at least 1 evaluation submitted but not yet convener-approved
+    const isCompPublished = (a) => {
+      if (!a) return false;
+      if (a.isPublished === false && a.isOfficialPublished !== true) return false;
+      const st = String(a.status || '').trim().toLowerCase();
+      const rst = String(a.resultStatus || '').trim().toLowerCase();
+      return (
+        a.isOfficialPublished === true ||
+        a.isPublished === true ||
+        st === 'published' ||
+        st === 'officially published' ||
+        rst === 'published' ||
+        rst === 'officially published'
+      );
+    };
+
+    const isCompApproved = (a) => {
+      if (!a) return false;
+      const st = String(a.status || '').trim().toLowerCase();
+      const rst = String(a.resultStatus || '').trim().toLowerCase();
+      return (
+        Boolean(a.convenerApproved) ||
+        Boolean(a.adminApproved) ||
+        st === 'approved' ||
+        st === 'approved by convener' ||
+        st === 'approved by admin' ||
+        rst === 'approved'
+      );
+    };
+
+    const isCompCompleted = (a) => {
+      if (!a) return false;
+      const op = String(a.operationalStatus || a.stageStatus || '').trim().toLowerCase();
+      return Boolean(a.competitionCompleted) || op === 'completed';
+    };
+
+    // Mutually exclusive workflow counts across all 78 competitions
     const resultsAwaitingConvenerReview = assignments.filter(a => {
       const hasEvals = evals.some(e => e.competitionId === a.competitionId || e.assignmentId === a.id);
-      const isApproved = a.convenerApproved || a.status === 'Approved by Convener' || a.status === 'Approved' || a.isPublished || a.isOfficialPublished;
-      return hasEvals && !isApproved;
+      return hasEvals && !isCompApproved(a) && !isCompPublished(a);
     }).length;
 
-    const resultsApprovedByConvener = assignments.filter(a =>
-      (a.convenerApproved || a.status === 'Approved by Convener' || a.status === 'Approved') &&
-      !a.isPublished && !a.isOfficialPublished
+    const approvedNotPublished = assignments.filter(a =>
+      isCompApproved(a) && !isCompCompleted(a) && !isCompPublished(a)
     ).length;
 
-    const publishedOfficialResults = assignments.filter(a =>
-      a.isOfficialPublished || a.isPublished || a.status === 'Officially Published' || a.status === 'Published'
-    ).length || posters.length;
+    const completedNotPublished = assignments.filter(a =>
+      isCompApproved(a) && isCompCompleted(a) && !isCompPublished(a)
+    ).length;
+
+    const resultsApprovedByConvener = approvedNotPublished + completedNotPublished;
+
+    const publishedOfficialResults = assignments.filter(a => isCompPublished(a)).length;
 
     return {
       totalCompetitions,
@@ -14324,6 +14382,8 @@ class FestivalStore {
       pendingJudgeEvaluations,
       submittedJudgeEvaluations,
       resultsAwaitingConvenerReview,
+      approvedNotPublished,
+      completedNotPublished,
       resultsApprovedByConvener,
       publishedOfficialResults
     };
@@ -14568,7 +14628,57 @@ class FestivalStore {
       notes
     });
     const agg = this.calculateAggregatedResults(competitionId, { aggregationMode, tieBreakerRule });
+    if (res?.assignment && agg?.rankedParticipants) {
+      res.assignment.convenerApproval = {
+        ...(res.assignment.convenerApproval || {}),
+        podiumSnapshot: {
+          first: agg.rankedParticipants[0] || null,
+          second: agg.rankedParticipants[1] || null,
+          third: agg.rankedParticipants[2] || null
+        }
+      };
+      this.saveData();
+      this._notify();
+    }
     return { ...res, agg };
+  }
+
+  /**
+   * Separate Competition Completion operation (APPROVAL ≠ COMPLETION ≠ PUBLICATION).
+   * Marks the actual programme as Completed WITHOUT auto-publishing the result.
+   */
+  markCompetitionCompleted(competitionId, {
+    completedBy = 'Festival Convener',
+    completedByRole = 'CONVENER'
+  } = {}) {
+    const assignment = (this.data.programmeAssignments || []).find(a =>
+      a.competitionId === competitionId || a.id === competitionId || a.competitionCode === competitionId
+    );
+    if (!assignment) throw new Error('Competition not found.');
+
+    const now = new Date().toISOString();
+    assignment.competitionCompleted = true;
+    assignment.operationalStatus = 'Completed';
+    assignment.stageStatus = 'Completed';
+    assignment.completedAt = now;
+    assignment.completedBy = completedBy;
+    assignment.completedByRole = completedByRole;
+    assignment.updatedAt = now;
+    // STRICTLY keep unpublished unless already explicitly published
+    if (assignment.isPublished !== true && assignment.isOfficialPublished !== true) {
+      assignment.isPublished = false;
+      assignment.isOfficialPublished = false;
+    }
+
+    syncCompetitionToFirebase(assignment).catch(() => {});
+    this.addAuditLog(
+      'COMPETITION_MARKED_COMPLETED',
+      `Marked "${assignment.competitionTitle || assignment.title}" as Completed by ${completedBy} (${completedByRole}). Result remains unpublished until explicit Official Publication.`,
+      completedBy
+    );
+    this.saveData();
+    this._notify();
+    return { success: true, assignment };
   }
 
   convenerPublishOfficialResult(competitionId, {
@@ -14585,15 +14695,38 @@ class FestivalStore {
       throw new Error('Result must be reviewed and approved by Main Admin or Convener before it can be officially published.');
     }
 
-    // Call underlying verified publishing engine (handles poster creation and idempotent team points)
+    const isCompleted =
+      Boolean(assignment.competitionCompleted) ||
+      String(assignment.operationalStatus || assignment.stageStatus || '').trim().toLowerCase() === 'completed';
+    if (!isCompleted) {
+      throw new Error('Competition must be marked Completed before its approved result can be officially published.');
+    }
+
+    // Call underlying verified publishing engine (handles poster creation, Firebase sync, and idempotent team points)
     const pubResult = this.approveAndPublishResult(assignment.competitionId, { templateStyle });
 
     const now = new Date().toISOString();
+    assignment.isPublished = true;
     assignment.isOfficialPublished = true;
-    assignment.status = 'Officially Published';
+    assignment.status = 'PUBLISHED';
+    assignment.resultStatus = 'PUBLISHED';
     assignment.officialPublishedAt = now;
+    assignment.publishedAt = now;
     assignment.publishedBy = convenerName;
     assignment.publishedById = convenerId;
+    assignment.updatedAt = now;
+
+    // Also mark evaluations as published so standings & archives stay consistent
+    (this.data.submittedEvaluations || []).forEach(e => {
+      if (e.competitionId === assignment.competitionId || e.assignmentId === assignment.id) {
+        e.isPublished = true;
+        e.status = 'PUBLISHED';
+        e.publishedAt = now;
+        syncEvaluationToFirebase(e).catch(() => {});
+      }
+    });
+    syncCompetitionToFirebase(assignment).catch(() => {});
+    this.recalculateApprovedTeamPoints();
 
     if (!this.data.publishedResultsHistory) {
       this.data.publishedResultsHistory = [];

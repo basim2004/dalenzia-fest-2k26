@@ -304,14 +304,42 @@ export default function ConvenerResults() {
         tieBreakerRule: approvalOptions.tieBreakerRule,
         allowIncompleteException: approvalOptions.allowIncompleteException
       });
-      showToast(`Final result approved by Convener! Ready for official publishing.`);
+      showToast('Result approved successfully. Waiting for competition completion and official publication.');
       setShowApproveModal(false);
     } catch (err) {
       showToast(err.message, 'error');
     }
   };
 
+  const handleMarkCompetitionCompleted = (compId, compTitle) => {
+    const confirmed = window.confirm(
+      `Mark "${compTitle || compId}" as Competition Completed?\n\nThis marks the competition as finished but keeps the result UNPUBLISHED and private from the Public Website until you manually click Publish Official Results.`
+    );
+    if (!confirmed) return;
+    try {
+      festivalStore.markCompetitionCompleted(compId, {
+        completedBy: 'Usthad Hashir Ali (Convener)',
+        completedByRole: 'CONVENER'
+      });
+      showToast('Competition marked as Completed (still unpublished). Ready for manual Official Publication.');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
   const handleOpenPublishModal = (compId) => {
+    const target = competitions.find(c => c.competitionId === compId || c.id === compId);
+    const isCompleted = Boolean(
+      target && (
+        target.competitionCompleted === true ||
+        String(target.operationalStatus || '').toLowerCase() === 'completed' ||
+        String(target.stageStatus || '').toLowerCase() === 'completed'
+      )
+    );
+    if (!isCompleted) {
+      showToast('Mark the competition as Completed first before Official Publication.', 'error');
+      return;
+    }
     setSelectedCompId(compId);
     setShowPublishModal(true);
   };
@@ -371,7 +399,7 @@ export default function ConvenerResults() {
               Result Management & Final Publishing
             </h1>
             <p className="text-xs sm:text-sm text-white/80 max-w-2xl font-medium">
-              End-to-End Operational Workflow: Judge Assignment → Evaluation Tracking → Judge-wise Review → Final Approval → Official Result Publishing
+              End-to-End Operational Workflow: Judge Assignment → Marks Submission → Result Verification → Final Approval → Competition Completion → Manual Official Publishing
             </p>
           </div>
 
@@ -394,8 +422,8 @@ export default function ConvenerResults() {
         </div>
       </div>
 
-      {/* 7 KPI Metric Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
+      {/* 8 Mutually Exclusive KPI Metric Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
         <div className="p-4 rounded-2xl bg-white border border-stone-200 shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between text-stone-500 mb-1">
             <span className="text-[10px] font-bold uppercase tracking-wider">Total Comps</span>
@@ -416,7 +444,7 @@ export default function ConvenerResults() {
 
         <div className="p-4 rounded-2xl bg-white border border-stone-200 shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between text-amber-600 mb-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Pending Evals</span>
+            <span className="text-[10px] font-bold uppercase tracking-wider">Pending Evaluations</span>
             <Clock className="w-4 h-4 text-amber-500" />
           </div>
           <div className="text-2xl font-serif font-black text-amber-900">{stats.pendingJudgeEvaluations}</div>
@@ -425,7 +453,7 @@ export default function ConvenerResults() {
 
         <div className="p-4 rounded-2xl bg-white border border-stone-200 shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between text-indigo-600 mb-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Submitted Evals</span>
+            <span className="text-[10px] font-bold uppercase tracking-wider">Submitted Evaluations</span>
             <CheckCheck className="w-4 h-4 text-indigo-500" />
           </div>
           <div className="text-2xl font-serif font-black text-indigo-900">{stats.submittedJudgeEvaluations}</div>
@@ -441,22 +469,31 @@ export default function ConvenerResults() {
           <div className="text-[10px] text-purple-600 mt-1">Ready for Convener</div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-white border border-stone-200 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-emerald-600 mb-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Approved</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+        <div className="p-4 rounded-2xl bg-white border border-emerald-200 shadow-xs flex flex-col justify-between">
+          <div className="flex items-center justify-between text-emerald-700 mb-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider">Approved – Not Published</span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
           </div>
-          <div className="text-2xl font-serif font-black text-emerald-900">{stats.resultsApprovedByConvener}</div>
-          <div className="text-[10px] text-emerald-600 mt-1">Locked for publish</div>
+          <div className="text-2xl font-serif font-black text-emerald-900">{stats.approvedNotPublished ?? 0}</div>
+          <div className="text-[10px] text-emerald-700 mt-1">Waiting completion</div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-linear-to-br from-[#A91F35] to-[#7f1525] text-white shadow-xs flex flex-col justify-between col-span-2 sm:col-span-1">
+        <div className="p-4 rounded-2xl bg-white border border-sky-200 shadow-xs flex flex-col justify-between">
+          <div className="flex items-center justify-between text-sky-700 mb-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider">Completed – Not Published</span>
+            <Lock className="w-4 h-4 text-sky-600" />
+          </div>
+          <div className="text-2xl font-serif font-black text-sky-900">{stats.completedNotPublished ?? 0}</div>
+          <div className="text-[10px] text-sky-700 mt-1">Ready to publish</div>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-linear-to-br from-[#A91F35] to-[#7f1525] text-white shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between text-[#E6A916] mb-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Published</span>
+            <span className="text-[10px] font-bold uppercase tracking-wider">Officially Published</span>
             <Award className="w-4 h-4 text-[#E6A916]" />
           </div>
           <div className="text-2xl font-serif font-black text-white">{stats.publishedOfficialResults}</div>
-          <div className="text-[10px] text-white/80 mt-1">Official on leaderboards</div>
+          <div className="text-[10px] text-white/80 mt-1">Live on Public Site</div>
         </div>
       </div>
 
@@ -1225,10 +1262,25 @@ export default function ConvenerResults() {
                 {competitions
                   .filter(c => (storeData.submittedEvaluations || []).some(e => e.competitionId === c.competitionId || e.assignmentId === c.id))
                   .map(comp => {
-                    const isApproved = comp.status === 'APPROVED' || comp.convenerApproved || comp.adminApproved || comp.status === 'Approved by Convener' || comp.status === 'Approved by Admin';
+                    const isPublished = Boolean(
+                      comp.isOfficialPublished ||
+                      comp.isPublished ||
+                      String(comp.status || '').toUpperCase() === 'PUBLISHED' ||
+                      String(comp.resultStatus || '').toUpperCase() === 'PUBLISHED'
+                    );
+                    const isApproved = !isPublished && Boolean(
+                      comp.status === 'APPROVED' ||
+                      comp.convenerApproved ||
+                      comp.adminApproved ||
+                      comp.status === 'Approved by Convener' ||
+                      comp.status === 'Approved by Admin'
+                    );
                     const isApprovedByAdmin = comp.approvedByRole === 'ADMIN' || comp.adminApproved;
-                    const isApprovedByConvener = comp.approvedByRole === 'CONVENER' || comp.convenerApproved;
-                    const isPublished = comp.isOfficialPublished || comp.isPublished;
+                    const isCompleted = Boolean(
+                      comp.competitionCompleted === true ||
+                      String(comp.operationalStatus || '').toLowerCase() === 'completed' ||
+                      String(comp.stageStatus || '').toLowerCase() === 'completed'
+                    );
 
                     return (
                       <div
@@ -1244,17 +1296,19 @@ export default function ConvenerResults() {
                               className={`text-[10px] font-black px-2.5 py-0.5 rounded-full ${
                                 isPublished
                                   ? 'bg-purple-100 text-purple-900'
+                                  : isApproved && isCompleted
+                                  ? 'bg-sky-100 text-sky-900'
                                   : isApproved
                                   ? 'bg-emerald-100 text-emerald-900'
                                   : 'bg-amber-100 text-amber-900'
                               }`}
                             >
                               {isPublished
-                                ? 'Published'
-                                : isApprovedByAdmin
-                                ? 'Approved by Admin'
-                                : isApprovedByConvener
-                                ? 'Approved by Convener'
+                                ? 'Officially Published'
+                                : isApproved && isCompleted
+                                ? 'Completed – Not Published'
+                                : isApproved
+                                ? 'Approved – Not Published'
                                 : 'Awaiting Approval'}
                             </span>
                           </div>
@@ -1268,12 +1322,12 @@ export default function ConvenerResults() {
                             <div className="p-3 bg-emerald-50 rounded-2xl border border-emerald-100 text-emerald-900 text-[11px] space-y-0.5">
                               <div><strong>Approved by:</strong> {comp.approvedByName || (isApprovedByAdmin ? 'Main Admin' : 'Usthad Hashir Ali')}</div>
                               <div><strong>Timestamp:</strong> {comp.approvedAt ? new Date(comp.approvedAt).toLocaleString() : 'Recent'}</div>
-                              <div><strong>Role:</strong> {isApprovedByAdmin ? 'Admin Approval' : 'Convener Approval'}</div>
+                              <div><strong>Publication State:</strong> {isCompleted ? 'Competition Completed — Private (Ready for Official Publishing)' : 'Private — Waiting for Competition Completion'}</div>
                             </div>
                           )}
                         </div>
 
-                        <div className="pt-4 mt-4 border-t border-stone-100 flex items-center justify-between">
+                        <div className="pt-4 mt-4 border-t border-stone-100 flex items-center justify-between gap-2 flex-wrap">
                           <button
                             onClick={() => {
                               setSelectedCompId(comp.competitionId);
@@ -1285,13 +1339,13 @@ export default function ConvenerResults() {
                           </button>
 
                           <div className="flex items-center gap-2">
-                            {!isApproved && (
+                            {!isApproved && !isPublished && (
                               <>
                                 <button
                                   onClick={() => handleOpenApproveModal(comp.competitionId)}
                                   className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
                                 >
-                                  Approve Result
+                                  Approve Final Result
                                 </button>
                                 <button
                                   onClick={() => {
@@ -1310,12 +1364,20 @@ export default function ConvenerResults() {
                                 </button>
                               </>
                             )}
-                            {isApproved && !isPublished && (
+                            {isApproved && !isCompleted && !isPublished && (
+                              <button
+                                onClick={() => handleMarkCompetitionCompleted(comp.competitionId, comp.competitionTitle)}
+                                className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+                              >
+                                Mark Competition Completed
+                              </button>
+                            )}
+                            {isApproved && isCompleted && !isPublished && (
                               <button
                                 onClick={() => handleOpenPublishModal(comp.competitionId)}
                                 className="px-3 py-1.5 rounded-xl bg-[#A91F35] hover:bg-[#8e192c] text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
                               >
-                                Publish Now
+                                Publish Official Result
                               </button>
                             )}
                           </div>
@@ -1341,21 +1403,31 @@ export default function ConvenerResults() {
                 <span>Official Publishing Portal</span>
               </div>
               <p className="text-xs text-stone-600">
-                Publishing is a distinct second-step action after Convener Approval. Publishing pushes official results to Leaderboard, Student Portal and Public Website.
+                <strong>APPROVAL ≠ COMPLETION ≠ PUBLICATION.</strong> Only results that are both <strong>Approved</strong> and <strong>Competition Completed</strong> can be manually published to the Leaderboard, Student Portal, and Public Website.
               </p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {competitions.filter(c => c.convenerApproved || c.status === 'Approved by Convener' || c.isOfficialPublished || c.isPublished).length === 0 ? (
+            {competitions.filter(c => c.convenerApproved || c.adminApproved || c.status === 'APPROVED' || c.status === 'Approved by Convener' || c.status === 'Approved by Admin' || c.isOfficialPublished || c.isPublished).length === 0 ? (
               <div className="col-span-full p-8 text-center text-xs text-stone-500 bg-white rounded-3xl border border-stone-200">
                 No competitions currently approved and awaiting publishing. Go to the <strong>Final Approval</strong> tab to review and approve results first.
               </div>
             ) : (
               competitions
-                .filter(c => c.convenerApproved || c.status === 'Approved by Convener' || c.isOfficialPublished || c.isPublished)
+                .filter(c => c.convenerApproved || c.adminApproved || c.status === 'APPROVED' || c.status === 'Approved by Convener' || c.status === 'Approved by Admin' || c.isOfficialPublished || c.isPublished)
                 .map(comp => {
-                  const isPublished = comp.isOfficialPublished || comp.isPublished;
+                  const isPublished = Boolean(
+                    comp.isOfficialPublished ||
+                    comp.isPublished ||
+                    String(comp.status || '').toUpperCase() === 'PUBLISHED' ||
+                    String(comp.resultStatus || '').toUpperCase() === 'PUBLISHED'
+                  );
+                  const isCompleted = Boolean(
+                    comp.competitionCompleted === true ||
+                    String(comp.operationalStatus || '').toLowerCase() === 'completed' ||
+                    String(comp.stageStatus || '').toLowerCase() === 'completed'
+                  );
 
                   return (
                     <div
@@ -1369,10 +1441,18 @@ export default function ConvenerResults() {
                           </span>
                           <span
                             className={`text-[10px] font-black px-2.5 py-0.5 rounded-full ${
-                              isPublished ? 'bg-purple-100 text-purple-900' : 'bg-emerald-100 text-emerald-900'
+                              isPublished
+                                ? 'bg-purple-100 text-purple-900'
+                                : isCompleted
+                                ? 'bg-sky-100 text-sky-900'
+                                : 'bg-emerald-100 text-emerald-900'
                             }`}
                           >
-                            {isPublished ? 'Officially Published' : 'Approved — Ready for Publish'}
+                            {isPublished
+                              ? 'Officially Published'
+                              : isCompleted
+                              ? 'Completed — Ready for Publish'
+                              : 'Approved — Waiting for Completion'}
                           </span>
                         </div>
 
@@ -1395,7 +1475,7 @@ export default function ConvenerResults() {
                         )}
                       </div>
 
-                      <div className="pt-4 mt-4 border-t border-stone-100 flex items-center justify-between">
+                      <div className="pt-4 mt-4 border-t border-stone-100 flex items-center justify-between gap-2 flex-wrap">
                         <button
                           onClick={() => {
                             setSelectedCompId(comp.competitionId);
@@ -1411,10 +1491,17 @@ export default function ConvenerResults() {
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             <span>Published</span>
                           </span>
+                        ) : !isCompleted ? (
+                          <button
+                            onClick={() => handleMarkCompetitionCompleted(comp.competitionId, comp.competitionTitle)}
+                            className="px-4 py-2 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-xs transition-all cursor-pointer"
+                          >
+                            Mark Competition Completed
+                          </button>
                         ) : (
                           <button
                             onClick={() => handleOpenPublishModal(comp.competitionId)}
-                            className="px-4 py-2 rounded-2xl bg-[#E6A916] text-[#A91F35] hover:bg-[#ffd166] text-xs font-black shadow-md transition-all active:scale-95 flex items-center gap-1.5"
+                            className="px-4 py-2 rounded-2xl bg-[#E6A916] text-[#A91F35] hover:bg-[#ffd166] text-xs font-black shadow-md transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer"
                           >
                             <Award className="w-3.5 h-3.5" />
                             <span>Publish Official Result</span>
@@ -1778,7 +1865,7 @@ export default function ConvenerResults() {
               <div className="p-5 bg-linear-to-r from-emerald-700 to-emerald-900 text-white flex items-center justify-between">
                 <div>
                   <h3 className="font-serif font-black text-base">Approve Final Result</h3>
-                  <p className="text-[11px] text-white/90">Certifies final ranks and locks approved version</p>
+                  <p className="text-[11px] text-white/90">Certifies final ranks & locks approved version (remains UNPUBLISHED)</p>
                 </div>
                 <button
                   onClick={() => setShowApproveModal(false)}
@@ -1792,6 +1879,9 @@ export default function ConvenerResults() {
                 <div className="p-3 bg-emerald-50 rounded-2xl border border-emerald-200 text-emerald-900 space-y-1">
                   <div className="font-bold text-sm">{selectedCompData.assignment.competitionTitle}</div>
                   <div>Assigned Judges: {selectedCompData.assignedJudges.length} | Submitted: {selectedCompData.judgeEvaluations.length}</div>
+                  <div className="text-[11px] text-emerald-800 pt-1 border-t border-emerald-200/70">
+                    <strong>Private Approval Only:</strong> This will NOT mark the competition completed, update public leaderboards, or publish posters.
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
