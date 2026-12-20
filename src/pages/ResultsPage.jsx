@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import AmbientGoldParticles from '../components/AmbientGoldParticles';
+import ThemeLogoParticleMatrix from '../components/ThemeLogoParticleMatrix';
 import {
   Trophy,
   Award,
@@ -70,43 +71,43 @@ function normalizePublishedResultItem(raw) {
   const existingPositions = Array.isArray(raw.positions) ? raw.positions : null;
   const derivedPositions = existingPositions
     ? existingPositions.map((p, idx) => ({
-        pos: p?.pos || `${idx + 1}`,
-        rankNum: p?.rankNum || idx + 1,
-        name: p?.name || 'TBA',
-        chestNo: p?.chestNo || '-',
-        team: normalizePublicTeamName(p?.team || p?.teamName, p?.teamId),
-        pts: p?.pts ?? p?.points ?? 0,
-        grade: p?.grade || '-'
-      }))
+      pos: p?.pos || `${idx + 1}`,
+      rankNum: p?.rankNum || idx + 1,
+      name: p?.name || 'TBA',
+      chestNo: p?.chestNo || '-',
+      team: normalizePublicTeamName(p?.team || p?.teamName, p?.teamId),
+      pts: p?.pts ?? p?.points ?? 0,
+      grade: p?.grade || '-'
+    }))
     : [
-        raw.firstPrize && {
-          pos: '1st',
-          rankNum: 1,
-          name: raw.firstPrize.name || 'Winner',
-          chestNo: raw.firstPrize.chestNo || '-',
-          team: normalizePublicTeamName(raw.firstPrize.teamName || raw.firstPrize.team, raw.firstPrize.teamId),
-          pts: raw.firstPrize.points ?? 0,
-          grade: raw.firstPrize.grade || '-'
-        },
-        raw.secondPrize && {
-          pos: '2nd',
-          rankNum: 2,
-          name: raw.secondPrize.name || 'Runner-Up',
-          chestNo: raw.secondPrize.chestNo || '-',
-          team: normalizePublicTeamName(raw.secondPrize.teamName || raw.secondPrize.team, raw.secondPrize.teamId),
-          pts: raw.secondPrize.points ?? 0,
-          grade: raw.secondPrize.grade || '-'
-        },
-        raw.thirdPrize && {
-          pos: '3rd',
-          rankNum: 3,
-          name: raw.thirdPrize.name || 'Third Place',
-          chestNo: raw.thirdPrize.chestNo || '-',
-          team: normalizePublicTeamName(raw.thirdPrize.teamName || raw.thirdPrize.team, raw.thirdPrize.teamId),
-          pts: raw.thirdPrize.points ?? 0,
-          grade: raw.thirdPrize.grade || '-'
-        }
-      ].filter(Boolean);
+      raw.firstPrize && {
+        pos: '1st',
+        rankNum: 1,
+        name: raw.firstPrize.name || 'Winner',
+        chestNo: raw.firstPrize.chestNo || '-',
+        team: normalizePublicTeamName(raw.firstPrize.teamName || raw.firstPrize.team, raw.firstPrize.teamId),
+        pts: raw.firstPrize.points ?? 0,
+        grade: raw.firstPrize.grade || '-'
+      },
+      raw.secondPrize && {
+        pos: '2nd',
+        rankNum: 2,
+        name: raw.secondPrize.name || 'Runner-Up',
+        chestNo: raw.secondPrize.chestNo || '-',
+        team: normalizePublicTeamName(raw.secondPrize.teamName || raw.secondPrize.team, raw.secondPrize.teamId),
+        pts: raw.secondPrize.points ?? 0,
+        grade: raw.secondPrize.grade || '-'
+      },
+      raw.thirdPrize && {
+        pos: '3rd',
+        rankNum: 3,
+        name: raw.thirdPrize.name || 'Third Place',
+        chestNo: raw.thirdPrize.chestNo || '-',
+        team: normalizePublicTeamName(raw.thirdPrize.teamName || raw.thirdPrize.team, raw.thirdPrize.teamId),
+        pts: raw.thirdPrize.points ?? 0,
+        grade: raw.thirdPrize.grade || '-'
+      }
+    ].filter(Boolean);
 
   const rawCategory = raw.category || 'General';
   const isGroup = String(rawCategory).toLowerCase() === 'general' || String(raw.type || '').toLowerCase() === 'group';
@@ -176,9 +177,9 @@ export default function ResultsPage({
     });
 
     // 2. Real-time Firebase team standings, published results & programmes listeners
-    let unsubFirebaseTeams = () => {};
-    let unsubFirebaseComps = () => {};
-    let unsubFirebasePublished = () => {};
+    let unsubFirebaseTeams = () => { };
+    let unsubFirebaseComps = () => { };
+    let unsubFirebasePublished = () => { };
     try {
       unsubFirebaseTeams = subscribeToTeams((fbTeams) => {
         if (Array.isArray(fbTeams) && fbTeams.length > 0) {
@@ -194,7 +195,7 @@ export default function ResultsPage({
           setTotalProgrammesCount(Math.max(fbComps.length, festivalStore.getCharterStats?.()?.total || 0));
         }
       });
-    } catch {}
+    } catch { }
     try {
       unsubFirebasePublished = subscribeToPublishedResults((fbPublished) => {
         if (Array.isArray(fbPublished)) {
@@ -206,7 +207,7 @@ export default function ResultsPage({
           setStoreRev((r) => r + 1);
         }
       });
-    } catch {}
+    } catch { }
 
     return () => {
       if (typeof unsubStore === 'function') unsubStore();
@@ -486,6 +487,11 @@ export default function ResultsPage({
         </div>
 
         <div className="relative max-w-7xl mx-auto z-10">
+          {/* Interactive 8-Bit DALENZIA + NUEVA ERA Theme Logo Matrix */}
+          <div className="mb-8">
+            <ThemeLogoParticleMatrix />
+          </div>
+
           {/* Breadcrumb Navigation */}
           <nav className="flex items-center gap-2 text-xs font-bold tracking-widest text-[#A91F35] uppercase mb-5">
             <button
@@ -523,11 +529,10 @@ export default function ResultsPage({
 
               {/* Status Badge & Fast Action Pill */}
               <div className="flex flex-wrap items-center gap-3 pt-2">
-                <div className={`border text-xs font-extrabold px-3 py-1.5 rounded-xl flex items-center gap-1.5 shadow-sm ${
-                  resultsList.length > 0
-                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                    : 'bg-amber-50 text-amber-900 border-amber-300'
-                }`}>
+                <div className={`border text-xs font-extrabold px-3 py-1.5 rounded-xl flex items-center gap-1.5 shadow-sm ${resultsList.length > 0
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                  : 'bg-amber-50 text-amber-900 border-amber-300'
+                  }`}>
                   {resultsList.length > 0 ? (
                     <>
                       <CheckCircle2 className="w-4 h-4 text-emerald-600" />
@@ -600,24 +605,23 @@ export default function ResultsPage({
                         {hasApprovedScores && !isPointsTied
                           ? `Lead: ${topTeam.name} (${topTeam.points || 0} PTS)`
                           : hasApprovedScores && isPointsTied
-                          ? `Tied: ${topTeam.name} & ${secondTeam.name} (${topTeam.points || 0} PTS)`
-                          : 'Standings: 🏆 NAJMOVA vs 🔥 HIKMORA'}
+                            ? `Tied: ${topTeam.name} & ${secondTeam.name} (${topTeam.points || 0} PTS)`
+                            : 'Standings: 🏆 NAJMOVA vs 🔥 HIKMORA'}
                       </div>
                     </div>
                   </div>
                   <div className="text-right">
-                    <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
-                      hasApprovedScores && !isPointsTied
-                        ? 'text-emerald-700 bg-emerald-100'
-                        : hasApprovedScores && isPointsTied
+                    <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${hasApprovedScores && !isPointsTied
+                      ? 'text-emerald-700 bg-emerald-100'
+                      : hasApprovedScores && isPointsTied
                         ? 'text-amber-800 bg-amber-100'
                         : 'text-stone-600 bg-stone-100'
-                    }`}>
+                      }`}>
                       {hasApprovedScores && !isPointsTied
                         ? `+${pointsLead} PTS Lead`
                         : hasApprovedScores && isPointsTied
-                        ? 'Level Points'
-                        : 'Scores Pending'}
+                          ? 'Level Points'
+                          : 'Scores Pending'}
                     </span>
                   </div>
                 </div>
@@ -630,11 +634,10 @@ export default function ResultsPage({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 onClick={() => setActiveTab('leaderboard')}
-                className={`px-5 py-2.5 rounded-full text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all shadow-sm ${
-                  activeTab === 'leaderboard'
-                    ? 'bg-[#A91F35] text-white shadow-md'
-                    : 'bg-white text-stone-700 border border-stone-300 hover:border-[#A91F35]'
-                }`}
+                className={`px-5 py-2.5 rounded-full text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all shadow-sm ${activeTab === 'leaderboard'
+                  ? 'bg-[#A91F35] text-white shadow-md'
+                  : 'bg-white text-stone-700 border border-stone-300 hover:border-[#A91F35]'
+                  }`}
               >
                 <Trophy className="w-4 h-4 text-[#E6A916]" />
                 <span>Leaderboard</span>
@@ -642,11 +645,10 @@ export default function ResultsPage({
 
               <button
                 onClick={() => setActiveTab('results')}
-                className={`px-5 py-2.5 rounded-full text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all shadow-sm ${
-                  activeTab === 'results'
-                    ? 'bg-[#A91F35] text-white shadow-md'
-                    : 'bg-white text-stone-700 border border-stone-300 hover:border-[#A91F35]'
-                }`}
+                className={`px-5 py-2.5 rounded-full text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all shadow-sm ${activeTab === 'results'
+                  ? 'bg-[#A91F35] text-white shadow-md'
+                  : 'bg-white text-stone-700 border border-stone-300 hover:border-[#A91F35]'
+                  }`}
               >
                 <Award className="w-4 h-4 text-[#E6A916]" />
                 <span>Results</span>
@@ -654,11 +656,10 @@ export default function ResultsPage({
 
               <button
                 onClick={() => setActiveTab('matrix')}
-                className={`px-5 py-2.5 rounded-full text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all shadow-sm ${
-                  activeTab === 'matrix'
-                    ? 'bg-[#A91F35] text-white shadow-md'
-                    : 'bg-white text-stone-700 border border-stone-300 hover:border-[#A91F35]'
-                }`}
+                className={`px-5 py-2.5 rounded-full text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all shadow-sm ${activeTab === 'matrix'
+                  ? 'bg-[#A91F35] text-white shadow-md'
+                  : 'bg-white text-stone-700 border border-stone-300 hover:border-[#A91F35]'
+                  }`}
               >
                 <TrendingUp className="w-4 h-4 text-[#E6A916]" />
                 <span>Squad Comparison</span>
@@ -671,11 +672,10 @@ export default function ResultsPage({
                     document.getElementById('honors')?.scrollIntoView({ behavior: 'smooth' });
                   }
                 }}
-                className={`px-5 py-2.5 rounded-full text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all shadow-sm ${
-                  activeTab === 'honors'
-                    ? 'bg-[#A91F35] text-white shadow-md'
-                    : 'bg-white text-stone-700 border border-stone-300 hover:border-[#A91F35]'
-                }`}
+                className={`px-5 py-2.5 rounded-full text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all shadow-sm ${activeTab === 'honors'
+                  ? 'bg-[#A91F35] text-white shadow-md'
+                  : 'bg-white text-stone-700 border border-stone-300 hover:border-[#A91F35]'
+                  }`}
               >
                 <Crown className="w-4 h-4 text-[#E6A916]" />
                 <span>Official Champions</span>
@@ -733,31 +733,28 @@ export default function ResultsPage({
             <div className="inline-flex p-1.5 bg-[#F7F3E9] rounded-2xl border border-[#A91F35]/20 shadow-inner">
               <button
                 onClick={() => setLeaderboardPeriod('overall')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                  leaderboardPeriod === 'overall'
-                    ? 'bg-[#A91F35] text-white shadow-sm'
-                    : 'text-stone-700 hover:text-[#A91F35]'
-                }`}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${leaderboardPeriod === 'overall'
+                  ? 'bg-[#A91F35] text-white shadow-sm'
+                  : 'text-stone-700 hover:text-[#A91F35]'
+                  }`}
               >
                 Overall Points
               </button>
               <button
                 onClick={() => setLeaderboardPeriod('day1')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                  leaderboardPeriod === 'day1'
-                    ? 'bg-[#A91F35] text-white shadow-sm'
-                    : 'text-stone-700 hover:text-[#A91F35]'
-                }`}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${leaderboardPeriod === 'day1'
+                  ? 'bg-[#A91F35] text-white shadow-sm'
+                  : 'text-stone-700 hover:text-[#A91F35]'
+                  }`}
               >
                 Day 01 (Dec 21)
               </button>
               <button
                 onClick={() => setLeaderboardPeriod('day2')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                  leaderboardPeriod === 'day2'
-                    ? 'bg-[#A91F35] text-white shadow-sm'
-                    : 'text-stone-700 hover:text-[#A91F35]'
-                }`}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${leaderboardPeriod === 'day2'
+                  ? 'bg-[#A91F35] text-white shadow-sm'
+                  : 'text-stone-700 hover:text-[#A91F35]'
+                  }`}
               >
                 Day 02 (Dec 22)
               </button>
@@ -767,7 +764,7 @@ export default function ResultsPage({
           {(() => {
             const dazzlers = teamsList.find(t => t.id === 'team-1' || t.name === 'NAJMOVA' || t.name === 'Dazzlers') || teamsList[0] || { id: 'team-1', name: 'NAJMOVA', points: 0, color: '#E6A916', leader: 'NOUFAL', members: 23 };
             const dynamos = teamsList.find(t => t.id === 'team-2' || t.name === 'HIKMORA' || t.name === 'Dynamos') || teamsList[1] || { id: 'team-2', name: 'HIKMORA', points: 0, color: '#A91F35', leader: 'IRFAN', members: 23 };
-            
+
             const totalPoints = (dazzlers.points || 0) + (dynamos.points || 0);
             const dazzlersPct = totalPoints > 0 ? Math.round((dazzlers.points / totalPoints) * 100) : 50;
             const dynamosPct = totalPoints > 0 ? (100 - dazzlersPct) : 50;
@@ -781,7 +778,7 @@ export default function ResultsPage({
               <div className="space-y-10 pt-4">
                 {/* 2-TEAM CHAMPIONSHIP SHOWDOWN (HIKMORA VS NAJMOVA) */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-stretch">
-                  
+
                   {/* TEAM 01: HIKMORA TEAM CARD (DEEP CRIMSON THEME) */}
                   <motion.div
                     initial={{ opacity: 0, x: -30 }}
@@ -1011,8 +1008,8 @@ export default function ResultsPage({
               </div>
             );
           })()}
-    </div>
-  </section>
+        </div>
+      </section>
 
       {/* ========================================================================= */}
       {/* SECTION 03: CATEGORY RESULTS EXPLORER (OFFICIAL CONTEST RESULTS)         */}
@@ -1039,31 +1036,28 @@ export default function ResultsPage({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 onClick={() => setCategoryFilter('all')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                  categoryFilter === 'all'
-                    ? 'bg-[#A91F35] text-white shadow-sm'
-                    : 'bg-white text-stone-700 border border-stone-300 hover:border-[#A91F35]'
-                }`}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${categoryFilter === 'all'
+                  ? 'bg-[#A91F35] text-white shadow-sm'
+                  : 'bg-white text-stone-700 border border-stone-300 hover:border-[#A91F35]'
+                  }`}
               >
                 All Competitions ({resultsList.length})
               </button>
               <button
                 onClick={() => setCategoryFilter('individual')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                  categoryFilter === 'individual'
-                    ? 'bg-[#A91F35] text-white shadow-sm'
-                    : 'bg-white text-stone-700 border border-stone-300 hover:border-[#A91F35]'
-                }`}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${categoryFilter === 'individual'
+                  ? 'bg-[#A91F35] text-white shadow-sm'
+                  : 'bg-white text-stone-700 border border-stone-300 hover:border-[#A91F35]'
+                  }`}
               >
                 Individual Events
               </button>
               <button
                 onClick={() => setCategoryFilter('group')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                  categoryFilter === 'group'
-                    ? 'bg-[#A91F35] text-white shadow-sm'
-                    : 'bg-white text-stone-700 border border-stone-300 hover:border-[#A91F35]'
-                }`}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${categoryFilter === 'group'
+                  ? 'bg-[#A91F35] text-white shadow-sm'
+                  : 'bg-white text-stone-700 border border-stone-300 hover:border-[#A91F35]'
+                  }`}
               >
                 Group & Team Events
               </button>
@@ -1141,23 +1135,21 @@ export default function ResultsPage({
                     {(result.positions || []).map((p) => (
                       <div
                         key={p.pos}
-                        className={`p-3.5 rounded-2xl flex items-center justify-between transition-all ${
-                          p.rankNum === 1
-                            ? 'bg-amber-50/80 border border-amber-300'
-                            : p.rankNum === 2
+                        className={`p-3.5 rounded-2xl flex items-center justify-between transition-all ${p.rankNum === 1
+                          ? 'bg-amber-50/80 border border-amber-300'
+                          : p.rankNum === 2
                             ? 'bg-stone-50 border border-stone-200'
                             : 'bg-stone-50/50 border border-stone-200'
-                        }`}
+                          }`}
                       >
                         <div className="flex items-center gap-3">
                           <span
-                            className={`w-7 h-7 rounded-xl flex items-center justify-center font-serif text-xs font-black shadow-sm ${
-                              p.rankNum === 1
-                                ? 'bg-[#E6A916] text-[#A91F35]'
-                                : p.rankNum === 2
+                            className={`w-7 h-7 rounded-xl flex items-center justify-center font-serif text-xs font-black shadow-sm ${p.rankNum === 1
+                              ? 'bg-[#E6A916] text-[#A91F35]'
+                              : p.rankNum === 2
                                 ? 'bg-stone-300 text-stone-700'
                                 : 'bg-amber-200 text-amber-900'
-                            }`}
+                              }`}
                           >
                             {p.rankNum === 1 ? '🥇' : p.rankNum === 2 ? '🥈' : '🥉'}
                           </span>
@@ -1275,17 +1267,15 @@ export default function ResultsPage({
                     return (
                       <tr
                         key={team.name}
-                        className={`hover:bg-stone-100/80 transition-colors ${
-                          idx === 0 ? 'bg-[#FFFDF8] font-bold' : ''
-                        }`}
+                        className={`hover:bg-stone-100/80 transition-colors ${idx === 0 ? 'bg-[#FFFDF8] font-bold' : ''
+                          }`}
                       >
                         <td className="py-4 px-6">
                           <span
-                            className={`w-7 h-7 rounded-lg inline-flex items-center justify-center font-serif font-bold text-xs ${
-                              isLeader
-                                ? 'bg-[#E6A916] text-[#A91F35]'
-                                : 'bg-stone-200 text-stone-700'
-                            }`}
+                            className={`w-7 h-7 rounded-lg inline-flex items-center justify-center font-serif font-bold text-xs ${isLeader
+                              ? 'bg-[#E6A916] text-[#A91F35]'
+                              : 'bg-stone-200 text-stone-700'
+                              }`}
                           >
                             {idx + 1}
                           </span>
@@ -1318,21 +1308,20 @@ export default function ResultsPage({
 
                         <td className="py-4 px-6 text-center">
                           <span
-                            className={`text-[10px] font-black uppercase px-2.5 py-1 rounded-full ${
-                              isLeader
-                                ? 'bg-emerald-100 text-emerald-800 font-extrabold'
-                                : (team.points || 0) === 0
+                            className={`text-[10px] font-black uppercase px-2.5 py-1 rounded-full ${isLeader
+                              ? 'bg-emerald-100 text-emerald-800 font-extrabold'
+                              : (team.points || 0) === 0
                                 ? 'bg-stone-100 text-stone-600'
                                 : 'bg-[#E6A916]/20 text-[#A91F35]'
-                            }`}
+                              }`}
                           >
                             {isLeader
                               ? `Leading (+${pointsLead} pts)`
                               : (team.points || 0) === 0
-                              ? 'Awaiting Results'
-                              : isPointsTied
-                              ? 'Level Points'
-                              : 'Contending'}
+                                ? 'Awaiting Results'
+                                : isPointsTied
+                                  ? 'Level Points'
+                                  : 'Contending'}
                           </span>
                         </td>
                       </tr>
@@ -1394,21 +1383,19 @@ export default function ResultsPage({
                   whileInView={{ opacity: 1, y: 0 }}
                   viewport={{ once: true }}
                   transition={{ duration: 0.5, delay: idx * 0.1 }}
-                  className={`bg-white rounded-3xl p-6 md:p-8 border-2 shadow-md flex flex-col justify-between space-y-6 relative hover:shadow-2xl transition-all ${
-                    isTied
-                      ? 'border-amber-400'
-                      : champ
-                        ? 'border-[#A91F35]/30'
-                        : 'border-stone-200'
-                  }`}
+                  className={`bg-white rounded-3xl p-6 md:p-8 border-2 shadow-md flex flex-col justify-between space-y-6 relative hover:shadow-2xl transition-all ${isTied
+                    ? 'border-amber-400'
+                    : champ
+                      ? 'border-[#A91F35]/30'
+                      : 'border-stone-200'
+                    }`}
                 >
                   <div className="space-y-4">
                     <div className="flex items-center justify-between gap-2">
-                      <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-md ${
-                        isTied
-                          ? 'bg-amber-100 text-amber-800 border border-amber-300'
-                          : 'bg-[#A91F35] text-[#E6A916]'
-                      }`}>
+                      <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-md ${isTied
+                        ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                        : 'bg-[#A91F35] text-[#E6A916]'
+                        }`}>
                         {isTied ? <AlertTriangle className="w-6 h-6" /> : <Crown className="w-6 h-6" />}
                       </div>
                       <span className="text-[11px] font-black uppercase tracking-wider text-[#A91F35] bg-[#A91F35]/10 px-3 py-1 rounded-full">
@@ -1457,11 +1444,10 @@ export default function ResultsPage({
                             <span className="px-2.5 py-0.5 rounded-full bg-stone-100 border border-stone-300 text-[11px] font-mono font-bold text-stone-800">
                               Chest No: {champ.chestNo}
                             </span>
-                            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-black border ${
-                              isHikmora
-                                ? 'bg-[#A91F35]/10 text-[#A91F35] border-[#A91F35]/30'
-                                : 'bg-[#E6A916]/15 text-amber-900 border-[#E6A916]/40'
-                            }`}>
+                            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-black border ${isHikmora
+                              ? 'bg-[#A91F35]/10 text-[#A91F35] border-[#A91F35]/30'
+                              : 'bg-[#E6A916]/15 text-amber-900 border-[#E6A916]/40'
+                              }`}>
                               {teamBadgeLabel}
                             </span>
                           </div>
