@@ -10311,11 +10311,26 @@ class FestivalStore {
     const aggregationMode = options.aggregationMode || assignment.aggregationMode || 'average';
     const tieBreakerRule = options.tieBreakerRule || 'criteria_weight';
 
-    const evals = (this.data.submittedEvaluations || []).filter(e =>
+    const rawEvals = (this.data.submittedEvaluations || []).filter(e =>
       e &&
       (e.competitionId === assignment.competitionId || e.assignmentId === assignment.id) &&
       (options.includeCancelled || (e.sessionCancelled !== true && String(e.status || '').toLowerCase() !== 'cancelled'))
     );
+
+    // Deduplicate active evaluations per judgeId (keep the latest submission per judge so duplicate syncs never inflate counts)
+    const evalByJudge = new Map();
+    rawEvals.forEach(ev => {
+      const jKey = String(ev.judgeId || ev.id);
+      const prev = evalByJudge.get(jKey);
+      if (!prev) {
+        evalByJudge.set(jKey, ev);
+      } else {
+        const prevTs = Date.parse(prev.submittedAt || '') || 0;
+        const curTs = Date.parse(ev.submittedAt || '') || 0;
+        if (curTs >= prevTs) evalByJudge.set(jKey, ev);
+      }
+    });
+    const evals = Array.from(evalByJudge.values());
 
     if (evals.length === 0) return null;
 

@@ -604,6 +604,14 @@ export function calculateCompetitionResults({
     const resolvedLeaderChest = isGroup ? (item.leaderChestNo || stu?.chestNo || item.chestNo || '') : '';
     const rawScore = Number(item.score ?? item.totalScore ?? item.total ?? item.marks ?? item.totalMarks ?? 0);
 
+    const resolvedEntryIndex = Number(item.entryIndex || 1);
+    const resolvedGroupLabel = item.groupLabel || (resolvedEntryIndex === 2 ? 'Group B' : 'Group A');
+    const resolvedGroupDisplayName = item.entryLabel || (
+      resolvedLeaderName
+        ? `${resolvedTeamName} — ${resolvedGroupLabel}: ${resolvedLeaderName}`
+        : `${resolvedTeamName} — ${resolvedGroupLabel}`
+    );
+
     return {
       ...item,
       studentId: resolvedStudentId,
@@ -614,17 +622,14 @@ export function calculateCompetitionResults({
       leaderChestNo: resolvedLeaderChest,
       chestNo: isGroup ? (resolvedLeaderChest || item.chestNo || '') : (item.chestNo || stu?.chestNo || ''),
       codeLetter: item.codeLetter || '',
+      groupLabel: isGroup ? resolvedGroupLabel : (item.groupLabel || null),
       name: isGroup
-        ? resolvedTeamName
+        ? resolvedGroupDisplayName
         : (item.name || item.studentName || stu?.name || resolvedTeamName || `Entry ${idx + 1}`),
       teamId: resolvedTeamId,
       teamName: resolvedTeamName,
-      entryIndex: isGeneralGroupCalc ? 1 : (item.entryIndex || 1),
-      entryLabel: item.entryLabel || (isGroup
-        ? (resolvedLeaderName
-            ? `${resolvedTeamName} — Team Entry (Group Leader: ${resolvedLeaderName})`
-            : `${resolvedTeamName} — Team Entry`)
-        : null),
+      entryIndex: resolvedEntryIndex,
+      entryLabel: isGroup ? resolvedGroupDisplayName : (item.entryLabel || null),
       memberIds: Array.isArray(item.memberIds) ? item.memberIds : [],
       memberNames: Array.isArray(item.memberNames) ? item.memberNames : [],
       totalScore: Number.isFinite(rawScore) ? Number(rawScore.toFixed(2)) : 0,
@@ -632,11 +637,11 @@ export function calculateCompetitionResults({
     };
   });
 
-  // For General Group items, guarantee strictly 1 scored entry per team (never duplicate marks)
+  // For General Group items, deduplicate strictly per (teamId + entryIndex) so Group A & Group B both rank cleanly
   const normalized = isGeneralGroupCalc
     ? Array.from(
         rawNormalized.reduce((m, row) => {
-          const k = row.teamId || row.name;
+          const k = `${row.teamId || row.name}::${row.entryIndex || 1}`;
           if (!m.has(k) || row.totalScore > m.get(k).totalScore) m.set(k, row);
           return m;
         }, new Map()).values()
