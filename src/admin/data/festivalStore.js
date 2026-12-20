@@ -17399,7 +17399,7 @@ class FestivalStore {
       pendingReportsCount: 0
     };
     try {
-      const overview = this.getOffStageAttendanceOverview({ stageId }, { role: 'STAGE_CONTROLLER', stageId });
+      const overview = this.getOffStageAttendanceOverview({ stageId, includeOnStage: true }, { role: 'STAGE_CONTROLLER', stageId });
       const sheets = overview.sheets || [];
       const todayStr = new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }).replace(',', ',');
       const activeDay = sheets.some(sh => sh.schedule.date === todayStr) ? todayStr : (sheets[0]?.schedule?.date || 'Dec 21, 2026');
@@ -20016,6 +20016,210 @@ class FestivalStore {
     return this._getStageSchedulesFromKey('onStageSchedules', filters, actorSession);
   }
 
+  _normalizeScheduleProgrammeType(schedule, fallbackType = 'Off Stage') {
+    const raw = String(
+      schedule?.programmeType ||
+      schedule?.stageType ||
+      schedule?.classification ||
+      ''
+    ).trim().toLowerCase();
+    if (raw.includes('on stage') || raw === 'on-stage' || raw === 'onstage') return 'On Stage';
+    if (raw.includes('off stage') || raw === 'off-stage' || raw === 'offstage') return 'Off Stage';
+    const comp = (this.data.programmeAssignments || []).find(
+      c => c && (
+        (schedule?.programmeId && (c.competitionId === schedule.programmeId || c.id === schedule.programmeId)) ||
+        (schedule?.programmeCode && (c.competitionCode === schedule.programmeCode || c.code === schedule.programmeCode))
+      )
+    );
+    if (comp) {
+      const compClass = String(comp.classification || comp.stageType || comp.categoryType || '').toLowerCase();
+      if (compClass.includes('on stage') || compClass === 'onstage' || compClass === 'on-stage') return 'On Stage';
+      if (compClass.includes('off stage') || compClass === 'offstage' || compClass === 'off-stage') return 'Off Stage';
+      const codeUpper = String(comp.competitionCode || comp.code || '').toUpperCase();
+      if (codeUpper.includes('-STG-') || codeUpper.includes('-ON-')) return 'On Stage';
+      if (codeUpper.includes('-OFF-')) return 'Off Stage';
+    }
+    return fallbackType;
+  }
+
+  getStageAttendanceSchedules(filters = {}, actorSession = null) {
+    const actor = actorSession
+      ? this._resolveOffStageActor(actorSession)
+      : { isAdminOrConvener: true, isStageController: false, stageId: '' };
+    if (!actor.isAdminOrConvener && !actor.isStageController) {
+      throw new Error('Access Denied: Unauthorized role for viewing stage attendance schedules.');
+    }
+    if (actor.isStageController && filters.stageId && filters.stageId !== 'all' && String(filters.stageId) !== String(actor.stageId)) {
+      throw new Error('Access Denied: Stage Controllers cannot inspect schedules of other stages.');
+    }
+
+    const effectiveStageId = actor.isStageController
+      ? String(actor.stageId || '')
+      : (filters.stageId && filters.stageId !== 'all' ? String(filters.stageId) : '');
+
+    const offList = (this.getOffStageSchedules({ ...filters, stageId: effectiveStageId || filters.stageId }, actorSession) || [])
+      .map(s => {
+        const pt = this._normalizeScheduleProgrammeType(s, 'Off Stage');
+        return {
+          ...s,
+          programmeType: pt,
+          classification: pt === 'On Stage' ? 'ON STAGE' : 'OFF STAGE',
+          scheduleSource: 'offStageSchedules'
+        };
+      });
+
+    const onList = (this.getOnStageSchedules({ ...filters, stageId: effectiveStageId || filters.stageId }, actorSession) || [])
+      .map(s => {
+        const pt = this._normalizeScheduleProgrammeType(s, 'On Stage');
+        return {
+          ...s,
+          programmeType: pt,
+          classification: pt === 'On Stage' ? 'ON STAGE' : 'OFF STAGE',
+          scheduleSource: 'onStageSchedules'
+        };
+      });
+
+    const mergedMap = new Map();
+    const getDedupeKey = (s) =>
+      String(s.programmeId || s.programmeCode || s.id || '').trim().toUpperCase();
+
+    offList.forEach(s => {
+      const k = getDedupeKey(s);
+      if (k && !mergedMap.has(k)) mergedMap.set(k, s);
+    });
+    onList.forEach(s => {
+      const k = getDedupeKey(s);
+      if (k && !mergedMap.has(k)) mergedMap.set(k, s);
+    });
+
+    const stageMeta = (this.data.stages || []).find(st => st && String(st.id) === effectiveStageId) || null;
+    const norm = (v) => String(v || '').trim().toLowerCase();
+    const targetStageNames = new Set(
+      [
+        effectiveStageId,
+        stageMeta?.id,
+        stageMeta?.name,
+        stageMeta?.stageName,
+        stageMeta?.venue
+      ].map(norm).filter(Boolean)
+    );
+
+    const masterSchedules = Array.isArray(this.data.programmeSchedules) ? this.data.programmeSchedules : [];
+    masterSchedules.forEach(ms => {
+      if (!ms || ms.isArchived || ms.isPublished === false || String(ms.status || '').toLowerCase() === 'cancelled') return;
+      if (effectiveStageId) {
+        const msStageId = norm(ms.stageId);
+        const msStage = norm(ms.stage || ms.stageName || ms.venue);
+        const matchesStage =
+          (msStageId && targetStageNames.has(msStageId)) ||
+          (msStage && targetStageNames.has(msStage));
+        if (!matchesStage) return;
+      }
+
+      const linkedComp = (this.data.programmeAssignments || []).find(c =>
+        c && (
+          (ms.competitionId && (c.competitionId === ms.competitionId || c.id === ms.competitionId)) ||
+          (ms.programmeId && (c.competitionId === ms.programmeId || c.id === ms.programmeId)) ||
+          (ms.programmeCode && (c.competitionCode === ms.programmeCode || c.code === ms.programmeCode)) ||
+          (ms.code && (c.competitionCode === ms.code || c.code === ms.code))
+        )
+      );
+      if (!linkedComp) return;
+
+      const progId = linkedComp.competitionId || linkedComp.id;
+      const progCode = linkedComp.competitionCode || linkedComp.code || ms.programmeCode || ms.code || '';
+      const dedupeKey = String(progId || progCode || ms.id).trim().toUpperCase();
+      if (mergedMap.has(dedupeKey)) return;
+
+      const progType = this._normalizeScheduleProgrammeType(
+        { ...ms, programmeId: progId, programmeCode: progCode },
+        'On Stage'
+      );
+      const startTime = ms.startingTime || ms.startTime || ms.time || '';
+      const endTime = ms.endingTime || ms.endTime || '';
+      const timeDisplay = ms.timeRange || (startTime && endTime ? `${startTime} – ${endTime}` : startTime || 'Scheduled');
+
+      const syntheticSchedule = {
+        id: ms.id || `MSCH-${String(progCode || progId).replace(/[^A-Za-z0-9_-]/g, '_')}`,
+        programmeId: progId,
+        assignmentId: linkedComp.id || progId,
+        programmeCode: progCode,
+        programmeName: linkedComp.competitionTitle || linkedComp.title || ms.programmeTitle || ms.title || 'Scheduled Programme',
+        competitionCategory: linkedComp.competitionCategory || (String(linkedComp.category || '').toUpperCase().includes('GENERAL') ? 'GENERAL' : 'STUDENTS'),
+        ageCategory: linkedComp.ageCategory || linkedComp.category || 'General',
+        participationType: linkedComp.type || linkedComp.participationType || 'Individual',
+        stageId: ms.stageId || effectiveStageId || stageMeta?.id || '',
+        stageName: ms.stage || ms.stageName || ms.venue || stageMeta?.name || 'Assigned Stage',
+        venue: ms.venue || ms.stage || stageMeta?.venue || stageMeta?.name || 'Assigned Stage',
+        controllerId: ms.controllerId || stageMeta?.controllerId || '',
+        controllerName: ms.controllerName || stageMeta?.controllerName || '',
+        date: ms.date || linkedComp.date || '',
+        reportingTime: ms.reportingTime || startTime || '',
+        startingTime: startTime,
+        endingTime: endTime,
+        timeDisplay,
+        status: ms.status || 'Scheduled',
+        programmeType: progType,
+        classification: progType === 'On Stage' ? 'ON STAGE' : 'OFF STAGE',
+        scheduleSource: 'programmeSchedules'
+      };
+
+      if (filters.date && filters.date !== 'all' && String(syntheticSchedule.date) !== String(filters.date)) return;
+      if (filters.search && String(filters.search).trim() !== '') {
+        const q = String(filters.search).trim().toLowerCase();
+        const hay = `${syntheticSchedule.programmeName} ${syntheticSchedule.programmeCode} ${syntheticSchedule.stageName} ${syntheticSchedule.date}`.toLowerCase();
+        if (!hay.includes(q)) return;
+      }
+
+      mergedMap.set(dedupeKey, syntheticSchedule);
+    });
+
+    let combined = Array.from(mergedMap.values());
+
+    const pTypeFilter = String(filters.programmeType || 'all').trim().toLowerCase();
+    if (pTypeFilter && pTypeFilter !== 'all') {
+      combined = combined.filter(s => String(s.programmeType || '').toLowerCase() === pTypeFilter);
+    }
+
+    combined.sort((a, b) => {
+      const da = Date.parse(a.date || '') || 0;
+      const db = Date.parse(b.date || '') || 0;
+      if (da !== db) return da - db;
+      const ta = String(a.startingTime || a.reportingTime || '');
+      const tb = String(b.startingTime || b.reportingTime || '');
+      if (ta !== tb) return ta.localeCompare(tb);
+      return String(a.programmeCode || '').localeCompare(String(b.programmeCode || ''));
+    });
+
+    return combined;
+  }
+
+  _findStageScheduleForAttendance(scheduleOrProgrammeId, actorSession = null) {
+    const key = String(scheduleOrProgrammeId || '').trim();
+    if (!key) return null;
+    const matchFn = (s) =>
+      s && (s.id === key || s.programmeId === key || s.assignmentId === key || s.programmeCode === key);
+
+    const offMatch = (this.data.offStageSchedules || []).find(matchFn);
+    if (offMatch) {
+      const pt = this._normalizeScheduleProgrammeType(offMatch, 'Off Stage');
+      return { ...offMatch, programmeType: pt, classification: pt === 'On Stage' ? 'ON STAGE' : 'OFF STAGE', scheduleSource: 'offStageSchedules' };
+    }
+
+    const onMatch = (this.data.onStageSchedules || []).find(matchFn);
+    if (onMatch) {
+      const pt = this._normalizeScheduleProgrammeType(onMatch, 'On Stage');
+      return { ...onMatch, programmeType: pt, classification: pt === 'On Stage' ? 'ON STAGE' : 'OFF STAGE', scheduleSource: 'onStageSchedules' };
+    }
+
+    try {
+      const all = this.getStageAttendanceSchedules({}, actorSession);
+      return all.find(matchFn) || null;
+    } catch {
+      return null;
+    }
+  }
+
   _getStageSchedulesFromKey(listKey, filters = {}, actorSession = null) {
     const actor = actorSession ? this._resolveOffStageActor(actorSession) : { isAdminOrConvener: true, isStageController: false, stageId: '' };
     if (!actor.isAdminOrConvener && !actor.isStageController) {
@@ -20263,12 +20467,9 @@ class FestivalStore {
   }
 
   getOffStageProgrammeAttendanceSheet(scheduleOrProgrammeId, actorSession = null) {
-    const key = String(scheduleOrProgrammeId || '').trim();
-    const schedule = (this.data.offStageSchedules || []).find(
-      s => s.id === key || s.programmeId === key || s.assignmentId === key || s.programmeCode === key
-    );
+    const schedule = this._findStageScheduleForAttendance(scheduleOrProgrammeId, actorSession);
     if (!schedule) {
-      throw new Error('Scheduled Off Stage programme not found.');
+      throw new Error('Scheduled programme not found.');
     }
 
     this._assertOffStageAccess(schedule.stageId, actorSession);
@@ -20380,11 +20581,9 @@ class FestivalStore {
     actorSession = null
   ) {
     const key = String(scheduleId || programmeId || '').trim();
-    const schedule = (this.data.offStageSchedules || []).find(
-      s => s.id === key || s.programmeId === key || s.assignmentId === key || s.programmeCode === key
-    );
+    const schedule = this._findStageScheduleForAttendance(key, actorSession);
     if (!schedule) {
-      throw new Error('Scheduled Off Stage programme not found.');
+      throw new Error('Scheduled programme not found.');
     }
 
     const actor = this._assertOffStageAccess(schedule.stageId, actorSession);
@@ -20556,10 +20755,13 @@ class FestivalStore {
       this.data.offStageAttendance.push(nextDoc);
     }
 
-    if (submitFinal && schedule.status === 'Scheduled') {
-      schedule.status = 'Completed';
-      schedule.updatedAt = now;
-      syncOffStageScheduleToFirebase(schedule).catch(() => {});
+    if (submitFinal && schedule.scheduleSource === 'offStageSchedules' && schedule.status === 'Scheduled') {
+      const rawOff = (this.data.offStageSchedules || []).find(s => s.id === schedule.id);
+      if (rawOff) {
+        rawOff.status = 'Completed';
+        rawOff.updatedAt = now;
+        syncOffStageScheduleToFirebase(rawOff).catch(() => {});
+      }
     }
 
     syncOffStageAttendanceToFirebase(nextDoc).then((res) => {
@@ -20726,16 +20928,29 @@ class FestivalStore {
   }
 
   getOffStageAttendanceOverview(filters = {}, actorSession = null) {
-    const schedules = this.getOffStageSchedules(
-      {
-        stageId: filters.stageId,
-        date: filters.date,
-        programmeId: filters.programmeId,
-        controllerId: filters.controllerId,
-        search: filters.search
-      },
-      actorSession
-    );
+    const useAllTypes = filters.includeOnStage === true || Boolean(filters.programmeType);
+    const schedules = useAllTypes
+      ? this.getStageAttendanceSchedules(
+          {
+            stageId: filters.stageId,
+            date: filters.date,
+            programmeId: filters.programmeId,
+            controllerId: filters.controllerId,
+            search: filters.search,
+            programmeType: filters.programmeType || 'all'
+          },
+          actorSession
+        )
+      : this.getOffStageSchedules(
+          {
+            stageId: filters.stageId,
+            date: filters.date,
+            programmeId: filters.programmeId,
+            controllerId: filters.controllerId,
+            search: filters.search
+          },
+          actorSession
+        );
 
     const rawTeamFilter = String(filters.teamId || filters.team || 'all').trim();
     const normTeamFilter = rawTeamFilter === 'all' || !rawTeamFilter

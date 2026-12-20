@@ -34,7 +34,7 @@ export default function StageControllerLayout({
     { id: 'dashboard', name: 'Stage Dashboard', icon: LayoutDashboard },
     { id: 'schedule', name: 'Stage Schedule', icon: CalendarDays },
     { id: 'competitions', name: 'Stage Competitions', icon: Trophy },
-    { id: 'attendance', name: 'Off Stage Attendance', icon: ClipboardCheck, highlight: true },
+    { id: 'attendance', name: 'Stage Attendance', icon: ClipboardCheck, highlight: true },
     { id: 'codes', name: 'Participant Code Letters', icon: Hash },
     { id: 'draw', name: 'Scratch Card Draw', icon: Sparkles, highlight: true },
     { id: 'display', name: 'Live Stage Display (LED)', icon: Tv, highlight: true, isDisplay: true },
@@ -198,7 +198,7 @@ export default function StageControllerLayout({
                   : currentTab === 'competitions'
                   ? 'Stage Competition Management'
                   : currentTab === 'attendance'
-                  ? 'Off Stage Participant Attendance & PDF Reports'
+                  ? 'Stage Participant Attendance (On Stage & Off Stage)'
                   : currentTab === 'codes'
                   ? 'Participant Code Letter Management'
                   : currentTab === 'draw'

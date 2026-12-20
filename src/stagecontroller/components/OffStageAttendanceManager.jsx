@@ -74,6 +74,7 @@ export default function OffStageAttendanceManager({
   );
 
   // Filters for Scheduled Programme Listing
+  const [programmeTypeFilter, setProgrammeTypeFilter] = useState('all'); // 'all' | 'On Stage' | 'Off Stage'
   const [selectedDate, setSelectedDate] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -120,7 +121,7 @@ export default function OffStageAttendanceManager({
     if (!stageId) return;
     try {
       const res = festivalStore.getOffStageAttendanceOverview(
-        { stageId, date: selectedDate },
+        { stageId, date: selectedDate, includeOnStage: true, programmeType: programmeTypeFilter },
         actorSession
       );
       setOverview(res);
@@ -135,22 +136,31 @@ export default function OffStageAttendanceManager({
     const unsub = festivalStore.subscribe(loadAttendanceData);
     return () => unsub();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stageId, selectedDate]);
+  }, [stageId, selectedDate, programmeTypeFilter]);
 
-  // All scheduled programmes assigned strictly to this Stage Controller's stage
+  // All scheduled programmes (On Stage + Off Stage) assigned strictly to this Stage Controller's stage
   const allStageSchedules = useMemo(() => {
     if (!stageId) return [];
     try {
-      return festivalStore.getOffStageSchedules({ stageId }, actorSession) || [];
+      return festivalStore.getStageAttendanceSchedules({ stageId }, actorSession) || [];
     } catch {
       return [];
     }
   }, [stageId, actorSession, overview]);
 
-  const availableDates = useMemo(() => {
-    const set = new Set(allStageSchedules.map((s) => s.date).filter(Boolean));
-    return Array.from(set);
+  const typeCounts = useMemo(() => {
+    const onStage = allStageSchedules.filter((s) => String(s.programmeType || '').toLowerCase() === 'on stage').length;
+    const offStage = allStageSchedules.filter((s) => String(s.programmeType || '').toLowerCase() !== 'on stage').length;
+    return { all: allStageSchedules.length, onStage, offStage };
   }, [allStageSchedules]);
+
+  const availableDates = useMemo(() => {
+    const relevant = programmeTypeFilter === 'all'
+      ? allStageSchedules
+      : allStageSchedules.filter((s) => String(s.programmeType || '').toLowerCase() === programmeTypeFilter.toLowerCase());
+    const set = new Set(relevant.map((s) => s.date).filter(Boolean));
+    return Array.from(set);
+  }, [allStageSchedules, programmeTypeFilter]);
 
   // Filter programme cards by search query
   const filteredSheets = useMemo(() => {
@@ -162,21 +172,22 @@ export default function OffStageAttendanceManager({
       return (
         String(sc.programmeName || '').toLowerCase().includes(q) ||
         String(sc.programmeCode || '').toLowerCase().includes(q) ||
+        String(sc.programmeType || '').toLowerCase().includes(q) ||
         String(sc.stageName || sc.venue || '').toLowerCase().includes(q) ||
         String(sc.date || '').toLowerCase().includes(q)
       );
     });
   }, [overview.sheets, searchQuery]);
 
-  // Summary KPIs across assigned scheduled programmes
+  // Summary KPIs dynamically updated according to selected filters
   const programmeStats = useMemo(() => {
-    const sheets = overview.sheets || [];
+    const sheets = filteredSheets;
     const total = sheets.length;
     const submitted = sheets.filter((s) => s.status === 'Submitted' || s.status === 'Verified').length;
     const saved = sheets.filter((s) => s.status === 'Saved' || s.status === 'Reopened').length;
     const pending = Math.max(0, total - submitted - saved);
     return { total, submitted, saved, pending };
-  }, [overview.sheets]);
+  }, [filteredSheets]);
 
   const activeSheet = useMemo(() => {
     if (!selectedScheduleId) return null;
@@ -428,7 +439,10 @@ export default function OffStageAttendanceManager({
           date: activeSheet.schedule?.date
         };
       } else if (mode === 'stage') {
-        const res = festivalStore.getOffStageAttendanceOverview({ stageId }, actorSession);
+        const res = festivalStore.getOffStageAttendanceOverview(
+          { stageId, includeOnStage: true, programmeType: programmeTypeFilter },
+          actorSession
+        );
         targetSheets = res.sheets || [];
       } else if (mode === 'date') {
         const dateToExport =
@@ -436,7 +450,7 @@ export default function OffStageAttendanceManager({
             ? selectedDate
             : activeSheet?.schedule?.date || availableDates[0] || 'all';
         const res = festivalStore.getOffStageAttendanceOverview(
-          { stageId, date: dateToExport },
+          { stageId, date: dateToExport, includeOnStage: true, programmeType: programmeTypeFilter },
           actorSession
         );
         targetSheets = res.sheets || [];
@@ -520,8 +534,8 @@ export default function OffStageAttendanceManager({
                   Scheduled Programmes Attendance
                 </h2>
                 <p className="text-xs text-[#F7F3E9]/85">
-                  Stage: <strong>{stageInfo?.name || session?.stageName || stageId}</strong> · Controller:{' '}
-                  <strong>{actorSession.name}</strong> · Showing only scheduled programmes assigned to your stage.
+                  Stage: <strong>{stageInfo?.stageName || stageInfo?.name || session?.stageName || stageId}</strong> · Controller:{' '}
+                  <strong>{actorSession.name}</strong> · Showing all scheduled On Stage &amp; Off Stage programmes assigned to your stage.
                 </p>
               </div>
 
@@ -589,9 +603,48 @@ export default function OffStageAttendanceManager({
             </div>
           </div>
 
-          {/* Date Filter Pills + Programme Search Bar */}
-          <div className="rounded-2xl bg-[#F7F3E9] border border-[#A91F35]/15 p-3.5 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div className="flex items-center gap-1.5 flex-wrap">
+          {/* Programme Type Filters (All / On Stage / Off Stage) + Date Filter Pills + Search */}
+          <div className="rounded-2xl bg-[#F7F3E9] border border-[#A91F35]/15 p-3.5 sm:p-4 space-y-3">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {[
+                  { id: 'all', label: `All Programmes (${typeCounts.all})` },
+                  { id: 'On Stage', label: `On Stage (${typeCounts.onStage})` },
+                  { id: 'Off Stage', label: `Off Stage (${typeCounts.offStage})` }
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setProgrammeTypeFilter(opt.id);
+                      setSelectedDate('all');
+                    }}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition-colors cursor-pointer ${
+                      programmeTypeFilter === opt.id
+                        ? opt.id === 'On Stage'
+                          ? 'bg-[#E6A916] text-[#4B0B16] shadow-2xs'
+                          : 'bg-[#A91F35] text-white shadow-2xs'
+                        : 'bg-white text-stone-700 border border-stone-200 hover:border-[#A91F35]/40'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative w-full md:w-72">
+                <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search programme name or code..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-stone-200 text-xs font-medium text-stone-800 focus:outline-none focus:border-[#A91F35]"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 flex-wrap pt-2 border-t border-[#A91F35]/10">
               <button
                 type="button"
                 onClick={() => setSelectedDate('all')}
@@ -601,7 +654,7 @@ export default function OffStageAttendanceManager({
                     : 'bg-white text-stone-700 border border-stone-200 hover:border-[#A91F35]/40'
                 }`}
               >
-                All Dates ({allStageSchedules.length})
+                All Dates ({programmeTypeFilter === 'all' ? typeCounts.all : programmeTypeFilter === 'On Stage' ? typeCounts.onStage : typeCounts.offStage})
               </button>
               {availableDates.map((d) => (
                 <button
@@ -617,17 +670,6 @@ export default function OffStageAttendanceManager({
                   {d}
                 </button>
               ))}
-            </div>
-
-            <div className="relative w-full md:w-72">
-              <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search programme name or code..."
-                className="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-stone-200 text-xs font-medium text-stone-800 focus:outline-none focus:border-[#A91F35]"
-              />
             </div>
           </div>
 
@@ -662,10 +704,21 @@ export default function OffStageAttendanceManager({
                   >
                     <div className="space-y-3">
                       <div className="flex items-start justify-between gap-2">
-                        <span className="font-mono text-[11px] font-extrabold px-2.5 py-0.5 rounded-lg bg-[#F7F3E9] text-[#A91F35] border border-[#A91F35]/15">
-                          {sc.programmeCode || 'OFF-STG'}
-                        </span>
-                        <span className={`text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${badgeCls}`}>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-mono text-[11px] font-extrabold px-2.5 py-0.5 rounded-lg bg-[#F7F3E9] text-[#A91F35] border border-[#A91F35]/15">
+                            {sc.programmeCode || 'PRG'}
+                          </span>
+                          <span
+                            className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-lg border ${
+                              String(sc.programmeType || '').toLowerCase() === 'on stage'
+                                ? 'bg-[#E6A916]/20 text-[#7A4F00] border-[#E6A916]/50'
+                                : 'bg-stone-100 text-stone-700 border-stone-200'
+                            }`}
+                          >
+                            {sc.programmeType === 'On Stage' ? 'On Stage' : 'Off Stage'}
+                          </span>
+                        </div>
+                        <span className={`text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full border shrink-0 ${badgeCls}`}>
                           {status}
                         </span>
                       </div>
