@@ -1,6 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { AnimatePresence } from 'framer-motion';
-import PageLoader from './components/PageLoader';
 import Navbar from './components/Navbar';
 import CinematicHero from './components/CinematicHero';
 import AboutSection from './components/AboutSection';
@@ -318,11 +316,6 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F7F3E9] text-[#1c1917] selection:bg-[#A91F35] selection:text-white font-sans overflow-x-hidden">
-      {/* Page Loader */}
-      <AnimatePresence>
-        {loading && <PageLoader onFinish={() => setLoading(false)} />}
-      </AnimatePresence>
-
       {/* Navigation */}
       <Navbar
         lang={lang}
