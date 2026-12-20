@@ -188,8 +188,17 @@ export default function ResultsPage({
     } catch {}
     try {
       unsubFirebasePublished = subscribeToPublishedResults((fbPublished) => {
-        if (Array.isArray(fbPublished) && fbPublished.length > 0) {
-          setResultsList(fbPublished.map(normalizePublishedResultItem).filter(Boolean));
+        if (Array.isArray(fbPublished)) {
+          const genuinelyPublished = fbPublished.filter((item) => {
+            if (!item) return false;
+            if (item.isPublished === false) return false;
+            const st = String(item.status || '').trim().toLowerCase();
+            if (['unpublished', 'verified', 'approved', 'draft', 'pending', 'correction required', 'cancelled', 'reverted'].includes(st)) {
+              return false;
+            }
+            return item.isPublished === true || item.isOfficialPublished === true || st === 'published' || st === 'officially published';
+          });
+          setResultsList(genuinelyPublished.map(normalizePublishedResultItem).filter(Boolean));
           setStoreRev((r) => r + 1);
         }
       });
