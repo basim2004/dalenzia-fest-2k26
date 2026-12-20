@@ -55,8 +55,17 @@ function normalizePublicTeamName(rawName, teamId = '') {
   return rawName ? String(rawName).trim() : '-';
 }
 
+function isGenuinelyPublishedResult(raw) {
+  if (!raw || typeof raw !== 'object') return false;
+  if (raw.isPublished === false || raw.isOfficialPublished === false) return false;
+  const st = String(raw.status || '').trim().toLowerCase();
+  const nonPublished = ['unpublished', 'verified', 'approved', 'draft', 'pending', 'correction required', 'cancelled', 'reverted'];
+  if (nonPublished.includes(st)) return false;
+  return raw.isPublished === true || raw.isOfficialPublished === true || st === 'published' || st === 'officially published';
+}
+
 function normalizePublishedResultItem(raw) {
-  if (!raw || typeof raw !== 'object') return null;
+  if (!isGenuinelyPublishedResult(raw)) return null;
 
   const existingPositions = Array.isArray(raw.positions) ? raw.positions : null;
   const derivedPositions = existingPositions
@@ -189,16 +198,11 @@ export default function ResultsPage({
     try {
       unsubFirebasePublished = subscribeToPublishedResults((fbPublished) => {
         if (Array.isArray(fbPublished)) {
-          const genuinelyPublished = fbPublished.filter((item) => {
-            if (!item) return false;
-            if (item.isPublished === false) return false;
-            const st = String(item.status || '').trim().toLowerCase();
-            if (['unpublished', 'verified', 'approved', 'draft', 'pending', 'correction required', 'cancelled', 'reverted'].includes(st)) {
-              return false;
-            }
-            return item.isPublished === true || item.isOfficialPublished === true || st === 'published' || st === 'officially published';
-          });
-          setResultsList(genuinelyPublished.map(normalizePublishedResultItem).filter(Boolean));
+          const genuinelyPublished = fbPublished
+            .filter(isGenuinelyPublishedResult)
+            .map(normalizePublishedResultItem)
+            .filter(Boolean);
+          setResultsList(genuinelyPublished);
           setStoreRev((r) => r + 1);
         }
       });
