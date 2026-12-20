@@ -49,7 +49,7 @@ export default function ThemeLogoParticleMatrix({ className = '' }) {
         img.src = src;
       });
 
-    const buildParticles = (dalenziaImg, nuevaImg, width, height) => {
+    const buildParticles = (nuevaImg, width, height) => {
       const off = document.createElement('canvas');
       off.width = Math.max(320, Math.floor(width));
       off.height = Math.max(220, Math.floor(height));
@@ -57,67 +57,46 @@ export default function ThemeLogoParticleMatrix({ className = '' }) {
       octx.clearRect(0, 0, off.width, off.height);
 
       const isSmall = off.width < 560;
-      const topZoneH = off.height * 0.48;
-      const botZoneH = off.height * 0.34;
       const padX = isSmall ? 24 : 72;
+      const padY = isSmall ? 20 : 32;
       const maxDrawW = off.width - padX * 2;
+      const maxDrawH = off.height - padY * 2;
 
-      // Draw official DALENZIA logo in upper center
-      if (dalenziaImg && dalenziaImg.width > 0) {
-        const scale = Math.min(maxDrawW * 0.72 / dalenziaImg.width, (topZoneH * 0.85) / dalenziaImg.height);
-        const dw = dalenziaImg.width * scale;
-        const dh = dalenziaImg.height * scale;
-        const dx = (off.width - dw) / 2;
-        const dy = off.height * 0.08 + (topZoneH - dh) / 2;
-        octx.drawImage(dalenziaImg, dx, dy, dw, dh);
-      } else {
-        octx.fillStyle = '#A91F35';
-        octx.font = `900 ${isSmall ? 46 : 78}px Georgia, serif`;
-        octx.textAlign = 'center';
-        octx.textBaseline = 'middle';
-        octx.fillText('DALENZIA 2K26', off.width / 2, off.height * 0.34);
-      }
-
-      // Draw official NUEVA ERA theme logo in lower center
+      // Draw ONLY the official NUEVA ERA theme logo large & centered
       if (nuevaImg && nuevaImg.width > 0) {
-        const scale = Math.min(maxDrawW * 0.62 / nuevaImg.width, (botZoneH * 0.85) / nuevaImg.height);
+        const scale = Math.min(maxDrawW / nuevaImg.width, maxDrawH / nuevaImg.height);
         const dw = nuevaImg.width * scale;
         const dh = nuevaImg.height * scale;
         const dx = (off.width - dw) / 2;
-        const dy = off.height * 0.56 + (botZoneH - dh) / 2;
+        const dy = (off.height - dh) / 2;
         octx.drawImage(nuevaImg, dx, dy, dw, dh);
       } else {
-        octx.fillStyle = '#E6A916';
-        octx.font = `900 ${isSmall ? 24 : 38}px monospace`;
+        octx.fillStyle = '#A91F35';
+        octx.font = `900 ${isSmall ? 46 : 82}px Georgia, serif`;
         octx.textAlign = 'center';
         octx.textBaseline = 'middle';
-        octx.fillText('NUEVA ERA', off.width / 2, off.height * 0.74);
+        octx.fillText('NUEVA ERA', off.width / 2, off.height / 2);
       }
 
       const imgData = octx.getImageData(0, 0, off.width, off.height).data;
       const gap = isSmall ? 5 : 6;
-      const size = isSmall ? 3.4 : 4.2;
+      const size = isSmall ? 3.5 : 4.4;
       const particles = [];
 
       for (let y = 0; y < off.height; y += gap) {
         for (let x = 0; x < off.width; x += gap) {
           const i = (y * off.width + x) * 4;
           const a = imgData[i + 3];
-          if (a < 110) continue;
+          if (a < 100) continue;
 
           const r = imgData[i];
           const g = imgData[i + 1];
           const b = imgData[i + 2];
 
-          // Skip near-white background pixels if any exist in PNG edges
-          if (r > 242 && g > 242 && b > 242) continue;
+          // Skip near-white background pixels
+          if (r > 240 && g > 240 && b > 240) continue;
 
-          // Map bright/very light pixels cleanly into DALENZIA crimson/gold so contrast on white card is sharp
-          let color = `rgb(${r}, ${g}, ${b})`;
-          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-          if (lum > 215) {
-            color = y > off.height * 0.54 ? '#C98A06' : '#A91F35';
-          }
+          const color = `rgb(${r}, ${g}, ${b})`;
 
           particles.push({
             tx: x,
@@ -137,14 +116,10 @@ export default function ThemeLogoParticleMatrix({ className = '' }) {
       return particles;
     };
 
-    let dalenziaImg = null;
     let nuevaImg = null;
 
     const init = async () => {
-      [dalenziaImg, nuevaImg] = await Promise.all([
-        loadImage('/assets/dalenzia_fest_logo.png'),
-        loadImage('/assets/nueva_era_logo.png')
-      ]);
+      nuevaImg = await loadImage('/assets/nueva_era_logo.png');
       if (cancelled) return;
 
       const resizeAndBuild = () => {
@@ -153,7 +128,7 @@ export default function ThemeLogoParticleMatrix({ className = '' }) {
         if (!container || !canvas) return;
         const rect = container.getBoundingClientRect();
         const width = Math.max(300, Math.floor(rect.width));
-        const height = width < 640 ? 250 : 340;
+        const height = width < 640 ? 220 : 320;
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
         canvas.width = width * dpr;
@@ -165,7 +140,7 @@ export default function ThemeLogoParticleMatrix({ className = '' }) {
         st.width = width;
         st.height = height;
         st.dpr = dpr;
-        st.particles = buildParticles(dalenziaImg, nuevaImg, width, height);
+        st.particles = buildParticles(nuevaImg, width, height);
         setIsReady(true);
       };
 
@@ -314,7 +289,7 @@ export default function ThemeLogoParticleMatrix({ className = '' }) {
       {/* Bottom Interactive Control Bar (matching 8-bit matrix aesthetic) */}
       <div className="px-4 sm:px-6 py-3 bg-[#FAF7F0] border-t border-[#A91F35]/15 flex flex-wrap items-center justify-between gap-3">
         <div className="text-[10px] sm:text-[11px] font-mono font-bold tracking-[0.16em] text-stone-600 uppercase">
-          8-BIT DALENZIA NUEVA ERA MATRIX • GRAVITY + MAGNETIC SNAP
+          8-BIT NUEVA ERA MATRIX • GRAVITY + MAGNETIC SNAP
         </div>
         <button
           type="button"
