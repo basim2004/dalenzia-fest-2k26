@@ -461,23 +461,27 @@ export default function JudgePortal({ onNavigatePublic }) {
 
     let scoresPayload = [];
     if (isGeneral) {
-      scoresPayload = candidateList.map(t => {
-        const key = t.entryKey || t.teamId;
-        const pScores = markSheetForm[key] || markSheetForm[t.teamId] || {};
+      scoresPayload = candidateList.map((t, idx) => {
+        const resolvedEntryIndex = Number(t.entryIndex || (idx + 1));
+        const key = t.entryKey || `${t.teamId}::${resolvedEntryIndex}`;
+        const pScores = markSheetForm[key] || (resolvedEntryIndex === 1 ? markSheetForm[t.teamId] : null) || {};
         const criteriaMarks = {};
         evalCriteria.forEach(cr => {
           criteriaMarks[cr.id] = pScores[cr.id] || 0;
         });
-        const total = calculateParticipantTotal(key, evalCriteria) || calculateParticipantTotal(t.teamId, evalCriteria);
+        const total = calculateParticipantTotal(key, evalCriteria) || (resolvedEntryIndex === 1 ? calculateParticipantTotal(t.teamId, evalCriteria) : 0);
+        const grpLabel = t.groupLabel || (resolvedEntryIndex === 2 ? 'Group B' : 'Group A');
         return {
           studentId: null,
           isTeamEntry: true,
           isGroupEntry: true,
+          entryId: key,
           teamId: t.teamId,
           teamName: t.teamName,
-          entryIndex: 1,
-          entryLabel: t.name,
-          name: t.teamName,
+          entryIndex: resolvedEntryIndex,
+          groupLabel: grpLabel,
+          entryLabel: t.name || `${t.teamName} — ${grpLabel}`,
+          name: t.name || `${t.teamName} — ${grpLabel}`,
           leaderStudentId: t.leaderStudentId || null,
           leaderName: t.leaderName || null,
           leaderChestNo: t.leaderChestNo || null,
@@ -1878,7 +1882,7 @@ export default function JudgePortal({ onNavigatePublic }) {
                                 setSelectedCompForMarkEntry(ev.competitionId);
                                 const preloaded = {};
                                 (ev.scores || []).forEach(sc => {
-                                  const key = sc.studentId || sc.teamId;
+                                  const key = sc.entryId || sc.studentId || (sc.teamId ? `${sc.teamId}::${sc.entryIndex || 1}` : null);
                                   if (key) {
                                     preloaded[key] = {
                                       ...(sc.criteriaMarks || {}),
