@@ -3922,7 +3922,7 @@ class FestivalStore {
       existing.reopenedBy = null;
     } else {
       existing = {
-        id: `EVAL-${assignment.competitionId}-${judgeId}-${Date.now().toString().slice(-5)}`,
+        id: `EVAL-${assignment.competitionId}-${judgeId}-S${assignment.scoringSessionNumber || 1}`,
         assignmentId: assignment.id,
         competitionId: assignment.competitionId,
         competitionCode: assignment.competitionCode,

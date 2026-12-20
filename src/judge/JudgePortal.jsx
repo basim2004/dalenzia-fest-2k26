@@ -178,10 +178,25 @@ export default function JudgePortal({ onNavigatePublic }) {
     return festivalStore.getJudgeAssignedCompetitionsEnriched(currentJudgeId);
   }, [storeData?.programmeAssignments, storeData?.offStageSchedules, storeData?.programmeSchedules, storeData?.offStageAttendance, storeData?.submittedEvaluations, currentJudgeId]);
 
-  // My submitted evaluations (active session only)
+  // My submitted evaluations (active session only, deduplicated per competition+session keeping latest)
   const mySubmittedEvaluations = useMemo(() => {
-    return (storeData?.submittedEvaluations || []).filter(e =>
+    const raw = (storeData?.submittedEvaluations || []).filter(e =>
       e && e.judgeId === currentJudgeId && e.sessionCancelled !== true && String(e.status || '').toLowerCase() !== 'cancelled'
+    );
+    const byComp = new Map();
+    raw.forEach((ev) => {
+      const k = `${ev.competitionId || ev.assignmentId || ev.id}::S${ev.sessionNumber || 1}`;
+      const prev = byComp.get(k);
+      if (!prev) {
+        byComp.set(k, ev);
+      } else {
+        const prevTs = Date.parse(prev.submittedAt || '') || 0;
+        const curTs = Date.parse(ev.submittedAt || '') || 0;
+        if (curTs >= prevTs) byComp.set(k, ev);
+      }
+    });
+    return Array.from(byComp.values()).sort(
+      (a, b) => (Date.parse(b.submittedAt || '') || 0) - (Date.parse(a.submittedAt || '') || 0)
     );
   }, [storeData?.submittedEvaluations, currentJudgeId]);
 
@@ -1914,7 +1929,7 @@ export default function JudgePortal({ onNavigatePublic }) {
                             <tbody className="divide-y divide-stone-100 text-stone-800">
                               {(ev.scores || []).map((sc, idx) => (
                                 <tr key={idx}>
-                                  <td className="py-2 px-3 font-mono font-bold text-[#A91F35]">{sc.chestNo || sc.teamId}</td>
+                                  <td className="py-2 px-3 font-mono font-bold text-[#A91F35]">{sc.chestNo || sc.groupLabel || sc.teamId}</td>
                                   <td className="py-2 px-3 font-bold">{sc.name}</td>
                                   {ev.type !== 'General' && <td className="py-2 px-3 text-stone-600">{sc.teamName}</td>}
                                   <td className="py-2 px-3 text-center font-black text-[#A91F35] font-mono">
