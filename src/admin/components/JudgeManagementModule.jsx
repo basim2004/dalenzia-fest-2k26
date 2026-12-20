@@ -61,6 +61,7 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
 
   // Modals state
   const [isAddJudgeModalOpen, setIsAddJudgeModalOpen] = useState(false);
+  const [editingJudgeId, setEditingJudgeId] = useState(null);
   const [selectedJudgeProfile, setSelectedJudgeProfile] = useState(null);
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
   const [selectedAssignmentForModal, setSelectedAssignmentForModal] = useState(null);
@@ -222,7 +223,38 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
     });
   };
 
-  // Handle Add Judge
+  // Open Add Judge Modal (reset edit state)
+  const openAddJudgeModal = () => {
+    setEditingJudgeId(null);
+    setNewJudgeForm({
+      name: '',
+      designation: '',
+      institution: '',
+      phone: '',
+      email: '',
+      qualification: '',
+      password: 'judge' + Math.floor(1000 + Math.random() * 9000)
+    });
+    setIsAddJudgeModalOpen(true);
+  };
+
+  // Open Edit Judge Modal
+  const openEditJudgeModal = (judge) => {
+    if (!judge) return;
+    setEditingJudgeId(judge.id);
+    setNewJudgeForm({
+      name: judge.name || '',
+      designation: judge.designation || '',
+      institution: judge.institution || '',
+      phone: judge.phone || '',
+      email: judge.email || '',
+      qualification: judge.qualification || '',
+      password: ''
+    });
+    setIsAddJudgeModalOpen(true);
+  };
+
+  // Handle Add / Edit Judge
   const handleAddJudgeSubmit = (e) => {
     e.preventDefault();
     if (!newJudgeForm.name || !newJudgeForm.email) {
@@ -230,19 +262,38 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
       return;
     }
     try {
-      const res = festivalStore.addJudge(newJudgeForm);
-      refreshState();
-      setIsAddJudgeModalOpen(false);
-      setNewJudgeForm({
-        name: '',
-        designation: '',
-        institution: '',
-        phone: '',
-        email: '',
-        qualification: '',
-        password: 'judge' + Math.floor(1000 + Math.random() * 9000)
-      });
-      showToast(`Judge ${res.judge.name} (${res.judge.id}) added with active credentials!`);
+      if (editingJudgeId) {
+        const updatePayload = {
+          name: newJudgeForm.name.trim(),
+          designation: newJudgeForm.designation.trim(),
+          institution: newJudgeForm.institution.trim(),
+          phone: newJudgeForm.phone.trim(),
+          email: newJudgeForm.email.trim(),
+          qualification: newJudgeForm.qualification.trim()
+        };
+        if (newJudgeForm.password && newJudgeForm.password.trim()) {
+          updatePayload.password = newJudgeForm.password.trim();
+        }
+        festivalStore.updateJudge(editingJudgeId, updatePayload);
+        refreshState();
+        setIsAddJudgeModalOpen(false);
+        setEditingJudgeId(null);
+        showToast(`Judge ${updatePayload.name} (${editingJudgeId}) updated & synced to Firebase!`);
+      } else {
+        const res = festivalStore.addJudge(newJudgeForm);
+        refreshState();
+        setIsAddJudgeModalOpen(false);
+        setNewJudgeForm({
+          name: '',
+          designation: '',
+          institution: '',
+          phone: '',
+          email: '',
+          qualification: '',
+          password: 'judge' + Math.floor(1000 + Math.random() * 9000)
+        });
+        showToast(`Judge ${res.judge.name} (${res.judge.id}) added with active credentials!`);
+      }
     } catch (err) {
       alert(err.message);
     }
@@ -457,7 +508,7 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
             </a>
 
             <button
-              onClick={() => setIsAddJudgeModalOpen(true)}
+              onClick={openAddJudgeModal}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] transition-all shadow-md active:scale-95"
             >
               <Plus className="w-4 h-4 text-[#E6A916]" />
@@ -782,7 +833,7 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
               </div>
 
               <button
-                onClick={() => setIsAddJudgeModalOpen(true)}
+                onClick={openAddJudgeModal}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] transition-all shadow-sm"
               >
                 <Plus className="w-3.5 h-3.5 text-[#E6A916]" />
@@ -871,6 +922,14 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
 
                       <td className="py-3.5 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => openEditJudgeModal(judge)}
+                            title="Edit Judge Details"
+                            className="p-1.5 rounded-lg text-stone-500 hover:bg-[#F7F3E9] hover:text-[#A91F35] transition-all cursor-pointer"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+
                           <button
                             onClick={() => setSelectedJudgeProfile(judge)}
                             title="View Judge Profile"
@@ -1573,15 +1632,22 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
               <div className="flex items-center justify-between border-b border-stone-100 pb-3">
                 <div className="flex items-center gap-2.5">
                   <div className="w-9 h-9 rounded-xl bg-[#A91F35] text-white flex items-center justify-center">
-                    <Plus className="w-5 h-5 text-[#E6A916]" />
+                    {editingJudgeId ? <Edit2 className="w-4 h-4 text-[#E6A916]" /> : <Plus className="w-5 h-5 text-[#E6A916]" />}
                   </div>
                   <div>
-                    <h3 className="text-base font-bold text-stone-900 font-serif">Add New Judge & Create Account</h3>
-                    <p className="text-xs text-stone-500">Auto-generated ID & secure credential provisioning</p>
+                    <h3 className="text-base font-bold text-stone-900 font-serif">
+                      {editingJudgeId ? `Edit Judge Profile (${editingJudgeId})` : 'Add New Judge & Create Account'}
+                    </h3>
+                    <p className="text-xs text-stone-500">
+                      {editingJudgeId ? 'Update judge details and sync across all devices' : 'Auto-generated ID & secure credential provisioning'}
+                    </p>
                   </div>
                 </div>
                 <button
-                  onClick={() => setIsAddJudgeModalOpen(false)}
+                  onClick={() => {
+                    setIsAddJudgeModalOpen(false);
+                    setEditingJudgeId(null);
+                  }}
                   className="p-1 rounded-lg text-stone-400 hover:bg-stone-100"
                 >
                   <X className="w-5 h-5" />
@@ -1661,26 +1727,42 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
                   />
                 </div>
 
-                <div className="p-3 rounded-xl bg-[#F7F3E9] border border-[#E6A916]/40 text-stone-700">
-                  <div className="text-[11px] font-bold text-[#A91F35] mb-0.5">Secure Login Provisioning</div>
-                  <div className="text-[11px] text-stone-600">
-                    A secure password invitation will be dispatched to <strong>{newJudgeForm.email || 'the provided email'}</strong> upon submission.
+                {editingJudgeId ? (
+                  <div>
+                    <label className="block font-bold text-stone-700 mb-1">Update Password (Optional)</label>
+                    <input
+                      type="text"
+                      placeholder="Leave blank to keep existing password"
+                      value={newJudgeForm.password || ''}
+                      onChange={(e) => setNewJudgeForm({ ...newJudgeForm, password: e.target.value })}
+                      className="w-full px-3.5 py-2 rounded-xl border border-stone-200 focus:outline-none focus:border-[#A91F35]"
+                    />
                   </div>
-                </div>
+                ) : (
+                  <div className="p-3 rounded-xl bg-[#F7F3E9] border border-[#E6A916]/40 text-stone-700">
+                    <div className="text-[11px] font-bold text-[#A91F35] mb-0.5">Secure Login Provisioning</div>
+                    <div className="text-[11px] text-stone-600">
+                      A secure password invitation will be dispatched to <strong>{newJudgeForm.email || 'the provided email'}</strong> upon submission.
+                    </div>
+                  </div>
+                )}
 
                 <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-100">
                   <button
                     type="button"
-                    onClick={() => setIsAddJudgeModalOpen(false)}
+                    onClick={() => {
+                      setIsAddJudgeModalOpen(false);
+                      setEditingJudgeId(null);
+                    }}
                     className="px-4 py-2 rounded-xl font-bold text-stone-600 hover:bg-stone-100"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2 rounded-xl font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] shadow-md"
+                    className="px-5 py-2 rounded-xl font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] shadow-md cursor-pointer"
                   >
-                    Create Judge Account
+                    {editingJudgeId ? 'Save Judge Changes' : 'Create Judge Account'}
                   </button>
                 </div>
               </form>
