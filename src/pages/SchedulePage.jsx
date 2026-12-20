@@ -294,12 +294,16 @@ export default function SchedulePage({ onNavigateHome }) {
   }, [allSchedules]);
 
   const availableDates = useMemo(() => {
-    const set = new Set();
+    const counts = new Map();
     allSchedules.forEach((s) => {
-      if (s.date) set.add(s.date);
+      if (selectedStage !== 'all' && s.stageMeta.key !== selectedStage) return;
+      if (selectedType !== 'all' && s.programmeType !== selectedType) return;
+      if (s.date) counts.set(s.date, (counts.get(s.date) || 0) + 1);
     });
-    return Array.from(set).sort((a, b) => (Date.parse(a) || 0) - (Date.parse(b) || 0));
-  }, [allSchedules]);
+    return Array.from(counts.entries())
+      .sort((a, b) => (Date.parse(a[0]) || 0) - (Date.parse(b[0]) || 0))
+      .map(([date, count]) => ({ date, count }));
+  }, [allSchedules, selectedStage, selectedType]);
 
   const liveHighlightCards = useMemo(() => {
     const live = allSchedules.filter((s) => s.status === 'ON STAGE' || s.status === 'CALLING');
@@ -510,7 +514,10 @@ export default function SchedulePage({ onNavigateHome }) {
           <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
             <button
               type="button"
-              onClick={() => setSelectedStage('all')}
+              onClick={() => {
+                setSelectedStage('all');
+                setSelectedDate('all');
+              }}
               className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-extrabold whitespace-nowrap transition-all cursor-pointer shadow-2xs border ${
                 selectedStage === 'all'
                   ? 'bg-[#A91F35] text-white border-[#A91F35]'
@@ -527,7 +534,10 @@ export default function SchedulePage({ onNavigateHome }) {
                 <button
                   key={st.key}
                   type="button"
-                  onClick={() => setSelectedStage(st.key)}
+                  onClick={() => {
+                    setSelectedStage(st.key);
+                    setSelectedDate('all');
+                  }}
                   className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-extrabold whitespace-nowrap transition-all cursor-pointer shadow-2xs border ${
                     active
                       ? 'bg-[#1c1917] text-white border-[#1c1917]'
@@ -548,7 +558,10 @@ export default function SchedulePage({ onNavigateHome }) {
                 <button
                   key={t}
                   type="button"
-                  onClick={() => setSelectedType(t)}
+                  onClick={() => {
+                    setSelectedType(t);
+                    setSelectedDate('all');
+                  }}
                   className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold transition-colors cursor-pointer ${
                     selectedType === t
                       ? t === 'On Stage'
@@ -574,18 +587,18 @@ export default function SchedulePage({ onNavigateHome }) {
               >
                 All Dates
               </button>
-              {availableDates.map((d) => (
+              {availableDates.map(({ date, count }) => (
                 <button
-                  key={d}
+                  key={date}
                   type="button"
-                  onClick={() => setSelectedDate(d)}
+                  onClick={() => setSelectedDate(date)}
                   className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-colors cursor-pointer ${
-                    selectedDate === d
+                    selectedDate === date
                       ? 'bg-stone-900 text-white'
                       : 'bg-[#FAF7F0] text-stone-700 hover:bg-stone-100'
                   }`}
                 >
-                  {d}
+                  {date} ({count})
                 </button>
               ))}
             </div>
@@ -615,6 +628,20 @@ export default function SchedulePage({ onNavigateHome }) {
             <p className="text-xs text-stone-500 max-w-md mx-auto">
               Only scheduled student &amp; general competition programmes appear here. Try clearing your filters or check back as stages are scheduled.
             </p>
+            {(selectedStage !== 'all' || selectedType !== 'all' || selectedDate !== 'all' || searchQuery) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedStage('all');
+                  setSelectedType('all');
+                  setSelectedDate('all');
+                  setSearchQuery('');
+                }}
+                className="mt-2 px-4 py-1.5 rounded-full bg-[#A91F35] text-white text-xs font-bold hover:bg-[#8c182a] cursor-pointer"
+              >
+                Show All Scheduled Programmes
+              </button>
+            )}
           </div>
         ) : (
           <div className="space-y-8 pt-1">
