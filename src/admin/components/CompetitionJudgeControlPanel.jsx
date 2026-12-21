@@ -90,11 +90,27 @@ export default function CompetitionJudgeControlPanel({
         const assignedJudges = assignedJudgeIds
           .map(jId => safeJudges.find(j => j.id === jId) || { id: jId, name: jId, institution: '' });
 
-        const sessionEvals = safeEvaluations.filter(e =>
-          (e.competitionId === compId || e.assignmentId === comp.id) &&
+        const compCodeUpper = String(comp.competitionCode || comp.code || '').trim().toUpperCase();
+        const rawSessionEvals = safeEvaluations.filter(e =>
+          (
+            e.competitionId === compId ||
+            e.assignmentId === comp.id ||
+            (compCodeUpper && String(e.competitionCode || '').trim().toUpperCase() === compCodeUpper)
+          ) &&
           e.sessionCancelled !== true &&
           String(e.status || '').toLowerCase() !== 'cancelled'
         );
+
+        // Deduplicate per judgeId keeping latest submission
+        const evalByJudge = new Map();
+        rawSessionEvals.forEach(ev => {
+          const jk = String(ev.judgeId || ev.id);
+          const prev = evalByJudge.get(jk);
+          if (!prev || (Date.parse(ev.submittedAt || '') || 0) >= (Date.parse(prev.submittedAt || '') || 0)) {
+            evalByJudge.set(jk, ev);
+          }
+        });
+        const sessionEvals = Array.from(evalByJudge.values());
 
         const completedEvals = sessionEvals.filter(e =>
           !['reopened', 'returned', 'correction requested', 'correction required'].includes(String(e.status || '').toLowerCase())
@@ -154,6 +170,11 @@ export default function CompetitionJudgeControlPanel({
       if (statusFilter !== 'all' && statusFilter !== 'All') {
         if (statusFilter === 'awaiting') {
           if (wfStatus === 'Published' || wfStatus === 'Cancelled') return false;
+        } else if (statusFilter === 'Pending Judge Marks') {
+          const isAlreadySubmittedOrBeyond =
+            item.completedEvals.length > 0 ||
+            ['Verified', 'Approved – Not Published', 'Completed – Not Published', 'Published', 'Ready for Approval', 'Calculated'].includes(wfStatus);
+          if (isAlreadySubmittedOrBeyond) return false;
         } else if (wfStatus !== statusFilter) {
           return false;
         }
@@ -401,7 +422,12 @@ export default function CompetitionJudgeControlPanel({
                       </span>
                       <span>•</span>
                       <span>
-                        Marks Progress: <strong>{submittedCount} / {totalAssigned || 0} Sheets ({pct}%)</strong>
+                        Marks Progress:{' '}
+                        <strong>
+                          {submittedCount === 0 && ['Verified', 'Approved – Not Published', 'Completed – Not Published', 'Published'].includes(wfStatus)
+                            ? `${totalAssigned || 1} / ${totalAssigned || 1} Sheets (100% • ${wfStatus})`
+                            : `${submittedCount} / ${totalAssigned || 0} Sheets (${pct}%)`}
+                        </strong>
                       </span>
                       <span>•</span>
                       <span>

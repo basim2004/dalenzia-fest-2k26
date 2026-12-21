@@ -66,6 +66,7 @@ export default function JudgePortal({ onNavigatePublic }) {
 
   // Active navigation tab
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [assignedFilterTab, setAssignedFilterTab] = useState('pending');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   // Store data
@@ -199,6 +200,28 @@ export default function JudgePortal({ onNavigatePublic }) {
       (a, b) => (Date.parse(b.submittedAt || '') || 0) - (Date.parse(a.submittedAt || '') || 0)
     );
   }, [storeData?.submittedEvaluations, currentJudgeId]);
+
+  const isProgSubmitted = (prog) => {
+    if (!prog) return false;
+    return mySubmittedEvaluations.some(
+      (e) =>
+        e.status !== 'Reopened' &&
+        e.status !== 'Returned for Re-evaluation' &&
+        (e.competitionId === prog.competitionId ||
+          e.assignmentId === prog.id ||
+          (prog.competitionCode && e.competitionCode === prog.competitionCode))
+    );
+  };
+
+  const pendingAssignedProgrammes = useMemo(
+    () => myAssignedProgrammes.filter((p) => !isProgSubmitted(p)),
+    [myAssignedProgrammes, mySubmittedEvaluations]
+  );
+
+  const submittedAssignedProgrammes = useMemo(
+    () => myAssignedProgrammes.filter((p) => isProgSubmitted(p)),
+    [myAssignedProgrammes, mySubmittedEvaluations]
+  );
 
   // Published posters for events THIS judge evaluated (excludes reverted/cancelled/unpublished posters)
   const myResultPosters = useMemo(() => {
@@ -867,29 +890,66 @@ export default function JudgePortal({ onNavigatePublic }) {
 
               {/* Assigned Programmes Snapshot */}
               <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-stone-200 space-y-4">
-                <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-3">
                   <div>
                     <h4 className="text-base font-bold text-[#A91F35] font-serif">Your Assigned Competitions</h4>
-                    <p className="text-xs text-stone-500">Only competitions assigned to your account are accessible</p>
+                    <p className="text-xs text-stone-500">Submitted competitions automatically move out of Pending into Submitted</p>
                   </div>
-                  <button
-                    onClick={() => setActiveTab('programmes')}
-                    className="text-xs font-bold text-[#A91F35] hover:text-[#E6A916] flex items-center gap-1"
-                  >
-                    <span>View All</span>
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    {[
+                      { id: 'pending', label: `Pending (${pendingAssignedProgrammes.length})` },
+                      { id: 'submitted', label: `Submitted (${submittedAssignedProgrammes.length})` },
+                      { id: 'all', label: `All (${myAssignedProgrammes.length})` }
+                    ].map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setAssignedFilterTab(t.id)}
+                        className={`px-3 py-1 rounded-full text-[11px] font-bold transition-all cursor-pointer ${
+                          assignedFilterTab === t.id
+                            ? 'bg-[#A91F35] text-white shadow-xs'
+                            : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
-                {myAssignedProgrammes.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-stone-500 bg-stone-50 rounded-2xl border border-stone-200 space-y-2">
-                    <p className="font-semibold text-stone-700">No programmes assigned to you yet.</p>
-                    <p className="text-stone-500">Assigned competitions will appear here automatically once mapped by the Convener or Admin.</p>
-                  </div>
-                ) : (
+                {(() => {
+                  const visibleList =
+                    assignedFilterTab === 'pending'
+                      ? pendingAssignedProgrammes
+                      : assignedFilterTab === 'submitted'
+                      ? submittedAssignedProgrammes
+                      : myAssignedProgrammes;
+
+                  if (myAssignedProgrammes.length === 0) {
+                    return (
+                      <div className="p-8 text-center text-xs text-stone-500 bg-stone-50 rounded-2xl border border-stone-200 space-y-2">
+                        <p className="font-semibold text-stone-700">No programmes assigned to you yet.</p>
+                        <p className="text-stone-500">Assigned competitions will appear here automatically once mapped by the Convener or Admin.</p>
+                      </div>
+                    );
+                  }
+
+                  if (visibleList.length === 0) {
+                    return (
+                      <div className="p-8 text-center text-xs text-stone-500 bg-stone-50 rounded-2xl border border-stone-200 space-y-2">
+                        <p className="font-semibold text-stone-700">
+                          {assignedFilterTab === 'pending'
+                            ? 'All assigned competitions have been submitted!'
+                            : 'No submitted competitions yet.'}
+                        </p>
+                      </div>
+                    );
+                  }
+
+                  return (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {myAssignedProgrammes.map((prog) => {
-                      const hasSubmitted = mySubmittedEvaluations.some(e => e.competitionId === prog.competitionId);
+                    {visibleList.map((prog) => {
+                      const hasSubmitted = isProgSubmitted(prog);
                       return (
                         <div
                           key={prog.id}
@@ -931,7 +991,8 @@ export default function JudgePortal({ onNavigatePublic }) {
                       );
                     })}
                   </div>
-                )}
+                  );
+                })()}
               </div>
             </div>
           )}
@@ -969,7 +1030,7 @@ export default function JudgePortal({ onNavigatePublic }) {
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {myAssignedProgrammes.map(prog => {
-                    const isCompleted = mySubmittedEvaluations.some(e => e.assignmentId === prog.id);
+                    const isCompleted = isProgSubmitted(prog);
                     const status = isCompleted ? 'Completed' : (prog.status || 'Upcoming');
                     const hasVenue = prog.venue && prog.venue !== 'TBA' && prog.venue !== 'To Be Announced';
 
@@ -1095,9 +1156,51 @@ export default function JudgePortal({ onNavigatePublic }) {
                 </div>
               ) : (
                 <div className="space-y-4">
-                  {myAssignedProgrammes.map((prog) => {
-                    const hasSubmitted = mySubmittedEvaluations.some(e => e.competitionId === prog.competitionId);
-                    return (
+                  {/* Pending / Submitted / All Filter Pills */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {[
+                      { id: 'pending', label: `Pending (${pendingAssignedProgrammes.length})` },
+                      { id: 'submitted', label: `Submitted (${submittedAssignedProgrammes.length})` },
+                      { id: 'all', label: `All Assigned (${myAssignedProgrammes.length})` }
+                    ].map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setAssignedFilterTab(t.id)}
+                        className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                          assignedFilterTab === t.id
+                            ? 'bg-[#A91F35] text-white shadow-xs'
+                            : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {(() => {
+                    const filteredProgrammes =
+                      assignedFilterTab === 'pending'
+                        ? pendingAssignedProgrammes
+                        : assignedFilterTab === 'submitted'
+                        ? submittedAssignedProgrammes
+                        : myAssignedProgrammes;
+
+                    if (filteredProgrammes.length === 0) {
+                      return (
+                        <div className="p-10 text-center text-xs text-stone-500 bg-stone-50 rounded-2xl border border-stone-200">
+                          <p className="font-semibold text-stone-700">
+                            {assignedFilterTab === 'pending'
+                              ? 'All assigned programmes have been submitted! Switch to the Submitted tab to inspect them.'
+                              : 'No submitted programmes yet.'}
+                          </p>
+                        </div>
+                      );
+                    }
+
+                    return filteredProgrammes.map((prog) => {
+                      const hasSubmitted = isProgSubmitted(prog);
+                      return (
                       <div
                         key={prog.id}
                         className="p-5 rounded-2xl bg-[#F7F3E9]/50 border border-stone-200 space-y-3"
@@ -1114,7 +1217,12 @@ export default function JudgePortal({ onNavigatePublic }) {
                             <div className="text-xs text-stone-600 mt-1 flex flex-wrap items-center gap-2">
                               <span>Category: <strong>{prog.category}</strong></span>
                               <span>•</span>
-                              <span>Status: <strong>{prog.status}</strong></span>
+                              <span>
+                                Status:{' '}
+                                <strong className={hasSubmitted ? 'text-emerald-700' : 'text-amber-700'}>
+                                  {hasSubmitted ? 'Submitted' : 'Pending Marks'}
+                                </strong>
+                              </span>
                               <span>•</span>
                               <span>Date: <strong>{prog.date || 'Schedule Pending'}</strong></span>
                               <span>•</span>
@@ -1160,8 +1268,9 @@ export default function JudgePortal({ onNavigatePublic }) {
                           </div>
                         </div>
                       </div>
-                    );
-                  })}
+                      );
+                    });
+                  })()}
                 </div>
               )}
             </div>
