@@ -16,6 +16,7 @@ import {
   generateCategoryWiseParticipationPdf,
   generateStudentWiseParticipationPdf
 } from '../../services/dalenziaPdfReportService';
+import DayScheduleMatrixPdfButton from '../../components/DayScheduleMatrixPdfButton';
 
 export default function CompetitionsModule({ activeSection, userSession }) {
   const [isTwoPageChartOpen, setIsTwoPageChartOpen] = useState(false);
@@ -500,6 +501,10 @@ export default function CompetitionsModule({ activeSection, userSession }) {
               <Plus className="w-4 h-4 text-stone-900" />
               Create Competition
             </button>
+            <DayScheduleMatrixPdfButton
+              label="Day Schedule PDF"
+              className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#E6A916] hover:bg-[#d99e0f] text-[#1c1917] font-black text-xs shadow-sm transition-all cursor-pointer"
+            />
             <button
               onClick={handleExportCSV}
               className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold text-xs backdrop-blur-md transition-all"

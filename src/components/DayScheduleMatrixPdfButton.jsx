@@ -2,20 +2,16 @@ import React, { useState } from 'react';
 import { CalendarDays, Download, X, Layers } from 'lucide-react';
 import { festivalStore } from '../admin/data/festivalStore';
 import { fetchStagesAndOffStageRegistryFromConfig } from '../firebase/firebaseService';
-import {
-  generateDayScheduleMatrixPdf,
-  generateStageWiseFullDaysSchedulePdf
-} from '../services/dalenziaPdfReportService';
+import { generateDayScheduleMatrixPdf } from '../services/dalenziaPdfReportService';
 
 export default function DayScheduleMatrixPdfButton({
   defaultDate = 'all',
   lockedTeamId = null,
   lockedTeamName = '',
-  label = 'Day Schedule PDF',
+  label = 'Timetable PDF',
   className = ''
 }) {
   const [open, setOpen] = useState(false);
-  const [pdfLayout, setPdfLayout] = useState('matrix'); // 'matrix' (Artalive Day Matrix) | 'stage_table' (Stage-wise Full Days)
   const [selectedDate, setSelectedDate] = useState(defaultDate || 'all');
   const [teamId, setTeamId] = useState(lockedTeamId || 'all');
   const [includeOffStage, setIncludeOffStage] = useState(true);
@@ -24,7 +20,6 @@ export default function DayScheduleMatrixPdfButton({
   const handleGenerate = async () => {
     setGenerating(true);
     try {
-      // Always pull the latest live schedules from Firebase so every scheduled day is included
       const baseData = festivalStore.loadData() || {};
       let mergedData = { ...baseData };
       try {
@@ -43,26 +38,17 @@ export default function DayScheduleMatrixPdfButton({
         // Fallback to local store snapshot
       }
 
-      if (pdfLayout === 'stage_table') {
-        await generateStageWiseFullDaysSchedulePdf({
-          storeData: mergedData,
-          selectedDate,
-          includeOffStage,
-          download: true
-        });
-      } else {
-        await generateDayScheduleMatrixPdf({
-          storeData: mergedData,
-          selectedDate,
-          teamId: lockedTeamId || teamId,
-          teamName: lockedTeamName || (teamId === 'team-1' ? 'NAJMOVA' : teamId === 'team-2' ? 'HIKMORA' : ''),
-          includeOffStage,
-          download: true
-        });
-      }
+      await generateDayScheduleMatrixPdf({
+        storeData: mergedData,
+        selectedDate,
+        teamId: lockedTeamId || teamId,
+        teamName: lockedTeamName || (teamId === 'team-1' ? 'NAJMOVA' : teamId === 'team-2' ? 'HIKMORA' : ''),
+        includeOffStage,
+        download: true
+      });
       setOpen(false);
     } catch (err) {
-      alert(err?.message || 'Failed to generate Schedule PDF');
+      alert(err?.message || 'Failed to generate Timetable PDF');
     } finally {
       setGenerating(false);
     }
@@ -89,8 +75,8 @@ export default function DayScheduleMatrixPdfButton({
               <div className="flex items-center gap-2">
                 <Layers className="w-4 h-4 text-[#E6A916]" />
                 <div>
-                  <h3 className="text-sm font-bold font-serif">Full Days Schedule PDF</h3>
-                  <p className="text-[11px] text-white/80">All scheduled days in one printable PDF (DALENZIA 2K26)</p>
+                  <h3 className="text-sm font-bold font-serif">DALENZIA 2K26 Timetable PDF</h3>
+                  <p className="text-[11px] text-white/80">Stage 01 | Stage 02 | Stage 03 Day Schedule Matrix</p>
                 </div>
               </div>
               <button
@@ -103,36 +89,6 @@ export default function DayScheduleMatrixPdfButton({
             </div>
 
             <div className="p-5 space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-stone-700 mb-1.5">PDF Model / Format</label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setPdfLayout('matrix')}
-                    className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                      pdfLayout === 'matrix'
-                        ? 'bg-[#A91F35]/10 border-[#A91F35] text-[#A91F35]'
-                        : 'bg-stone-50 border-stone-200 text-stone-700 hover:bg-stone-100'
-                    }`}
-                  >
-                    <div className="text-xs font-black">Day Matrix Grid</div>
-                    <div className="text-[10px] opacity-80">Stage 01 | 02 | 03 + Names</div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPdfLayout('stage_table')}
-                    className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                      pdfLayout === 'stage_table'
-                        ? 'bg-[#A91F35]/10 border-[#A91F35] text-[#A91F35]'
-                        : 'bg-stone-50 border-stone-200 text-stone-700 hover:bg-stone-100'
-                    }`}
-                  >
-                    <div className="text-xs font-black">Stage Full Table</div>
-                    <div className="text-[10px] opacity-80">Time | Item | Category</div>
-                  </button>
-                </div>
-              </div>
-
               <div>
                 <label className="block text-xs font-bold text-stone-700 mb-1.5">Select Festival Day</label>
                 <select
@@ -148,7 +104,7 @@ export default function DayScheduleMatrixPdfButton({
                 </select>
               </div>
 
-              {pdfLayout === 'matrix' && !lockedTeamId && (
+              {!lockedTeamId && (
                 <div>
                   <label className="block text-xs font-bold text-stone-700 mb-1.5">Participant Roster Filter</label>
                   <select
@@ -190,7 +146,7 @@ export default function DayScheduleMatrixPdfButton({
                   className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-[#A91F35] hover:bg-[#851627] flex items-center gap-1.5 shadow-sm disabled:opacity-60 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5 text-[#E6A916]" />
-                  <span>{generating ? 'Generating PDF...' : 'Download Full Schedule PDF'}</span>
+                  <span>{generating ? 'Generating PDF...' : 'Download Timetable PDF'}</span>
                 </button>
               </div>
             </div>

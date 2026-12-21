@@ -3285,8 +3285,8 @@ export async function generateDayScheduleMatrixPdf({
         doc.setFontSize(7.2);
         const participantLines = [];
         item.participants.forEach((pName) => {
-          const wrapped = doc.splitTextToSize(`> ${pName}`, innerW);
-          wrapped.forEach((wl) => participantLines.push(wl));
+          const wrapped = doc.splitTextToSize(pName, innerW - 3.2);
+          wrapped.forEach((wl, wIdx) => participantLines.push({ text: wl, bullet: wIdx === 0 }));
         });
 
         const h =
@@ -3309,11 +3309,18 @@ export async function generateDayScheduleMatrixPdf({
       doc.setFillColor(...(isDarkRow ? BRAND_COLORS.crimson : BRAND_COLORS.cream));
       doc.rect(marginX, curY, contentW, rowH, 'F');
 
-      doc.setDrawColor(...(isDarkRow ? [196, 66, 86] : BRAND_COLORS.border));
+      // Subtle dotted vertical column dividers (exact Artalive13 model)
+      doc.setDrawColor(...(isDarkRow ? [225, 110, 128] : [188, 174, 154]));
       doc.setLineWidth(0.25);
+      if (typeof doc.setLineDashPattern === 'function') {
+        doc.setLineDashPattern([0.7, 0.7], 0);
+      }
       for (let cIdx = 1; cIdx < stages.length; cIdx++) {
         const dx = marginX + cIdx * colW;
         doc.line(dx, curY, dx, curY + rowH);
+      }
+      if (typeof doc.setLineDashPattern === 'function') {
+        doc.setLineDashPattern([], 0);
       }
 
       cellLayouts.forEach((cl, cIdx) => {
@@ -3340,9 +3347,13 @@ export async function generateDayScheduleMatrixPdf({
           textY += 0.8;
           doc.setFont('helvetica', 'normal');
           doc.setFontSize(7.2);
-          doc.setTextColor(...(isDarkRow ? [255, 245, 230] : [55, 50, 45]));
           cl.participantLines.forEach((pl) => {
-            doc.text(pl, cellX, textY);
+            if (pl.bullet) {
+              doc.setFillColor(...(isDarkRow ? BRAND_COLORS.gold : BRAND_COLORS.crimson));
+              doc.triangle(cellX, textY - 1.6, cellX, textY - 0.1, cellX + 1.35, textY - 0.85, 'F');
+            }
+            doc.setTextColor(...(isDarkRow ? [255, 245, 230] : [55, 50, 45]));
+            doc.text(pl.text, cellX + 2.6, textY);
             textY += 3.3;
           });
         }

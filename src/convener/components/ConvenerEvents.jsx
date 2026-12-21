@@ -16,6 +16,7 @@ import {
   Download
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
+import DayScheduleMatrixPdfButton from '../../components/DayScheduleMatrixPdfButton';
 import { normalizeOfficialTeamName, resolveCompetitionTaxonomy, resolveEligibleTeamIds, isGroupOrGeneralProgramme, isTalkMasterArabicProgramme } from '../../admin/data/scoringEngine';
 import UnifiedCompetitionFormModal from '../../components/UnifiedCompetitionFormModal';
 import GeneralTeamProgrammesPanel from '../../components/GeneralTeamProgrammesPanel';
@@ -568,6 +569,10 @@ export default function ConvenerEvents({ convenerSession = null }) {
             {pdfBusyKey === 'filtered' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5 text-[#A91F35]" />}
             <span>Filtered PDF ({filteredCompetitions.length})</span>
           </button>
+          <DayScheduleMatrixPdfButton
+            label="Day Schedule PDF"
+            className="px-4 py-2.5 rounded-2xl bg-[#E6A916] hover:bg-[#d99e0f] text-[#1c1917] text-xs font-black shadow-xs flex items-center gap-2 transition-all active:scale-95 shrink-0 cursor-pointer"
+          />
           <button
             onClick={openCreateModal}
             className="px-4 py-2.5 rounded-2xl bg-[#A91F35] text-white hover:bg-[#8B1A2C] text-xs font-bold shadow-md flex items-center gap-2 transition-all active:scale-95 shrink-0"

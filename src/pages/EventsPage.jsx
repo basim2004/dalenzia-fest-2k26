@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { festivalStore } from '../admin/data/festivalStore';
 import OfficialFestivalDateVenue from '../components/OfficialFestivalDateVenue';
+import DayScheduleMatrixPdfButton from '../components/DayScheduleMatrixPdfButton';
 
 const DAY_FILTERS = [
   { id: 'all', label: 'All Days' },
@@ -255,6 +256,10 @@ export default function EventsPage({ onNavigateHome }) {
                 <span>Explore Events</span>
                 <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
               </button>
+              <DayScheduleMatrixPdfButton
+                label="Day Schedule PDF"
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#E6A916] text-[#1c1917] hover:bg-[#d99e0f] text-xs md:text-sm font-black shadow-lg transition-all active:scale-95 cursor-pointer"
+              />
             </div>
           </motion.div>
 
