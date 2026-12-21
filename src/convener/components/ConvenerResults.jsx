@@ -136,6 +136,71 @@ export default function ConvenerResults() {
     return festivalStore.getPublishedResultsHistory();
   }, [storeData]);
 
+  // Exact shared helper: active submitted evaluations for a competition
+  const getActiveCompEvaluations = (comp) => {
+    if (!comp) return [];
+    const seen = new Set();
+    return (storeData.submittedEvaluations || []).filter((e) => {
+      if (!e || e.sessionCancelled === true || String(e.status || '').toLowerCase() === 'cancelled') return false;
+      const match =
+        (comp.competitionId && e.competitionId === comp.competitionId) ||
+        (comp.id && e.assignmentId === comp.id) ||
+        (comp.competitionCode && e.competitionCode === comp.competitionCode);
+      if (!match) return false;
+      const dedupKey = `${e.judgeId || e.id}`;
+      if (seen.has(dedupKey)) return false;
+      seen.add(dedupKey);
+      return true;
+    });
+  };
+
+  // Exact tab-matched lists so every badge count equals the exact items inside that tab
+  const exactTabCounts = useMemo(() => {
+    const isPub = (c) => Boolean(
+      c.isOfficialPublished ||
+      c.isPublished ||
+      String(c.status || '').toUpperCase() === 'PUBLISHED' ||
+      String(c.resultStatus || '').toUpperCase() === 'PUBLISHED'
+    );
+    const isAppr = (c) => !isPub(c) && Boolean(
+      c.convenerApproved ||
+      c.adminApproved ||
+      c.status === 'APPROVED' ||
+      c.status === 'Approved by Convener' ||
+      c.status === 'Approved by Admin'
+    );
+    const isSubmittedOrVerified = (c) => {
+      if (getActiveCompEvaluations(c).length > 0) return true;
+      const st = String(c.status || c.resultStatus || c.verificationStatus || '').trim().toLowerCase();
+      return ['verified', 'approved', 'completed', 'published', 'calculated', 'ready for approval', 'under verification'].includes(st);
+    };
+
+    const assignedComps = competitions.filter((c) => (c.assignedJudgeIds || []).length > 0);
+    const pendingTracking = trackingList.filter((t) => {
+      const s = String(t.submissionStatus || '').toLowerCase();
+      return s !== 'submitted' && s !== 'approved' && s !== 'verified';
+    });
+    const submittedComps = competitions.filter((c) => isSubmittedOrVerified(c));
+    const awaitingReviewComps = submittedComps.filter((c) => !isAppr(c) && !isPub(c));
+    const finalApprovalComps = submittedComps.filter((c) => !isPub(c));
+    const officialPublishComps = competitions.filter((c) => isAppr(c) || isPub(c));
+    const totalActiveSheets = competitions.reduce((acc, c) => acc + getActiveCompEvaluations(c).length, 0);
+
+    return {
+      assignments: assignedComps.length,
+      trackingPending: pendingTracking.length,
+      submittedComps,
+      submittedCount: submittedComps.length,
+      judgeWiseSheets: totalActiveSheets,
+      reviewCount: awaitingReviewComps.length,
+      finalApprovalComps,
+      approvalCount: finalApprovalComps.length,
+      officialPublishComps,
+      publishCount: officialPublishComps.length,
+      historyCount: publishedHistory.length
+    };
+  }, [competitions, trackingList, storeData.submittedEvaluations, publishedHistory]);
+
   // Filtered competitions list
   const filteredCompetitions = useMemo(() => {
     return competitions.filter(c => {
@@ -505,14 +570,14 @@ export default function ConvenerResults() {
       {/* Navigation Sub-Tabs Bar */}
       <div className="bg-white p-2 rounded-2xl border border-stone-200 shadow-xs flex items-center gap-1 overflow-x-auto">
         {[
-          { id: 'assignments', name: 'Judge Assignments', icon: Users, badge: stats.competitionsWithJudges },
-          { id: 'tracking', name: 'Submission Tracking', icon: Clock, badge: stats.pendingJudgeEvaluations },
-          { id: 'submitted', name: 'Submitted Results', icon: CheckCheck, badge: stats.submittedJudgeEvaluations },
-          { id: 'judgewise', name: 'Judge-wise Evaluations', icon: Shield },
-          { id: 'review', name: 'Result Review', icon: FileText, badge: stats.resultsAwaitingConvenerReview },
-          { id: 'approval', name: 'Final Approval', icon: CheckCircle2, badge: stats.resultsApprovedByConvener },
-          { id: 'publish', name: 'Official Publishing', icon: Award, highlight: true },
-          { id: 'history', name: 'Published History', icon: History }
+          { id: 'assignments', name: 'Judge Assignments', icon: Users, badge: exactTabCounts.assignments },
+          { id: 'tracking', name: 'Submission Tracking', icon: Clock, badge: exactTabCounts.trackingPending },
+          { id: 'submitted', name: 'Submitted Results', icon: CheckCheck, badge: exactTabCounts.submittedCount },
+          { id: 'judgewise', name: 'Judge-wise Evaluations', icon: Shield, badge: exactTabCounts.judgeWiseSheets },
+          { id: 'review', name: 'Result Review', icon: FileText, badge: exactTabCounts.reviewCount },
+          { id: 'approval', name: 'Final Approval', icon: CheckCircle2, badge: exactTabCounts.approvalCount },
+          { id: 'publish', name: 'Official Publishing', icon: Award, badge: exactTabCounts.publishCount, highlight: true },
+          { id: 'history', name: 'Published History', icon: History, badge: exactTabCounts.historyCount }
         ].map(tab => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -851,7 +916,7 @@ export default function ConvenerResults() {
       {/* --------------------------------------------------------------------- */}
       {activeTab === 'submitted' && (
         <div className="space-y-4">
-          {competitions.filter(c => (storeData.submittedEvaluations || []).some(e => e.competitionId === c.competitionId || e.assignmentId === c.id)).length === 0 ? (
+          {exactTabCounts.submittedComps.length === 0 ? (
             <div className="p-12 text-center text-xs text-stone-500 bg-white rounded-3xl border border-stone-200 shadow-xs space-y-2">
               <CheckCheck className="w-8 h-8 text-stone-400 mx-auto" />
               <p className="font-bold text-stone-700">No competition entries have been submitted yet.</p>
@@ -859,10 +924,8 @@ export default function ConvenerResults() {
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {competitions
-                .filter(c => (storeData.submittedEvaluations || []).some(e => e.competitionId === c.competitionId || e.assignmentId === c.id))
-                .map(comp => {
-                  const evals = (storeData.submittedEvaluations || []).filter(e => e.competitionId === comp.competitionId || e.assignmentId === comp.id);
+              {exactTabCounts.submittedComps.map(comp => {
+                  const evals = getActiveCompEvaluations(comp);
                   const isApproved = comp.status === 'APPROVED' || comp.convenerApproved || comp.adminApproved;
 
                   return (
@@ -1256,7 +1319,7 @@ export default function ConvenerResults() {
           </div>
 
           <div className="space-y-4">
-            {competitions.filter(c => (storeData.submittedEvaluations || []).some(e => e.competitionId === c.competitionId || e.assignmentId === c.id)).length === 0 ? (
+            {exactTabCounts.finalApprovalComps.length === 0 ? (
               <div className="p-12 text-center text-xs text-stone-500 bg-white rounded-3xl border border-stone-200 shadow-xs space-y-2">
                 <CheckCircle2 className="w-8 h-8 text-stone-400 mx-auto" />
                 <p className="font-bold text-stone-700">No judge evaluations are awaiting approval.</p>
@@ -1264,9 +1327,7 @@ export default function ConvenerResults() {
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {competitions
-                  .filter(c => (storeData.submittedEvaluations || []).some(e => e.competitionId === c.competitionId || e.assignmentId === c.id))
-                  .map(comp => {
+                {exactTabCounts.finalApprovalComps.map(comp => {
                     const isPublished = Boolean(
                       comp.isOfficialPublished ||
                       comp.isPublished ||
