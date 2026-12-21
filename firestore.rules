@@ -301,23 +301,24 @@ service cloud.firestore {
     // ADJUDICATOR EVALUATIONS (ASSIGNED JUDGES, CONVENER & ADMIN ONLY)
     // =========================================================================
     match /evaluations/{evalId} {
+      // Direct field equality (resource.data.judgeId == callerJudgeId()) is required
+      // by Firestore query rules so Judge portal `where("judgeId", "==", judgeId)` succeeds.
       allow read: if isConvener() || (
         isJudge() &&
-        resource.data.get('judgeId', '') == callerJudgeId() &&
-        isJudgeAssignedToProgramme(resource.data.get('competitionId', ''))
+        resource.data.judgeId == callerJudgeId()
       );
       allow create: if isConvener() || (
         isJudge() &&
         hasNoPlaintextPassword() &&
-        request.resource.data.get('judgeId', '') == callerJudgeId() &&
+        request.resource.data.judgeId == callerJudgeId() &&
         isJudgeAssignedToProgramme(request.resource.data.get('competitionId', '')) &&
         request.resource.data.get('status', 'Pending Approval') in ['Submitted', 'Pending Approval', 'Calculated']
       );
       allow update: if isConvener() || (
         isJudge() &&
         hasNoPlaintextPassword() &&
-        resource.data.get('judgeId', '') == callerJudgeId() &&
-        request.resource.data.get('judgeId', '') == callerJudgeId() &&
+        resource.data.judgeId == callerJudgeId() &&
+        request.resource.data.judgeId == callerJudgeId() &&
         request.resource.data.get('competitionId', '') == resource.data.get('competitionId', '') &&
         isJudgeAssignedToProgramme(resource.data.get('competitionId', '')) &&
         resource.data.get('status', '') in ['RETURNED', 'Correction Requested', 'Correction Required', 'Reopened', 'Draft'] &&

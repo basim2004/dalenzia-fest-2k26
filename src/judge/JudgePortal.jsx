@@ -203,7 +203,7 @@ export default function JudgePortal({ onNavigatePublic }) {
 
   const isProgSubmitted = (prog) => {
     if (!prog) return false;
-    return mySubmittedEvaluations.some(
+    const hasOwnSheet = mySubmittedEvaluations.some(
       (e) =>
         e.status !== 'Reopened' &&
         e.status !== 'Returned for Re-evaluation' &&
@@ -211,16 +211,39 @@ export default function JudgePortal({ onNavigatePublic }) {
           e.assignmentId === prog.id ||
           (prog.competitionCode && e.competitionCode === prog.competitionCode))
     );
+    if (hasOwnSheet) return true;
+
+    // If the competition has already been Verified, Approved, Completed, or Published in Firebase,
+    // it must never remain listed as Pending Entry in the Judge Portal.
+    const linkedComp = (storeData?.competitions || []).find(
+      (c) => c && (c.id === prog.competitionId || (prog.competitionCode && c.code === prog.competitionCode))
+    );
+    const statuses = [
+      prog.status,
+      prog.resultStatus,
+      prog.verificationStatus,
+      prog.calculationStatus,
+      linkedComp?.status,
+      linkedComp?.resultStatus,
+      linkedComp?.verificationStatus,
+      linkedComp?.workflowStatus
+    ]
+      .filter(Boolean)
+      .map((s) => String(s).trim().toLowerCase());
+
+    return statuses.some((s) =>
+      ['verified', 'approved', 'completed', 'published', 'calculated', 'ready for approval', 'submitted'].includes(s)
+    );
   };
 
   const pendingAssignedProgrammes = useMemo(
     () => myAssignedProgrammes.filter((p) => !isProgSubmitted(p)),
-    [myAssignedProgrammes, mySubmittedEvaluations]
+    [myAssignedProgrammes, mySubmittedEvaluations, storeData?.competitions]
   );
 
   const submittedAssignedProgrammes = useMemo(
     () => myAssignedProgrammes.filter((p) => isProgSubmitted(p)),
-    [myAssignedProgrammes, mySubmittedEvaluations]
+    [myAssignedProgrammes, mySubmittedEvaluations, storeData?.competitions]
   );
 
   // Published posters for events THIS judge evaluated (excludes reverted/cancelled/unpublished posters)
@@ -865,7 +888,7 @@ export default function JudgePortal({ onNavigatePublic }) {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                 {[
                   { label: 'Assigned Programmes', val: myAssignedProgrammes.length, sub: 'Competitions', color: '#A91F35', icon: Calendar },
-                  { label: 'Submitted Sheets', val: mySubmittedEvaluations.length, sub: 'Logged securely', color: '#047857', icon: CheckCircle },
+                  { label: 'Submitted Sheets', val: Math.max(mySubmittedEvaluations.length, submittedAssignedProgrammes.length), sub: 'Logged securely', color: '#047857', icon: CheckCircle },
                   { label: 'Published Posters', val: myResultPosters.length, sub: 'For your events', color: '#E6A916', icon: Award },
                   { label: 'Notifications', val: myNotifications.length, sub: 'From Secretariat', color: '#7c3aed', icon: Bell }
                 ].map((kpi, idx) => {
