@@ -882,15 +882,9 @@ export default function JudgePortal({ onNavigatePublic }) {
                 </div>
 
                 {myAssignedProgrammes.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-stone-500 bg-stone-50 rounded-2xl border border-stone-200 space-y-3">
-                    <p className="font-semibold text-stone-700">No competition entries have been submitted yet.</p>
-                    <button
-                      onClick={() => setShowCreateCompModal(true)}
-                      className="px-4 py-2 rounded-xl text-xs font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] inline-flex items-center gap-1.5 shadow-sm"
-                    >
-                      <Plus className="w-3.5 h-3.5 text-[#E6A916]" />
-                      <span>+ Create Competition</span>
-                    </button>
+                  <div className="p-8 text-center text-xs text-stone-500 bg-stone-50 rounded-2xl border border-stone-200 space-y-2">
+                    <p className="font-semibold text-stone-700">No programmes assigned to you yet.</p>
+                    <p className="text-stone-500">Assigned competitions will appear here automatically once mapped by the Convener or Admin.</p>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1090,28 +1084,14 @@ export default function JudgePortal({ onNavigatePublic }) {
                     <Download className="w-3.5 h-3.5" />
                     <span>Download PDF</span>
                   </button>
-                  <button
-                    onClick={() => setShowCreateCompModal(true)}
-                    className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] flex items-center gap-1.5 shadow-sm"
-                  >
-                    <Plus className="w-3.5 h-3.5 text-[#E6A916]" />
-                    <span>+ Create Competition</span>
-                  </button>
                 </div>
               </div>
 
               {myAssignedProgrammes.length === 0 ? (
-                <div className="p-12 text-center text-xs text-stone-500 bg-stone-50 rounded-2xl border border-stone-200 space-y-3">
+                <div className="p-12 text-center text-xs text-stone-500 bg-stone-50 rounded-2xl border border-stone-200 space-y-2">
                   <FileText className="w-8 h-8 text-stone-400 mx-auto" />
-                  <p className="font-semibold text-stone-700">No competition entries have been submitted yet.</p>
-                  <p className="text-stone-500">Create an authentic competition to begin entering marks.</p>
-                  <button
-                    onClick={() => setShowCreateCompModal(true)}
-                    className="px-4 py-2 rounded-xl text-xs font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] inline-flex items-center gap-1.5 shadow-sm"
-                  >
-                    <Plus className="w-3.5 h-3.5 text-[#E6A916]" />
-                    <span>+ Create Competition</span>
-                  </button>
+                  <p className="font-semibold text-stone-700">No programmes assigned yet.</p>
+                  <p className="text-stone-500">Once the Convener or Admin assigns programmes to your panel, they will appear here.</p>
                 </div>
               ) : (
                 <div className="space-y-4">
@@ -1202,14 +1182,6 @@ export default function JudgePortal({ onNavigatePublic }) {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    onClick={() => setShowCreateCompModal(true)}
-                    className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-[#E6A916] text-[#A91F35] hover:bg-[#d89708] flex items-center gap-1.5 shadow-sm"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>+ Create Competition</span>
-                  </button>
-
                   {myAssignedProgrammes.length > 0 && (
                     <div className="flex items-center gap-1.5">
                       <span className="text-xs font-bold text-stone-700">Select Event:</span>
@@ -1237,17 +1209,10 @@ export default function JudgePortal({ onNavigatePublic }) {
 
                 if (!currentAssignment) {
                   return (
-                    <div className="p-12 text-center text-xs text-stone-500 bg-stone-50 rounded-2xl border border-stone-200 space-y-3">
+                    <div className="p-12 text-center text-xs text-stone-500 bg-stone-50 rounded-2xl border border-stone-200 space-y-2">
                       <FileText className="w-8 h-8 text-stone-400 mx-auto" />
-                      <p className="font-semibold text-stone-700">No competition entries have been submitted yet.</p>
-                      <p className="text-stone-500">Create an authentic competition to begin entering marks.</p>
-                      <button
-                        onClick={() => setShowCreateCompModal(true)}
-                        className="px-4 py-2 rounded-xl text-xs font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] inline-flex items-center gap-1.5 shadow-sm"
-                      >
-                        <Plus className="w-3.5 h-3.5 text-[#E6A916]" />
-                        <span>+ Create Competition</span>
-                      </button>
+                      <p className="font-semibold text-stone-700">No assigned programme selected.</p>
+                      <p className="text-stone-500">Wait for the Convener or Admin to assign a programme to your judge panel.</p>
                     </div>
                   );
                 }
@@ -1686,13 +1651,6 @@ export default function JudgePortal({ onNavigatePublic }) {
                     <Download className="w-3.5 h-3.5" />
                     <span>Download PDF</span>
                   </button>
-                  <button
-                    onClick={() => setShowCreateCompModal(true)}
-                    className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] flex items-center gap-1.5 shadow-sm"
-                  >
-                    <Plus className="w-3.5 h-3.5 text-[#E6A916]" />
-                    <span>+ Create Competition</span>
-                  </button>
                 </div>
               </div>
 
@@ -1700,19 +1658,17 @@ export default function JudgePortal({ onNavigatePublic }) {
                 <div className="p-12 text-center text-xs text-stone-500 bg-stone-50 rounded-2xl border border-stone-200 space-y-3">
                   <FileText className="w-8 h-8 text-stone-400 mx-auto" />
                   <p className="font-semibold text-stone-700">No judge evaluations have been submitted yet.</p>
-                  <button
-                    onClick={() => {
-                      if (myAssignedProgrammes.length > 0) {
+                  {myAssignedProgrammes.length > 0 && (
+                    <button
+                      onClick={() => {
                         setSelectedCompForMarkEntry(myAssignedProgrammes[0].competitionId);
                         setActiveTab('mark_entry');
-                      } else {
-                        setShowCreateCompModal(true);
-                      }
-                    }}
-                    className="px-4 py-2 rounded-xl text-xs font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] inline-flex items-center gap-1.5 shadow-sm"
-                  >
-                    <span>{myAssignedProgrammes.length > 0 ? 'Open Mark Entry Console' : '+ Create Competition'}</span>
-                  </button>
+                      }}
+                      className="px-4 py-2 rounded-xl text-xs font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] inline-flex items-center gap-1.5 shadow-sm"
+                    >
+                      <span>Open Mark Entry Console</span>
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-4">
