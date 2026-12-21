@@ -358,22 +358,86 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
     }
   };
 
-  // Open direct Admin/Convener Mark Correction modal for a competition's submitted judge sheet
+  // Open direct Admin/Convener Mark Entry / Correction modal for ANY competition's judge sheet (pending or submitted)
   const openCorrectMarksModal = (comp, evalItem) => {
     if (!comp || !evalItem) return;
     setCorrectMarksError('');
     const maxMarks = Number(comp.maxMarks || comp.totalMaxMarks || 100);
-    const rows = (Array.isArray(evalItem.scores) ? evalItem.scores : []).map(sc => ({
-      ...sc,
-      total: Number(sc.total ?? sc.score ?? sc.marks ?? 0),
-      remarks: sc.remarks || ''
-    }));
+    const isGroup = isGroupOrGeneralProgramme(comp);
+
+    let rows = [];
+    if (Array.isArray(evalItem.scores) && evalItem.scores.length > 0) {
+      rows = evalItem.scores.map((sc, idx) => ({
+        ...sc,
+        entryIndex: sc.entryIndex || (idx + 1),
+        total: Number(sc.total ?? sc.score ?? sc.marks ?? 0),
+        remarks: sc.remarks || ''
+      }));
+    } else if (isGroup) {
+      const rawGe = Array.isArray(comp.generalEntries) && comp.generalEntries.length > 0
+        ? comp.generalEntries
+        : (Array.isArray(comp.participants) ? comp.participants : []);
+      if (rawGe.length > 0) {
+        rows = rawGe.map((ge, idx) => {
+          const eIdx = Number(ge.entryIndex || (idx + 1));
+          const grpLabel = ge.groupLabel || (eIdx === 2 ? 'Group B' : 'Group A');
+          const lName = ge.leaderName || ge.name || '';
+          const label = ge.entryLabel || (lName ? `${ge.teamName} — ${grpLabel}: ${lName}` : `${ge.teamName} — ${grpLabel}`);
+          return {
+            studentId: null,
+            isTeamEntry: true,
+            isGroupEntry: true,
+            teamId: ge.teamId,
+            teamName: ge.teamName,
+            entryIndex: eIdx,
+            groupLabel: grpLabel,
+            entryLabel: label,
+            name: label,
+            chestNo: ge.leaderChestNo || ge.chestNo || `${ge.teamId}-E${eIdx}`,
+            leaderStudentId: ge.leaderStudentId || ge.studentId || null,
+            leaderName: lName || null,
+            total: 0,
+            remarks: ''
+          };
+        });
+      } else {
+        rows = (storeData.teams || []).map((t) => ({
+          studentId: null,
+          isTeamEntry: true,
+          isGroupEntry: true,
+          teamId: t.id,
+          teamName: t.displayName || t.name,
+          entryIndex: 1,
+          groupLabel: 'Group A',
+          entryLabel: `${t.displayName || t.name} — Group A`,
+          name: `${t.displayName || t.name} — Group A`,
+          chestNo: `${t.id}-E1`,
+          total: 0,
+          remarks: ''
+        }));
+      }
+    } else {
+      const enrolled = Array.isArray(comp.participants) && comp.participants.length > 0
+        ? comp.participants
+        : [];
+      rows = enrolled.map((p) => ({
+        studentId: p.studentId || p.id,
+        chestNo: p.chestNo || '',
+        name: p.name || p.studentName || 'Participant',
+        studentName: p.name || p.studentName || 'Participant',
+        teamId: p.teamId || '',
+        teamName: p.teamName || '',
+        total: 0,
+        remarks: ''
+      }));
+    }
+
     setCorrectMarksTarget({
       comp,
       evalItem,
       maxMarks,
       rows,
-      reason: ''
+      reason: evalItem.isNewEntry ? 'Direct Convener/Admin official marksheet entry' : ''
     });
   };
 
@@ -383,23 +447,50 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
     setCorrectMarksError('');
     const reasonTrimmed = String(correctMarksTarget.reason || '').trim();
     if (!reasonTrimmed) {
-      setCorrectMarksError('A mandatory correction reason is required.');
+      setCorrectMarksError('A mandatory reason is required.');
       return;
     }
     try {
-      const res = festivalStore.adminCorrectJudgeEvaluation({
-        competitionId: correctMarksTarget.comp.competitionId || correctMarksTarget.comp.id,
-        evalId: correctMarksTarget.evalItem.id,
-        judgeId: correctMarksTarget.evalItem.judgeId,
-        updatedScores: correctMarksTarget.rows,
-        reason: reasonTrimmed,
-        actorSession
-      });
-      refreshState();
-      setCorrectMarksTarget(null);
-      showToast(`Corrected marks saved for ${correctMarksTarget.evalItem.judgeName} & recalculated (${res.assignment.resultStatus}).`);
+      const comp = correctMarksTarget.comp;
+      const compId = comp.competitionId || comp.id;
+      if (correctMarksTarget.evalItem?.isNewEntry) {
+        if (!correctMarksTarget.rows || correctMarksTarget.rows.length === 0) {
+          setCorrectMarksError('No enrolled participants found for this programme.');
+          return;
+        }
+        festivalStore.submitJudgeEvaluation({
+          assignmentId: comp.id,
+          competitionId: compId,
+          judgeId: correctMarksTarget.evalItem.judgeId,
+          judgeName: correctMarksTarget.evalItem.judgeName,
+          type: comp.type || 'Individual',
+          category: comp.category || 'General',
+          scores: correctMarksTarget.rows.map(r => ({
+            ...r,
+            total: Number(r.total || 0),
+            score: Number(r.total || 0)
+          })),
+          remarks: reasonTrimmed,
+          actorSession
+        });
+        refreshState();
+        setCorrectMarksTarget(null);
+        showToast(`Official marks saved for ${correctMarksTarget.evalItem.judgeName} & calculated!`);
+      } else {
+        const res = festivalStore.adminCorrectJudgeEvaluation({
+          competitionId: compId,
+          evalId: correctMarksTarget.evalItem.id,
+          judgeId: correctMarksTarget.evalItem.judgeId,
+          updatedScores: correctMarksTarget.rows,
+          reason: reasonTrimmed,
+          actorSession
+        });
+        refreshState();
+        setCorrectMarksTarget(null);
+        showToast(`Corrected marks saved for ${correctMarksTarget.evalItem.judgeName} & recalculated (${res.assignment.resultStatus}).`);
+      }
     } catch (err) {
-      setCorrectMarksError(err?.message || 'Failed to save corrected marks.');
+      setCorrectMarksError(err?.message || 'Failed to save marks.');
     }
   };
 

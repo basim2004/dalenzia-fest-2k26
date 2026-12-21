@@ -530,31 +530,34 @@ export default function CompetitionJudgeControlPanel({
                                 </div>
 
                                 <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-stone-200/70">
-                                  {ev && wfStatus !== 'Cancelled' && (
-                                    <>
-                                      <button
-                                        type="button"
-                                        onClick={() => onOpenCorrectMarksModal?.(comp, ev)}
-                                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] flex items-center gap-1"
-                                      >
-                                        <Edit2 className="w-3 h-3 text-[#E6A916]" />
-                                        <span>Correct Marks</span>
-                                      </button>
-                                      {!isEvReopened && (
-                                        <button
-                                          type="button"
-                                          onClick={() => onOpenActionReasonModal?.({
-                                            type: 'reopen',
-                                            comp,
-                                            evalItem: ev
-                                          })}
-                                          className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-100 text-amber-900 hover:bg-amber-200 flex items-center gap-1"
-                                        >
-                                          <Unlock className="w-3 h-3" />
-                                          <span>Reopen Sheet</span>
-                                        </button>
-                                      )}
-                                    </>
+                                  {wfStatus !== 'Cancelled' && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onOpenCorrectMarksModal?.(
+                                          comp,
+                                          ev || { isNewEntry: true, judgeId: judge.id, judgeName: judge.name }
+                                        )
+                                      }
+                                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Edit2 className="w-3 h-3 text-[#E6A916]" />
+                                      <span>{ev ? 'Edit / Correct Marks' : 'Enter / Edit Marks'}</span>
+                                    </button>
+                                  )}
+                                  {ev && wfStatus !== 'Cancelled' && !isEvReopened && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenActionReasonModal?.({
+                                        type: 'reopen',
+                                        comp,
+                                        evalItem: ev
+                                      })}
+                                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-100 text-amber-900 hover:bg-amber-200 flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Unlock className="w-3 h-3" />
+                                      <span>Reopen Sheet</span>
+                                    </button>
                                   )}
                                   <button
                                     type="button"
