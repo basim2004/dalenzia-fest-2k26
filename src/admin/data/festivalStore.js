@@ -16760,12 +16760,48 @@ class FestivalStore {
     const stageShort = stage ? (stage.shortName || stage.name) : '';
     const assignments = this.data.programmeAssignments || [];
 
-    // Filter assignments that match stageId, venue, or name
-    const stageComps = assignments.filter(a =>
-      a.stageId === stageId ||
-      (a.venue && stageShort && a.venue.toLowerCase().includes(stageShort.toLowerCase())) ||
-      (a.venue && a.venue.includes(stageId))
-    );
+    // Single source of truth: include ALL Off Stage + On Stage schedules assigned to this stage
+    const allLiveSchedules = [
+      ...(this.data.offStageSchedules || []),
+      ...(this.data.onStageSchedules || [])
+    ].filter(s => s && String(s.status || '').toLowerCase() !== 'cancelled');
+
+    const thisStageScheduleByKey = new Map();
+    const otherStageKeys = new Set();
+    allLiveSchedules.forEach(s => {
+      const keys = [s.programmeId, s.assignmentId, s.programmeCode].map(k => String(k || '').trim().toUpperCase()).filter(Boolean);
+      if (String(s.stageId || '') === String(stageId)) {
+        keys.forEach(k => { if (!thisStageScheduleByKey.has(k)) thisStageScheduleByKey.set(k, s); });
+      } else if (s.stageId) {
+        keys.forEach(k => otherStageKeys.add(k));
+      }
+    });
+
+    const stageComps = assignments.filter(a => {
+      if (!a) return false;
+      const keys = [a.competitionId, a.id, a.competitionCode, a.code].map(k => String(k || '').trim().toUpperCase()).filter(Boolean);
+      if (keys.some(k => thisStageScheduleByKey.has(k))) return true;
+      if (keys.some(k => otherStageKeys.has(k))) return false;
+      return (
+        a.stageId === stageId ||
+        (a.venue && stageShort && a.venue.toLowerCase().includes(stageShort.toLowerCase())) ||
+        (a.venue && a.venue.includes(stageId))
+      );
+    }).map(a => {
+      const keys = [a.competitionId, a.id, a.competitionCode, a.code].map(k => String(k || '').trim().toUpperCase()).filter(Boolean);
+      const sch = keys.map(k => thisStageScheduleByKey.get(k)).find(Boolean) || null;
+      if (!sch) return a;
+      return {
+        ...a,
+        date: sch.date || a.date,
+        time: sch.timeDisplay || (sch.startingTime && sch.endingTime ? `${sch.startingTime} – ${sch.endingTime}` : (sch.startingTime || a.time)),
+        reportingTime: sch.reportingTime || a.reportingTime,
+        startingTime: sch.startingTime || a.startingTime,
+        endingTime: sch.endingTime || a.endingTime,
+        stageId: sch.stageId || stageId,
+        venue: sch.stageName || sch.venue || a.venue
+      };
+    });
 
     const sessions = this.data.stageDrawSessions || [];
     const drawResultsAll = this.data.stageDrawResults || [];
