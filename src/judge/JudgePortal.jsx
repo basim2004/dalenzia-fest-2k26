@@ -1525,27 +1525,6 @@ export default function JudgePortal({ onNavigatePublic }) {
                       </div>
                     )}
 
-                    {/* Judge Live Performance Timer & Bell Alert (Synced to Code Letters A, B, C...) */}
-                    {activeCandidatesList.length > 0 && (
-                      <JudgePerformanceTimerBar
-                        competitionId={currentAssignment.competitionId}
-                        candidates={activeCandidatesList}
-                        activeCandidateKey={activeTimerCandidateKey || activeCandidatesList[0]?.idKey}
-                        onSelectCandidate={(key) => setActiveTimerCandidateKey(key)}
-                        recordedTimes={compRecordedTimes}
-                        externalStartTrigger={timerStartTrigger}
-                        onRecordTime={(candKey, timeRecord) => {
-                          setRecordedPerformanceTimes((prev) => ({
-                            ...prev,
-                            [currentAssignment.competitionId]: {
-                              ...(prev[currentAssignment.competitionId] || {}),
-                              [candKey]: timeRecord
-                            }
-                          }));
-                        }}
-                      />
-                    )}
-
                     {/* Marking Matrix */}
                     <div className="overflow-x-auto rounded-2xl border border-stone-200">
                       <table className="w-full text-left text-xs">
@@ -1555,7 +1534,6 @@ export default function JudgePortal({ onNavigatePublic }) {
                             <th className="py-3 px-4">{isGeneral ? 'Team ID' : 'Chest No'}</th>
                             <th className="py-3 px-4">{isGeneral ? 'Team Name' : 'Participant Name'}</th>
                             {!isGeneral && <th className="py-3 px-4">Assigned Team</th>}
-                            <th className="py-3 px-3 text-center">Timing</th>
                             {evalCriteria.map((cr) => (
                               <th key={cr.id} className="py-3 px-3 text-center">
                                 {cr.name} ({cr.maxMarks})
@@ -1635,33 +1613,6 @@ export default function JudgePortal({ onNavigatePublic }) {
                                         {normalizeOfficialTeamName(cand.teamId, cand.teamName)}
                                       </td>
                                     )}
-                                    <td className="py-3.5 px-3 text-center whitespace-nowrap">
-                                      <div className="flex flex-col items-center gap-1">
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setActiveTimerCandidateKey(idKey);
-                                            setTimerStartTrigger({ key: idKey, ts: Date.now() });
-                                          }}
-                                          className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
-                                          title={`Start live timer for Code Letter ${cand.codeLetter}`}
-                                        >
-                                          <Play className="w-3 h-3 fill-current" />
-                                          <span>Start Now</span>
-                                        </button>
-                                        {candTimerRec?.formatted && (
-                                          <span
-                                            className={`font-mono text-[10px] font-black px-1.5 py-0.5 rounded ${
-                                              candTimerRec.exceeded
-                                                ? 'bg-rose-100 text-[#A91F35]'
-                                                : 'bg-stone-100 text-stone-700'
-                                            }`}
-                                          >
-                                            {candTimerRec.formatted}
-                                          </span>
-                                        )}
-                                      </div>
-                                    </td>
 
                                   {/* Criteria Input Cells */}
                                   {evalCriteria.map((cr) => {
