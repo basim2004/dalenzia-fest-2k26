@@ -1,5 +1,5 @@
 // DALENZIA FEST 2K26 - OFFICIAL SERVICE WORKER
-const CACHE_NAME = 'dalenzia-fest-v2k26-v77';
+const CACHE_NAME = 'dalenzia-fest-v2k26-v78';
 
 const PRECACHE_ASSETS = [
   '/manifest.json',

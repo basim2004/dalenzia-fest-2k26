@@ -2966,21 +2966,26 @@ export async function generateDayScheduleMatrixPdf({
   const parseDayKey = (rawDate) => {
     const s = String(rawDate || '').trim();
     if (!s) return 'Unscheduled';
-    if (s.includes('20') && (s.toLowerCase().includes('dec') || s.includes('2026-12-20'))) return 'Dec 20, 2026';
-    if (s.includes('21') && (s.toLowerCase().includes('dec') || s.includes('2026-12-21'))) return 'Dec 21, 2026';
-    if (s.includes('22') && (s.toLowerCase().includes('dec') || s.includes('2026-12-22'))) return 'Dec 22, 2026';
-    if (s.includes('23') && (s.toLowerCase().includes('dec') || s.includes('2026-12-23'))) return 'Dec 23, 2026';
+    const d = new Date(s);
+    if (!Number.isNaN(d.getTime())) {
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      return `${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+    }
     return s;
   };
 
   const formatDayBanner = (dayKey) => {
-    const map = {
-      'Dec 20, 2026': { banner: '20 Dec. 2026 Sunday', weekday: 'Sunday' },
-      'Dec 21, 2026': { banner: '21 Dec. 2026 Monday', weekday: 'Monday' },
-      'Dec 22, 2026': { banner: '22 Dec. 2026 Tuesday', weekday: 'Tuesday' },
-      'Dec 23, 2026': { banner: '23 Dec. 2026 Wednesday', weekday: 'Wednesday' }
-    };
-    return map[dayKey] || { banner: pdfSafeText(dayKey, 'Festival Day'), weekday: 'Festival Day' };
+    const d = new Date(dayKey);
+    if (!Number.isNaN(d.getTime())) {
+      const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+      const months = ['Jan.', 'Feb.', 'Mar.', 'Apr.', 'May', 'Jun.', 'Jul.', 'Aug.', 'Sep.', 'Oct.', 'Nov.', 'Dec.'];
+      const wd = weekdays[d.getDay()];
+      return {
+        banner: `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()} ${wd}`,
+        weekday: wd
+      };
+    }
+    return { banner: pdfSafeText(dayKey, 'Festival Day'), weekday: 'Festival Day' };
   };
 
   const parseStartMins = (t) => {
@@ -3086,11 +3091,12 @@ export async function generateDayScheduleMatrixPdf({
   ].filter((s) => s && s.status !== 'Cancelled');
 
   const discoveredDays = Array.from(new Set(allScheduled.map((s) => parseDayKey(s.date)))).filter((d) => d !== 'Unscheduled');
-  const defaultOrder = ['Dec 20, 2026', 'Dec 21, 2026', 'Dec 22, 2026', 'Dec 23, 2026'];
-  const orderedDays = [
-    ...defaultOrder.filter((d) => discoveredDays.includes(d)),
-    ...discoveredDays.filter((d) => !defaultOrder.includes(d))
-  ];
+  const orderedDays = [...discoveredDays].sort((a, b) => {
+    const ta = new Date(a).getTime();
+    const tb = new Date(b).getTime();
+    if (!Number.isNaN(ta) && !Number.isNaN(tb)) return ta - tb;
+    return String(a).localeCompare(String(b));
+  });
 
   const targetDays =
     selectedDate && selectedDate !== 'all'
@@ -3353,6 +3359,284 @@ export async function generateDayScheduleMatrixPdf({
   const outFilename = filename || `DALENZIA_2K26_Day_Schedule_${safeDay}_${safeTeam}.pdf`;
   const result = finalizePdfDocument(doc, outFilename, {
     title: 'DALENZIA 2K26 Day Schedule Matrix',
+    department: 'MASTER SCHEDULE',
+    generatedAt: new Date().toISOString()
+  });
+  if (download) doc.save(outFilename);
+  return result;
+}
+
+/**
+ * ============================================================================
+ * 14. STAGE-WISE FULL DAYS SCHEDULE PDF (STAGE 1 TABLE MODEL — ALL DAYS IN 1 PDF)
+ * ============================================================================
+ * Matches the clean Stage-wise Full Days table layout:
+ * - One section/page per Stage (STAGE 1 · GIZA, STAGE 2 · SAQQARA, STAGE 3 · BUQARA)
+ * - Stacked Day sub-headers (e.g., Monday - 21 December 2026, Tuesday - 22 December 2026)
+ * - Crisp 3-column table: Time | Item | Category
+ * - Automatic LUNCH BREAK divider between morning (<12:45 PM) and afternoon slots
+ * - Styled in official DALENZIA FEST 2K26 (Crimson #A91F35, Gold #E6A916, Cream #F7F3E9)
+ */
+export async function generateStageWiseFullDaysSchedulePdf({
+  storeData = {},
+  selectedDate = 'all',
+  includeOffStage = true,
+  download = true,
+  filename
+} = {}) {
+  const logoDataUrl = await loadOfficialLogoDataUrl();
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageW = 210;
+  const pageH = 297;
+  const marginX = 12;
+  const contentW = pageW - marginX * 2; // 186mm
+
+  const rawStages = Array.isArray(storeData?.stages) && storeData.stages.length > 0
+    ? storeData.stages.filter((s) => s && (s.status || 'Active') !== 'Archived')
+    : [
+        { id: 'STG-01', name: 'Giza', code: 'STG-01' },
+        { id: 'STG-02', name: 'Saqqara', code: 'STG-02' },
+        { id: 'STG-3', name: 'Buqara', code: 'STG-3' }
+      ];
+
+  const stages = rawStages.map((st, idx) => ({
+    id: st.id || `STG-0${idx + 1}`,
+    num: idx + 1,
+    name: pdfSafeText(normalizeOfficialPdfStageName(st.name || st.stageName || st.id, st.id), `Stage ${idx + 1}`)
+  }));
+
+  const parseDayKey = (rawDate) => {
+    const s = String(rawDate || '').trim();
+    if (!s) return 'Unscheduled';
+    const d = new Date(s);
+    if (!Number.isNaN(d.getTime())) {
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      return `${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+    }
+    return s;
+  };
+
+  const formatLongDate = (dayKey) => {
+    const d = new Date(dayKey);
+    if (!Number.isNaN(d.getTime())) {
+      const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+      const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+      return `${weekdays[d.getDay()]} - ${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
+    }
+    return pdfSafeText(dayKey, 'Festival Day');
+  };
+
+  const parseStartMins = (t) => {
+    const m = String(t || '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+    if (!m) return 9999;
+    let h = parseInt(m[1], 10);
+    const min = parseInt(m[2], 10);
+    const mer = m[3].toUpperCase();
+    if (mer === 'PM' && h !== 12) h += 12;
+    if (mer === 'AM' && h === 12) h = 0;
+    return h * 60 + min;
+  };
+
+  const matchStageIndex = (entry) => {
+    const combined = `${entry?.stageId || ''} ${entry?.stageName || ''} ${entry?.stage || ''} ${entry?.venue || ''}`.toLowerCase();
+    for (let i = 0; i < stages.length; i++) {
+      const st = stages[i];
+      if (
+        combined.includes(String(st.id).toLowerCase()) ||
+        combined.includes(String(st.name).toLowerCase()) ||
+        (i === 0 && (combined.includes('stage 1') || combined.includes('stage 01') || combined.includes('giza') || combined.includes('fajr'))) ||
+        (i === 1 && (combined.includes('stage 2') || combined.includes('stage 02') || combined.includes('saqqara') || combined.includes('ufuq'))) ||
+        (i === 2 && (combined.includes('stage 3') || combined.includes('stage 03') || combined.includes('buqara')))
+      ) {
+        return i;
+      }
+    }
+    return 0;
+  };
+
+  const competitions = Array.isArray(storeData?.competitions) ? storeData.competitions : [];
+  const onStageList = Array.isArray(storeData?.onStageSchedules) ? storeData.onStageSchedules : [];
+  const offStageList = includeOffStage && Array.isArray(storeData?.offStageSchedules) ? storeData.offStageSchedules : [];
+  const allScheduled = [
+    ...onStageList.map((s) => ({ ...s, _isOffStage: false })),
+    ...offStageList.map((s) => ({ ...s, _isOffStage: true }))
+  ].filter((s) => s && s.status !== 'Cancelled' && (selectedDate === 'all' || parseDayKey(s.date) === parseDayKey(selectedDate)));
+
+  const drawStageTopHeader = (stageObj, isCont = false) => {
+    doc.setFillColor(...BRAND_COLORS.white);
+    doc.rect(0, 0, pageW, pageH, 'F');
+
+    if (logoDataUrl) {
+      const logoW = 36;
+      const logoH = logoW / LOGO_ASPECT;
+      doc.addImage(logoDataUrl, 'PNG', marginX, 9, logoW, logoH);
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(17);
+    doc.setTextColor(...BRAND_COLORS.crimson);
+    doc.text(`STAGE ${stageObj.num} - ${stageObj.name.toUpperCase()}${isCont ? ' (CONT.)' : ''}`, pageW / 2, 16, { align: 'center' });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(...BRAND_COLORS.muted);
+    doc.text('DALENZIA FEST 2K26  |  NUEVA ERA  |  OFFICIAL FULL SCHEDULE', pageW / 2, 21, { align: 'center' });
+
+    return 26;
+  };
+
+  const drawFooter = () => {
+    doc.setDrawColor(...BRAND_COLORS.border);
+    doc.setLineWidth(0.3);
+    doc.line(marginX, pageH - 11, pageW - marginX, pageH - 11);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.8);
+    doc.setTextColor(...BRAND_COLORS.muted);
+    doc.text('DALENZIA FEST 2K26 - Dalailussunna Dars, Ayiroor  |  Official Master Schedule', pageW / 2, pageH - 6.2, { align: 'center' });
+  };
+
+  const colTimeW = 48;
+  const colItemW = 94;
+  const colCatW = contentW - colTimeW - colItemW; // 44mm
+
+  let firstPage = true;
+  stages.forEach((stageObj, sIdx) => {
+    const stageItems = allScheduled.filter((it) => matchStageIndex(it) === sIdx);
+    if (stageItems.length === 0) return;
+
+    if (!firstPage) doc.addPage();
+    firstPage = false;
+
+    let curY = drawStageTopHeader(stageObj, false);
+    const bottomLimit = pageH - 17;
+
+    const days = Array.from(new Set(stageItems.map((it) => parseDayKey(it.date)))).sort((a, b) => {
+      const ta = new Date(a).getTime();
+      const tb = new Date(b).getTime();
+      if (!Number.isNaN(ta) && !Number.isNaN(tb)) return ta - tb;
+      return String(a).localeCompare(String(b));
+    });
+
+    days.forEach((dayKey) => {
+      const dayItems = stageItems
+        .filter((it) => parseDayKey(it.date) === dayKey)
+        .map((it) => {
+          const compId = it.programmeId || it.competitionId;
+          const compCode = it.programmeCode || it.competitionCode;
+          const linkedComp = competitions.find((c) => (compId && c.id === compId) || (compCode && c.code === compCode));
+          const start = pdfSafeText(it.startTime || it.time || '', '');
+          const end = pdfSafeText(it.endTime || '', '');
+          const timeText = start && end ? `${start} - ${end}` : start || 'TBA';
+          const title = pdfSafeText(it.programmeName || it.competitionName || it.title || linkedComp?.title || 'Competition', 'Competition');
+          const cat = pdfSafeText(it.category || linkedComp?.category || 'General', 'General');
+          return {
+            timeText,
+            title: it._isOffStage ? `${title} (Off Stage)` : title,
+            category: cat,
+            sortMin: parseStartMins(start)
+          };
+        })
+        .sort((a, b) => a.sortMin - b.sortMin);
+
+      if (curY + 20 > bottomLimit) {
+        drawFooter();
+        doc.addPage();
+        curY = drawStageTopHeader(stageObj, true);
+      }
+
+      // Day heading
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.setTextColor(...BRAND_COLORS.crimsonDark);
+      doc.text(formatLongDate(dayKey), pageW / 2, curY + 4.5, { align: 'center' });
+      curY += 7.5;
+
+      // Table header bar
+      const drawTableHeader = () => {
+        doc.setFillColor(...BRAND_COLORS.crimson);
+        doc.rect(marginX, curY, contentW, 7.5, 'F');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8.8);
+        doc.setTextColor(...BRAND_COLORS.white);
+        doc.text('Time', marginX + 3, curY + 5);
+        doc.text('Item', marginX + colTimeW + 3, curY + 5);
+        doc.text('Category', marginX + colTimeW + colItemW + 3, curY + 5);
+        curY += 7.5;
+      };
+      drawTableHeader();
+
+      let lunchInserted = false;
+      dayItems.forEach((row, idx) => {
+        // Insert LUNCH BREAK banner when transitioning from morning (<12:45 PM) to afternoon (>=12:45 PM)
+        const hasMorningBefore = idx > 0 && dayItems[idx - 1].sortMin < 765;
+        if (!lunchInserted && hasMorningBefore && row.sortMin >= 765 && row.sortMin < 9999) {
+          lunchInserted = true;
+          if (curY + 7 > bottomLimit) {
+            drawFooter();
+            doc.addPage();
+            curY = drawStageTopHeader(stageObj, true);
+            drawTableHeader();
+          }
+          doc.setFillColor(...BRAND_COLORS.goldSoft);
+          doc.setDrawColor(...BRAND_COLORS.border);
+          doc.setLineWidth(0.2);
+          doc.rect(marginX, curY, contentW, 6.8, 'FD');
+          doc.setFont('helvetica', 'bolditalic');
+          doc.setFontSize(8.2);
+          doc.setTextColor(...BRAND_COLORS.crimsonDark);
+          doc.text('LUNCH BREAK', pageW / 2, curY + 4.6, { align: 'center' });
+          curY += 6.8;
+        }
+
+        const rowH = 7.2;
+        if (curY + rowH > bottomLimit) {
+          drawFooter();
+          doc.addPage();
+          curY = drawStageTopHeader(stageObj, true);
+          drawTableHeader();
+        }
+
+        doc.setFillColor(...(idx % 2 === 0 ? BRAND_COLORS.white : BRAND_COLORS.cream));
+        doc.setDrawColor(...BRAND_COLORS.border);
+        doc.setLineWidth(0.2);
+        doc.rect(marginX, curY, contentW, rowH, 'FD');
+        doc.line(marginX + colTimeW, curY, marginX + colTimeW, curY + rowH);
+        doc.line(marginX + colTimeW + colItemW, curY, marginX + colTimeW + colItemW, curY + rowH);
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8.2);
+        doc.setTextColor(...BRAND_COLORS.ink);
+        doc.text(row.timeText.slice(0, 26), marginX + 3, curY + 4.9);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.4);
+        doc.text(row.title.slice(0, 50), marginX + colTimeW + 3, curY + 4.9);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.2);
+        doc.text(row.category.slice(0, 22), marginX + colTimeW + colItemW + 3, curY + 4.9);
+
+        curY += rowH;
+      });
+
+      curY += 5.5;
+    });
+
+    drawFooter();
+  });
+
+  if (firstPage) {
+    drawStageTopHeader(stages[0], false);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(...BRAND_COLORS.crimson);
+    doc.text('No scheduled competitions found in Firebase.', pageW / 2, 50, { align: 'center' });
+    drawFooter();
+  }
+
+  const outFilename = filename || `DALENZIA_2K26_Full_Days_Schedule_${selectedDate === 'all' ? 'All_Days' : String(selectedDate).replace(/[^a-z0-9]+/gi, '_')}.pdf`;
+  const result = finalizePdfDocument(doc, outFilename, {
+    title: 'DALENZIA 2K26 Full Days Schedule',
     department: 'MASTER SCHEDULE',
     generatedAt: new Date().toISOString()
   });
