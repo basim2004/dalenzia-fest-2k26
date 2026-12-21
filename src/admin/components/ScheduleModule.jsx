@@ -15,6 +15,7 @@ import {
 } from '../data/festivalStore';
 import { generateProgrammeSchedulePdf } from '../../services/dalenziaPdfReportService';
 import DayScheduleMatrixPdfButton from '../../components/DayScheduleMatrixPdfButton';
+import { syncOfficialStage1ScheduleToFirebase } from '../../services/stage1OfficialScheduleSync';
 
 const STATUS_CONFIG = {
   Scheduled: { bg: 'bg-blue-50', text: 'text-blue-700', border: 'border-blue-200', dot: 'bg-blue-500' },
@@ -361,6 +362,24 @@ export default function ScheduleModule({ activeSection }) {
             >
               <Plus className="w-4 h-4" />
               <span>Create Schedule Entry</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={async () => {
+                if (!window.confirm('Sync all 24 official Stage 1 (Giza) competitions for Dec 21, 22 & 23 into Firebase? Existing Stage 2 & Stage 3 schedules will be preserved.')) return;
+                try {
+                  const res = await syncOfficialStage1ScheduleToFirebase('Main Admin');
+                  refreshData();
+                  alert(`Stage 1 Official Schedule synced to Firebase! (${res.addedCount} added, ${res.updatedCount} updated across Dec 21, 22 & 23)`);
+                } catch (err) {
+                  alert(err?.message || 'Failed to sync Stage 1 schedule to Firebase');
+                }
+              }}
+              className="px-4 py-2.5 rounded-2xl bg-emerald-600 text-white hover:bg-emerald-700 font-black text-xs shadow-md transition-all flex items-center gap-2 cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Sync Stage 1 (Dec 21-23) to Firebase</span>
             </button>
 
             <DayScheduleMatrixPdfButton

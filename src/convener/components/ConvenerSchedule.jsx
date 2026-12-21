@@ -25,6 +25,7 @@ import {
 } from '../../admin/data/festivalStore';
 import { generateProgrammeSchedulePdf } from '../../services/dalenziaPdfReportService';
 import DayScheduleMatrixPdfButton from '../../components/DayScheduleMatrixPdfButton';
+import { syncOfficialStage1ScheduleToFirebase } from '../../services/stage1OfficialScheduleSync';
 
 export default function ConvenerSchedule() {
   const [schedules, setSchedules] = useState(() => festivalStore.getProgrammeSchedules());
@@ -213,6 +214,22 @@ export default function ConvenerSchedule() {
           <p className="text-xs text-stone-500">Coordinate master festival timelines across configured stages with real-time overlap detection</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={async () => {
+              if (!window.confirm('Sync all 24 official Stage 1 (Giza) competitions for Dec 21, 22 & 23 into Firebase? Existing Stage 2 & Stage 3 schedules will be preserved.')) return;
+              try {
+                const res = await syncOfficialStage1ScheduleToFirebase('Festival Convener');
+                reloadData();
+                showToast(`Stage 1 synced to Firebase (${res.addedCount} added, ${res.updatedCount} updated).`);
+              } catch (err) {
+                alert(err?.message || 'Failed to sync Stage 1 schedule to Firebase');
+              }
+            }}
+            className="px-4 py-2.5 rounded-2xl bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-black shadow-xs flex items-center gap-2 transition-all active:scale-95 cursor-pointer"
+          >
+            <span>Sync Stage 1 (Dec 21-23) to Firebase</span>
+          </button>
           <DayScheduleMatrixPdfButton
             label="Day Schedule Matrix PDF"
             className="px-4 py-2.5 rounded-2xl bg-[#E6A916] text-[#1c1917] hover:bg-[#d99e0f] text-xs font-black shadow-xs flex items-center gap-2 transition-all active:scale-95 cursor-pointer"
