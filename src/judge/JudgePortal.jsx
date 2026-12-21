@@ -791,14 +791,6 @@ export default function JudgePortal({ onNavigatePublic }) {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <button
-              onClick={() => setShowCreateCompModal(true)}
-              className="px-2.5 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-[#E6A916] text-[#A91F35] hover:bg-[#d89708] flex items-center gap-1 sm:gap-1.5 shadow-sm shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">+ Create Competition</span>
-              <span className="sm:hidden">Create</span>
-            </button>
             <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#F7F3E9] border border-[#E6A916]/40 text-xs font-bold text-[#A91F35]">
               <Lock className="w-3.5 h-3.5 text-[#E6A916]" />
               <span>Independent Evaluation Lock Active</span>
@@ -1445,62 +1437,6 @@ export default function JudgePortal({ onNavigatePublic }) {
                       </div>
                     )}
 
-                    {/* Individual Candidate Search & Add Bar */}
-                    {!isGeneral && !isLocked && (
-                      <div className="p-4 rounded-2xl bg-[#F7F3E9] border border-[#E6A916]/40 space-y-3">
-                        <div className="text-xs font-bold text-[#A91F35] flex items-center gap-1.5">
-                          <Search className="w-3.5 h-3.5" />
-                          <span>Search & Select Eligible Registered Students ({currentAssignment.category} Category)</span>
-                        </div>
-                        <div className="flex flex-col sm:flex-row items-center gap-2">
-                          <div className="relative flex-1 w-full">
-                            <input
-                              type="text"
-                              placeholder="Type name, chest no or student ID to filter..."
-                              value={candidateSearchQuery}
-                              onChange={(e) => setCandidateSearchQuery(e.target.value)}
-                              className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs focus:outline-none focus:border-[#A91F35] bg-white"
-                            />
-                          </div>
-                          <select
-                            value={selectedStudentToAdd}
-                            onChange={(e) => setSelectedStudentToAdd(e.target.value)}
-                            className="w-full sm:w-80 px-3 py-2 rounded-xl border border-stone-300 text-xs font-medium text-stone-800 focus:outline-none focus:border-[#A91F35] bg-white"
-                          >
-                            <option value="">-- Choose Registered Student --</option>
-                            {(storeData.registeredStudents || [])
-                              .filter(s => {
-                                const tax = resolveCompetitionTaxonomy(currentAssignment);
-                                if (tax.competitionCategory !== 'GENERAL' && tax.studentAgeCategory) {
-                                  const sCat = (s.classCategory || s.category || '').toLowerCase().replace(/[\s_-]/g, '');
-                                  const cCat = tax.studentAgeCategory.toLowerCase().replace(/[\s_-]/g, '');
-                                  if (sCat && sCat !== cCat) return false;
-                                }
-                                if (!candidateSearchQuery.trim()) return true;
-                                const q = candidateSearchQuery.toLowerCase();
-                                return (s.name || '').toLowerCase().includes(q) ||
-                                  (s.chestNo || '').toLowerCase().includes(q) ||
-                                  (s.id || '').toLowerCase().includes(q);
-                              })
-                              .map(s => (
-                                <option key={s.id} value={s.id}>
-                                  {s.chestNo ? `[${s.chestNo}] ` : ''}{s.name} ({s.classCategory || s.category}) — {s.teamName || 'Team'}
-                                </option>
-                              ))}
-                          </select>
-                          <button
-                            type="button"
-                            disabled={!selectedStudentToAdd}
-                            onClick={() => handleAddStudentCandidate(currentAssignment, selectedStudentToAdd)}
-                            className="w-full sm:w-auto px-4 py-2 rounded-xl text-xs font-bold bg-[#A91F35] text-white hover:bg-[#8B1A2C] disabled:opacity-50 whitespace-nowrap flex items-center gap-1.5 shadow-sm"
-                          >
-                            <Plus className="w-3.5 h-3.5 text-[#E6A916]" />
-                            <span>Add Candidate</span>
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
                     {/* Read-Only Stage Attendance Connection Banner (Separate from Judgement Marks) */}
                     {currentAssignment?.attendanceSummary?.hasRecord && (
                       <div className="rounded-2xl bg-[#F7F3E9] border border-[#E6A916]/45 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1541,7 +1477,6 @@ export default function JudgePortal({ onNavigatePublic }) {
                             ))}
                             <th className="py-3 px-3 text-center">Total Score</th>
                             <th className="py-3 px-4">Qualitative Observations</th>
-                            {!isGeneral && !isLocked && <th className="py-3 px-3 text-center">Action</th>}
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-stone-100 bg-white">
@@ -1658,20 +1593,6 @@ export default function JudgePortal({ onNavigatePublic }) {
                                       }`}
                                     />
                                   </td>
-
-                                  {/* Remove Candidate */}
-                                  {!isGeneral && !isLocked && (
-                                    <td className="py-3.5 px-3 text-center">
-                                      <button
-                                        type="button"
-                                        onClick={() => handleRemoveStudentCandidate(currentAssignment, cand.studentId)}
-                                        className="p-1 text-stone-400 hover:text-rose-600 rounded-lg hover:bg-rose-50"
-                                        title="Remove candidate"
-                                      >
-                                        <Trash2 className="w-3.5 h-3.5" />
-                                      </button>
-                                    </td>
-                                  )}
                                 </tr>
                               );
                             })
