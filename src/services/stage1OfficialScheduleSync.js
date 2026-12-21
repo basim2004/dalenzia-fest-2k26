@@ -1,8 +1,13 @@
 import { festivalStore } from '../admin/data/festivalStore';
+import {
+  fetchStagesAndOffStageRegistryFromConfig,
+  syncStagesAndOffStageRegistryToConfig
+} from '../firebase/firebaseService';
 
 /**
  * Official STAGE 1 (Giza) Schedule from approved PDF (Dec 21, 22, 23, 2026).
- * Strictly additive / idempotent: never deletes or overwrites existing Stage 2 / Stage 3 schedules.
+ * Strictly additive / idempotent: fetches live Firebase registry first so existing
+ * Stage 2 / Stage 3 schedules, attendance, judges, and draw sessions are 100% preserved.
  */
 const STAGE_1_OFFICIAL_ITEMS = [
   // Monday - 21 December 2026
@@ -37,16 +42,46 @@ const STAGE_1_OFFICIAL_ITEMS = [
 ];
 
 export async function syncOfficialStage1ScheduleToFirebase(actorName = 'Admin / Convener') {
-  const data = festivalStore.loadData();
-  const existing = Array.isArray(data.onStageSchedules) ? [...data.onStageSchedules] : [];
-  const stages = Array.isArray(data.stages) ? data.stages : [];
+  // 1. Always fetch fresh live cloud registry first so nothing is lost
+  const cloudFetch = await fetchStagesAndOffStageRegistryFromConfig();
+  const localData = festivalStore.loadData() || {};
+  const cloudData = (cloudFetch?.success && cloudFetch.data) ? cloudFetch.data : {};
+
+  const stages = (Array.isArray(cloudData.stages) && cloudData.stages.length > 0)
+    ? cloudData.stages
+    : (Array.isArray(localData.stages) ? localData.stages : []);
+  const stageControllers = (Array.isArray(cloudData.stageControllers) && cloudData.stageControllers.length > 0)
+    ? cloudData.stageControllers
+    : (Array.isArray(localData.stageControllers) ? localData.stageControllers : []);
+  const offStageSchedules = (Array.isArray(cloudData.offStageSchedules) && cloudData.offStageSchedules.length > 0)
+    ? cloudData.offStageSchedules
+    : (Array.isArray(localData.offStageSchedules) ? localData.offStageSchedules : []);
+  const offStageAttendance = (Array.isArray(cloudData.offStageAttendance) && cloudData.offStageAttendance.length > 0)
+    ? cloudData.offStageAttendance
+    : (Array.isArray(localData.offStageAttendance) ? localData.offStageAttendance : []);
+  const judges = (Array.isArray(cloudData.judges) && cloudData.judges.length > 0)
+    ? cloudData.judges
+    : (Array.isArray(localData.judges) ? localData.judges : []);
+  const stageDrawSessions = (Array.isArray(cloudData.stageDrawSessions) && cloudData.stageDrawSessions.length > 0)
+    ? cloudData.stageDrawSessions
+    : (Array.isArray(localData.stageDrawSessions) ? localData.stageDrawSessions : []);
+  const stageDrawResults = (Array.isArray(cloudData.stageDrawResults) && cloudData.stageDrawResults.length > 0)
+    ? cloudData.stageDrawResults
+    : (Array.isArray(localData.stageDrawResults) ? localData.stageDrawResults : []);
+  const announcements = (Array.isArray(cloudData.announcements) && cloudData.announcements.length > 0)
+    ? cloudData.announcements
+    : (Array.isArray(localData.announcements) ? localData.announcements : []);
+
+  const existingOnStage = (Array.isArray(cloudData.onStageSchedules) && cloudData.onStageSchedules.length > 0)
+    ? [...cloudData.onStageSchedules]
+    : (Array.isArray(localData.onStageSchedules) ? [...localData.onStageSchedules] : []);
+
   const stage1 =
     stages.find((s) => s.id === 'STG-01' || String(s.name || '').toLowerCase().includes('giza')) ||
     { id: 'STG-01', name: 'Giza', code: 'STG-01' };
 
-  const controllers = Array.isArray(data.stageControllers) ? data.stageControllers : [];
   const ctrl1 =
-    controllers.find((c) => c.stageId === stage1.id || c.id === 'SC-01') ||
+    stageControllers.find((c) => c.stageId === stage1.id || c.id === 'SC-01') ||
     { id: 'SC-01', name: 'basim', username: 'basim@stagecontroller' };
 
   const nowIso = new Date().toISOString();
@@ -55,7 +90,7 @@ export async function syncOfficialStage1ScheduleToFirebase(actorName = 'Admin / 
 
   STAGE_1_OFFICIAL_ITEMS.forEach((item, idx) => {
     const recId = `ONSCH-${item.code}`;
-    const existingIdx = existing.findIndex(
+    const existingIdx = existingOnStage.findIndex(
       (x) =>
         x &&
         (x.id === recId ||
@@ -95,30 +130,44 @@ export async function syncOfficialStage1ScheduleToFirebase(actorName = 'Admin / 
       syncedToFirebase: true,
       createdBy: actorName,
       updatedBy: actorName,
-      createdAt: existingIdx >= 0 ? (existing[existingIdx].createdAt || nowIso) : nowIso,
+      createdAt: existingIdx >= 0 ? (existingOnStage[existingIdx].createdAt || nowIso) : nowIso,
       updatedAt: nowIso
     };
 
     if (existingIdx >= 0) {
-      existing[existingIdx] = { ...existing[existingIdx], ...record };
+      existingOnStage[existingIdx] = { ...existingOnStage[existingIdx], ...record };
       updatedCount += 1;
     } else {
-      existing.push(record);
+      existingOnStage.push(record);
       addedCount += 1;
     }
   });
 
-  // Persist into store + sync to Firebase system_config/stages_offstage_registry
-  festivalStore.data.onStageSchedules = existing;
-  festivalStore.saveData();
+  // 2. Write directly to Firebase Firestore and verify success
+  const syncRes = await syncStagesAndOffStageRegistryToConfig({
+    stages,
+    stageControllers,
+    offStageSchedules,
+    onStageSchedules: existingOnStage,
+    offStageAttendance,
+    judges,
+    stageDrawSessions,
+    stageDrawResults,
+    announcements
+  });
 
-  if (typeof festivalStore._syncStagesAndOffStageRegistryConfigToCloud === 'function') {
-    await festivalStore._syncStagesAndOffStageRegistryConfigToCloud();
+  if (!syncRes?.success) {
+    throw new Error(syncRes?.error || 'Firebase rejected the write. Please ensure you are signed in as Admin or Convener.');
   }
+
+  // 3. Update local store snapshot
+  festivalStore.data.onStageSchedules = existingOnStage;
+  festivalStore.saveData();
 
   return {
     success: true,
     totalItems: STAGE_1_OFFICIAL_ITEMS.length,
+    totalCloudOnStage: existingOnStage.length,
     addedCount,
     updatedCount
   };
