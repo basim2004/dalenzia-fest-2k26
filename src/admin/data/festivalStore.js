@@ -14231,7 +14231,7 @@ class FestivalStore {
     const cleanName = String(payload.name || '').trim();
     if (!cleanName) throw new Error('Stage Controller name is required.');
 
-    const rawUser = String(payload.username || '').trim().toLowerCase().replace(/@stagecontroller$/i, '');
+    const rawUser = String(payload.username || '').trim().toLowerCase().split('@')[0].replace(/[^a-z0-9._-]/g, '');
     if (!rawUser || !/^[a-z0-9._-]+$/i.test(rawUser)) {
       throw new Error('Valid username is required (letters, numbers, dot, underscore, hyphen).');
     }
