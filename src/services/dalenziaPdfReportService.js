@@ -2913,6 +2913,7 @@ export async function generateDayScheduleMatrixPdf({
   teamId = 'all',
   teamName = '',
   includeOffStage = true,
+  includeEvents = true,
   download = true,
   filename
 } = {}) {
@@ -3085,9 +3086,21 @@ export async function generateDayScheduleMatrixPdf({
 
   const onStageList = Array.isArray(storeData?.onStageSchedules) ? storeData.onStageSchedules : [];
   const offStageList = includeOffStage && Array.isArray(storeData?.offStageSchedules) ? storeData.offStageSchedules : [];
+  const masterEventsList = includeEvents && Array.isArray(storeData?.programmeSchedules) ? storeData.programmeSchedules : [];
+
   const allScheduled = [
-    ...onStageList.map((s) => ({ ...s, _isOffStage: false })),
-    ...offStageList.map((s) => ({ ...s, _isOffStage: true }))
+    ...onStageList.map((s) => ({ ...s, _isOffStage: false, _isEvent: false })),
+    ...offStageList.map((s) => ({ ...s, _isOffStage: true, _isEvent: false })),
+    ...masterEventsList
+      .filter((ev) => ev && ev.isPublished !== false && ev.status !== 'Cancelled')
+      .map((ev) => ({
+        ...ev,
+        programmeName: ev.programmeTitle || ev.title || ev.name || 'Festival Event',
+        category: ev.programmeCategory || ev.category || 'Official Event',
+        stageName: ev.stage || ev.stageName || ev.venue || stages[0]?.name || 'Giza',
+        _isOffStage: false,
+        _isEvent: true
+      }))
   ].filter((s) => s && s.status !== 'Cancelled');
 
   const discoveredDays = Array.from(new Set(allScheduled.map((s) => parseDayKey(s.date)))).filter((d) => d !== 'Unscheduled');
@@ -3237,12 +3250,17 @@ export async function generateDayScheduleMatrixPdf({
       const linkedComp = competitions.find(
         (c) => (compId && c.id === compId) || (compCode && c.code === compCode)
       );
-      const participants = resolveParticipants(item);
+      const participants = item._isEvent
+        ? (Array.isArray(item.guests) && item.guests.length > 0
+            ? item.guests.map((g) => pdfSafeText(typeof g === 'string' ? g : (g?.name || ''), '')).filter(Boolean)
+            : (item.coordinatorName ? [pdfSafeText(item.coordinatorName, '')].filter(Boolean) : []))
+        : resolveParticipants(item);
       columns[colIdx].push({
-        category: pdfSafeText(item.category || linkedComp?.category || 'General', 'General'),
+        category: pdfSafeText(item.category || linkedComp?.category || (item._isEvent ? 'Event' : 'General'), 'General'),
         title: pdfSafeText(item.programmeName || item.competitionName || item.title || linkedComp?.title || 'Competition', 'Competition'),
         time: pdfSafeText(item.startTime || item.time || '', ''),
         isOffStage: Boolean(item._isOffStage),
+        isEvent: Boolean(item._isEvent),
         participants,
         sortMin: parseStartMins(item.startTime || item.time)
       });
@@ -3331,7 +3349,11 @@ export async function generateDayScheduleMatrixPdf({
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(7.2);
         doc.setTextColor(...(isDarkRow ? BRAND_COLORS.gold : BRAND_COLORS.crimson));
-        const catLabel = cl.item.isOffStage ? `${cl.item.category} (Off Stage)` : cl.item.category;
+        const catLabel = cl.item.isEvent
+          ? `Event - ${cl.item.category}`
+          : cl.item.isOffStage
+          ? `${cl.item.category} (Off Stage)`
+          : cl.item.category;
         doc.text(catLabel, cellX, textY);
         textY += 4.0;
 

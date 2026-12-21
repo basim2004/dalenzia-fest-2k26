@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
 import { CalendarDays, Download, X, Layers } from 'lucide-react';
 import { festivalStore } from '../admin/data/festivalStore';
-import { fetchStagesAndOffStageRegistryFromConfig } from '../firebase/firebaseService';
+import {
+  fetchStagesAndOffStageRegistryFromConfig,
+  fetchSchedulesFromFirebase
+} from '../firebase/firebaseService';
 import { generateDayScheduleMatrixPdf } from '../services/dalenziaPdfReportService';
 
 export default function DayScheduleMatrixPdfButton({
@@ -15,6 +18,7 @@ export default function DayScheduleMatrixPdfButton({
   const [selectedDate, setSelectedDate] = useState(defaultDate || 'all');
   const [teamId, setTeamId] = useState(lockedTeamId || 'all');
   const [includeOffStage, setIncludeOffStage] = useState(true);
+  const [includeEvents, setIncludeEvents] = useState(true);
   const [generating, setGenerating] = useState(false);
 
   const handleGenerate = async () => {
@@ -23,7 +27,10 @@ export default function DayScheduleMatrixPdfButton({
       const baseData = festivalStore.loadData() || {};
       let mergedData = { ...baseData };
       try {
-        const cloudRes = await fetchStagesAndOffStageRegistryFromConfig();
+        const [cloudRes, masterScheds] = await Promise.all([
+          fetchStagesAndOffStageRegistryFromConfig(),
+          fetchSchedulesFromFirebase()
+        ]);
         if (cloudRes?.success && cloudRes.data) {
           const cd = cloudRes.data;
           if (Array.isArray(cd.stages) && cd.stages.length > 0) mergedData.stages = cd.stages;
@@ -33,6 +40,9 @@ export default function DayScheduleMatrixPdfButton({
           if (Array.isArray(cd.offStageSchedules) && cd.offStageSchedules.length > 0) {
             mergedData.offStageSchedules = cd.offStageSchedules;
           }
+        }
+        if (Array.isArray(masterScheds) && masterScheds.length > 0) {
+          mergedData.programmeSchedules = masterScheds;
         }
       } catch {
         // Fallback to local store snapshot
@@ -44,6 +54,7 @@ export default function DayScheduleMatrixPdfButton({
         teamId: lockedTeamId || teamId,
         teamName: lockedTeamName || (teamId === 'team-1' ? 'NAJMOVA' : teamId === 'team-2' ? 'HIKMORA' : ''),
         includeOffStage,
+        includeEvents,
         download: true
       });
       setOpen(false);
@@ -119,17 +130,31 @@ export default function DayScheduleMatrixPdfButton({
                 </div>
               )}
 
-              <label className="flex items-center gap-2.5 p-3 rounded-xl bg-stone-50 border border-stone-200 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={includeOffStage}
-                  onChange={(e) => setIncludeOffStage(e.target.checked)}
-                  className="rounded border-stone-300 text-[#A91F35] focus:ring-[#A91F35]"
-                />
-                <span className="text-xs font-semibold text-stone-700">
-                  Include Off-Stage programmes along with On-Stage
-                </span>
-              </label>
+              <div className="space-y-2">
+                <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-stone-50 border border-stone-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includeOffStage}
+                    onChange={(e) => setIncludeOffStage(e.target.checked)}
+                    className="rounded border-stone-300 text-[#A91F35] focus:ring-[#A91F35]"
+                  />
+                  <span className="text-xs font-semibold text-stone-700">
+                    Include Off-Stage programmes along with On-Stage
+                  </span>
+                </label>
+
+                <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-stone-50 border border-stone-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includeEvents}
+                    onChange={(e) => setIncludeEvents(e.target.checked)}
+                    className="rounded border-stone-300 text-[#A91F35] focus:ring-[#A91F35]"
+                  />
+                  <span className="text-xs font-semibold text-stone-700">
+                    Include Events & Master Schedule (Inauguration, Cultural, Sessions)
+                  </span>
+                </label>
+              </div>
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-100">
                 <button
