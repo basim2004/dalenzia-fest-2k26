@@ -1011,6 +1011,11 @@ export default function StageManagementModule({ actorSession = null, portalRole 
               </button>
             </div>
             <form onSubmit={handleSaveController} className="space-y-3 text-xs">
+              {errorMsg && (
+                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-bold text-[11px]">
+                  {errorMsg}
+                </div>
+              )}
               <div>
                 <label className="font-bold text-stone-700 block mb-1">Controller Name *</label>
                 <input
@@ -1030,13 +1035,16 @@ export default function StageManagementModule({ actorSession = null, portalRole 
                     required
                     value={ctrlForm.username}
                     onChange={(e) => setCtrlForm({ ...ctrlForm, username: e.target.value })}
-                    placeholder="e.g. stage01"
+                    placeholder="e.g. stage03 or irfan (no @)"
                     className="w-full px-3.5 py-2 rounded-l-xl border border-stone-300 bg-[#FAF7F0] font-mono"
                   />
                   <span className="px-3 py-2 bg-stone-200 border border-l-0 border-stone-300 rounded-r-xl font-mono text-[11px] font-bold text-stone-700">
                     @stagecontroller
                   </span>
                 </div>
+                <p className="text-[10px] text-stone-500 mt-1">
+                  Use only letters, numbers, dot, underscore or hyphen (do not include <code>@</code>).
+                </p>
               </div>
               <div>
                 <label className="font-bold text-stone-700 block mb-1">
