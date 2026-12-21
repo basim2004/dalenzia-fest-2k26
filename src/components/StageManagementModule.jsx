@@ -333,32 +333,30 @@ export default function StageManagementModule({ actorSession = null, portalRole 
     }
   };
 
-  // Resolve the two official stage controller cards: Giza (STG-01) and Saqqara (STG-02)
-  const directAccessControllers = [
-    {
-      key: 'giza',
-      title: 'Giza (الجيزة)',
-      stageBadge: 'STAGE 01',
-      defaultStageId: 'STG-01',
-      accent: 'from-[#A91F35] to-[#7A1426]'
-    },
-    {
-      key: 'saqqara',
-      title: 'Saqqara (سقارة)',
-      stageBadge: 'STAGE 02',
-      defaultStageId: 'STG-02',
-      accent: 'from-[#B45309] to-[#78350F]'
-    }
-  ].map((slot) => {
-    const stage =
-      stages.find((s) => s.id === slot.defaultStageId) ||
-      stages.find((s) => String(s.stageNumber || '').padStart(2, '0') === slot.stageBadge.slice(-2)) ||
-      null;
+  // Dynamically build Direct Stage Controller Access cards for ALL configured stages (Stage 01, 02, 03, ...)
+  const ACCENT_PALETTE = [
+    'from-[#A91F35] to-[#7A1426]',
+    'from-[#B45309] to-[#78350F]',
+    'from-[#0F766E] to-[#115E59]',
+    'from-[#4338CA] to-[#312E81]'
+  ];
+  const directAccessControllers = (stages.length > 0 ? stages : [
+    { id: 'STG-01', name: 'Giza (الجيزة)', venue: 'Giza', stageNumber: '01', status: 'Active' },
+    { id: 'STG-02', name: 'Saqqara (سقارة)', venue: 'Saqqara', stageNumber: '02', status: 'Active' }
+  ]).map((stage, idx) => {
+    const numStr = String(stage.stageNumber || (idx + 1)).padStart(2, '0');
     const controller =
-      controllers.find((c) => stage && (c.id === stage.assignedControllerId || c.stageId === stage.id)) ||
-      controllers.find((c) => c.stageId === slot.defaultStageId) ||
+      controllers.find((c) => c && (c.id === stage.assignedControllerId || c.stageId === stage.id)) ||
       null;
-    return { ...slot, stage, controller };
+    return {
+      key: stage.id || `stage-${numStr}`,
+      title: stage.name || `Stage ${numStr}`,
+      stageBadge: `STAGE ${numStr}`,
+      defaultStageId: stage.id || `STG-${numStr}`,
+      accent: ACCENT_PALETTE[idx % ACCENT_PALETTE.length],
+      stage,
+      controller
+    };
   });
 
   return (
@@ -454,7 +452,7 @@ export default function StageManagementModule({ actorSession = null, portalRole 
               <span>Authorized Direct Stage Controller Access ({portalRole === 'CONVENER' ? 'Convener' : 'Admin'})</span>
             </div>
             <h2 className="text-base font-serif font-black text-stone-900 mt-0.5">
-              Stage Controllers — Giza (الجيزة) &amp; Saqqara (سقارة)
+              Stage Controllers — All Configured Stages ({directAccessControllers.length})
             </h2>
           </div>
           <span className="text-[11px] font-semibold text-stone-500">

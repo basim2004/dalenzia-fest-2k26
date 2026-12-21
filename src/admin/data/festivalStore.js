@@ -461,18 +461,12 @@ const CONFIRMED_DEMO_CONTROLLER_NAMES = new Set(['usthad zainul abid', 'sayyid m
 
 function isConfirmedDemoStageController(sc) {
   if (!sc || typeof sc !== 'object') return false;
-  const u = String(sc.username || '').trim().toLowerCase();
-  const lu = String(sc.loginUsername || '').trim().toLowerCase();
   const em = String(sc.email || '').trim().toLowerCase();
   const nm = String(sc.name || '').trim().toLowerCase();
-  const id = String(sc.id || '').trim().toUpperCase();
-  if (CONFIRMED_DEMO_CONTROLLER_USERNAMES.has(u)) return true;
-  if (CONFIRMED_DEMO_CONTROLLER_LOGINS.has(lu)) return true;
-  if (CONFIRMED_DEMO_CONTROLLER_EMAILS.has(em)) return true;
+  // ONLY strip the 3 legacy hardcoded demo placeholder controllers by exact demo name or demo email.
+  // NEVER strip genuine user-created Stage 3/4/5 controllers (e.g. stage03, stage03@stagecontroller, SC-03)!
   if (CONFIRMED_DEMO_CONTROLLER_NAMES.has(nm)) return true;
-  if (['SC-03', 'SC-04', 'SC-05'].includes(id) && (DEMO_STAGE_CLEANUP_RE.test(String(sc.stageName || '')) || /^stage\s*0?[345]$/i.test(String(sc.stageName || '').trim()))) {
-    return true;
-  }
+  if (CONFIRMED_DEMO_CONTROLLER_EMAILS.has(em) && !nm) return true;
   return false;
 }
 
