@@ -433,9 +433,19 @@ export async function unifiedLogin(username, password, expectedRole) {
   }
 
   // 1. Verify credentials via Festival Data Store engine
+  // If not found locally (e.g. fresh mobile phone logging in as a newly added Judge / Stage Controller),
+  // immediately hydrate latest cloud accounts from Firebase and retry before failing.
   let storeRes;
   try {
     storeRes = festivalStore.verifyUnifiedLogin(cleanUsername, cleanPassword, expectedRole);
+    if (!storeRes?.success && typeof festivalStore.refreshOperationalCloudData === "function") {
+      try {
+        await festivalStore.refreshOperationalCloudData({ role: "PUBLIC" });
+        storeRes = festivalStore.verifyUnifiedLogin(cleanUsername, cleanPassword, expectedRole);
+      } catch {
+        // Keep original storeRes if cloud refresh is unavailable offline
+      }
+    }
   } catch (err) {
     return { success: false, error: err.message || "Authentication error." };
   }
