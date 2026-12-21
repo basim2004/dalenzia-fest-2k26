@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Calendar,
@@ -57,13 +57,45 @@ export default function ConvenerProgrammes() {
     setGuests([...festivalStore.getProgrammeGuests()]);
   };
 
+  useEffect(() => {
+    if (typeof festivalStore.subscribe === 'function') {
+      return festivalStore.subscribe(reloadData);
+    }
+  }, []);
+
+  const enrichedProgrammes = useMemo(() => {
+    const storeSnap = festivalStore.loadData() || {};
+    const allScheds = [
+      ...(Array.isArray(storeSnap.onStageSchedules) ? storeSnap.onStageSchedules : []),
+      ...(Array.isArray(storeSnap.offStageSchedules) ? storeSnap.offStageSchedules : [])
+    ];
+    return programmes.map((p) => {
+      const matched = allScheds.find(
+        (s) =>
+          s &&
+          ((p.code && s.programmeCode === p.code) ||
+            (p.id && (s.programmeId === p.id || s.assignmentId === p.id)))
+      );
+      if (!matched) return p;
+      const start = matched.startTime || matched.startingTime || '';
+      const end = matched.endTime || matched.endingTime || '';
+      const timeRange = matched.timeRange || (start && end ? `${start} – ${end}` : start);
+      return {
+        ...p,
+        date: matched.date || p.date || '',
+        time: timeRange || p.time || '',
+        venue: matched.stageName || matched.venue || p.venue || ''
+      };
+    });
+  }, [programmes]);
+
   const filteredProgrammes = useMemo(() => {
-    return programmes.filter(p => {
+    return enrichedProgrammes.filter(p => {
       const q = searchQuery.toLowerCase().trim();
       const matchesSearch =
         q === '' ||
-        p.title.toLowerCase().includes(q) ||
-        p.code.toLowerCase().includes(q) ||
+        (p.title || '').toLowerCase().includes(q) ||
+        (p.code || '').toLowerCase().includes(q) ||
         (p.coordinatorName && p.coordinatorName.toLowerCase().includes(q)) ||
         (p.venue && p.venue.toLowerCase().includes(q));
 
@@ -72,7 +104,7 @@ export default function ConvenerProgrammes() {
 
       return matchesSearch && matchesCat && matchesDate;
     });
-  }, [programmes, searchQuery, selectedCategory, selectedDate]);
+  }, [enrichedProgrammes, searchQuery, selectedCategory, selectedDate]);
 
   const openCreateModal = () => {
     setEditingProg(null);
