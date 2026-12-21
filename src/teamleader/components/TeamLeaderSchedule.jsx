@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
 import { generateProgrammeSchedulePdf } from '../../services/dalenziaPdfReportService';
+import DayScheduleMatrixPdfButton from '../../components/DayScheduleMatrixPdfButton';
 
 export default function TeamLeaderSchedule({ teamId }) {
   const [scheduleData, setScheduleData] = useState(() => festivalStore.getTeamLeaderSchedule(teamId));
@@ -96,6 +97,12 @@ export default function TeamLeaderSchedule({ teamId }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <DayScheduleMatrixPdfButton
+            lockedTeamId={teamId}
+            lockedTeamName={team?.name || ''}
+            label="Day Schedule PDF"
+            className="px-3.5 py-2 rounded-xl bg-[#E6A916] hover:bg-[#d99e0f] text-[#1c1917] text-xs font-black flex items-center gap-1.5 shadow-xs cursor-pointer"
+          />
           <button
             onClick={() => generateProgrammeSchedulePdf({
               scheduleItems: allItems.map(i => ({

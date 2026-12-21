@@ -2897,3 +2897,465 @@ export async function generateChampionsReportPdf({
   if (download) doc.save(filename);
   return result;
 }
+
+/**
+ * ============================================================================
+ * 13. DAY SCHEDULE MATRIX PDF (MULTI-STAGE COLUMN GRID — DALENZIA 2K26 MODEL)
+ * ============================================================================
+ * Exact multi-stage day-wise matrix layout (Stage 01 | Stage 02 | Stage 03 ...),
+ * alternating Cream (#F7F3E9) and DALENZIA Crimson (#A91F35) rows, category +
+ * programme title + @startTime + bulleted participant names (All Teams or Team-Wise),
+ * DALENZIA FEST 2K26 – NUEVA ERA header, crimson date bar, and chevron footer.
+ */
+export async function generateDayScheduleMatrixPdf({
+  storeData = {},
+  selectedDate = 'all',
+  teamId = 'all',
+  teamName = '',
+  includeOffStage = true,
+  download = true,
+  filename
+} = {}) {
+  const logoDataUrl = await loadOfficialLogoDataUrl();
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageW = 210;
+  const pageH = 297;
+  const marginX = 10;
+  const contentW = pageW - marginX * 2; // 190mm
+
+  const normTeamFilter =
+    !teamId || teamId === 'all'
+      ? 'all'
+      : normalizeOfficialPdfTeamName(teamName || teamId, teamId);
+
+  const rawStages = Array.isArray(storeData?.stages) && storeData.stages.length > 0
+    ? storeData.stages.filter((s) => s && (s.status || 'Active') !== 'Archived')
+    : [
+        { id: 'STG-01', name: 'Giza', code: 'STG-01' },
+        { id: 'STG-02', name: 'Saqqara', code: 'STG-02' },
+        { id: 'STG-3', name: 'Buqara', code: 'STG-3' }
+      ];
+
+  const stages = rawStages.slice(0, 4).map((st, idx) => {
+    const cleanName = pdfSafeText(normalizeOfficialPdfStageName(st.name || st.stageName || st.id, st.id), `Stage ${idx + 1}`);
+    const stageNum = String(idx + 1).padStart(2, '0');
+    return {
+      id: st.id || `STG-${stageNum}`,
+      name: cleanName,
+      headerLabel: `Stage ${stageNum} - ${cleanName}`
+    };
+  });
+
+  const matchStageIndex = (entry) => {
+    const combined = `${entry?.stageId || ''} ${entry?.stageName || ''} ${entry?.stage || ''} ${entry?.venue || ''}`.toLowerCase();
+    for (let i = 0; i < stages.length; i++) {
+      const st = stages[i];
+      if (
+        combined.includes(String(st.id).toLowerCase()) ||
+        combined.includes(String(st.name).toLowerCase()) ||
+        (i === 0 && (combined.includes('stage 1') || combined.includes('stage 01') || combined.includes('giza') || combined.includes('fajr'))) ||
+        (i === 1 && (combined.includes('stage 2') || combined.includes('stage 02') || combined.includes('saqqara') || combined.includes('ufuq'))) ||
+        (i === 2 && (combined.includes('stage 3') || combined.includes('stage 03') || combined.includes('buqara')))
+      ) {
+        return i;
+      }
+    }
+    return 0;
+  };
+
+  const parseDayKey = (rawDate) => {
+    const s = String(rawDate || '').trim();
+    if (!s) return 'Unscheduled';
+    if (s.includes('20') && (s.toLowerCase().includes('dec') || s.includes('2026-12-20'))) return 'Dec 20, 2026';
+    if (s.includes('21') && (s.toLowerCase().includes('dec') || s.includes('2026-12-21'))) return 'Dec 21, 2026';
+    if (s.includes('22') && (s.toLowerCase().includes('dec') || s.includes('2026-12-22'))) return 'Dec 22, 2026';
+    if (s.includes('23') && (s.toLowerCase().includes('dec') || s.includes('2026-12-23'))) return 'Dec 23, 2026';
+    return s;
+  };
+
+  const formatDayBanner = (dayKey) => {
+    const map = {
+      'Dec 20, 2026': { banner: '20 Dec. 2026 Sunday', weekday: 'Sunday' },
+      'Dec 21, 2026': { banner: '21 Dec. 2026 Monday', weekday: 'Monday' },
+      'Dec 22, 2026': { banner: '22 Dec. 2026 Tuesday', weekday: 'Tuesday' },
+      'Dec 23, 2026': { banner: '23 Dec. 2026 Wednesday', weekday: 'Wednesday' }
+    };
+    return map[dayKey] || { banner: pdfSafeText(dayKey, 'Festival Day'), weekday: 'Festival Day' };
+  };
+
+  const parseStartMins = (t) => {
+    const m = String(t || '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+    if (!m) return 9999;
+    let h = parseInt(m[1], 10);
+    const min = parseInt(m[2], 10);
+    const mer = m[3].toUpperCase();
+    if (mer === 'PM' && h !== 12) h += 12;
+    if (mer === 'AM' && h === 12) h = 0;
+    return h * 60 + min;
+  };
+
+  const studentsList = Array.isArray(storeData?.students) ? storeData.students : [];
+  const studentsById = new Map();
+  studentsList.forEach((st) => {
+    if (st?.id) studentsById.set(st.id, st);
+    if (st?.chestNo) studentsById.set(String(st.chestNo).toUpperCase(), st);
+  });
+
+  const registrations = Array.isArray(storeData?.registrations) ? storeData.registrations : [];
+  const competitions = Array.isArray(storeData?.competitions) ? storeData.competitions : [];
+  const assignments = Array.isArray(storeData?.programmeAssignments) ? storeData.programmeAssignments : [];
+
+  const resolveParticipants = (entry) => {
+    const compId = entry.programmeId || entry.competitionId;
+    const compCode = entry.programmeCode || entry.competitionCode;
+    const linkedComp = competitions.find(
+      (c) => (compId && c.id === compId) || (compCode && c.code === compCode)
+    );
+    const linkedAssign = assignments.find(
+      (a) =>
+        (compId && (a.competitionId === compId || a.id === compId)) ||
+        (compCode && a.competitionCode === compCode)
+    );
+
+    const seen = new Set();
+    const out = [];
+    const pushParticipant = (rawName, rawTeam, rawTeamId, rawCategory) => {
+      const cleanName = pdfSafeText(rawName, '');
+      if (!cleanName) return;
+      const normTeam = normalizeOfficialPdfTeamName(rawTeam || rawTeamId || '', rawTeamId || '');
+      if (normTeamFilter !== 'all' && normTeam && normTeam !== normTeamFilter) return;
+      const key = `${cleanName.toLowerCase()}|${normTeam}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      const shortTeam = normTeam === 'NAJMOVA' ? 'NJM' : normTeam === 'HIKMORA' ? 'HKM' : '';
+      const suffix = normTeamFilter === 'all' && shortTeam ? ` (${shortTeam})` : '';
+      const catTag =
+        rawCategory && String(linkedComp?.category || entry.category || '').toLowerCase().includes('&')
+          ? ` (${String(rawCategory).startsWith('Jun') ? 'Jr' : String(rawCategory).startsWith('Sen') ? 'Sr' : 'SJ'})`
+          : '';
+      out.push(`${cleanName}${catTag}${suffix}`);
+    };
+
+    registrations.forEach((r) => {
+      const matchesComp =
+        (compId && (r.competitionId === compId || r.programmeId === compId)) ||
+        (linkedComp?.id && r.competitionId === linkedComp.id) ||
+        (compCode && r.competitionCode === compCode);
+      if (!matchesComp) return;
+      if (r.status && ['Cancelled', 'Rejected', 'Withdrawn'].includes(r.status)) return;
+
+      if (Array.isArray(r.memberIds) && r.memberIds.length > 0) {
+        r.memberIds.forEach((mid) => {
+          const st = studentsById.get(mid);
+          if (st) pushParticipant(st.name, st.teamName || st.team || r.teamName, st.teamId || r.teamId, st.category);
+        });
+      } else if (Array.isArray(r.members) && r.members.length > 0) {
+        r.members.forEach((mem) => {
+          const st = typeof mem === 'string' ? studentsById.get(mem) : mem;
+          if (st) pushParticipant(st.name || mem, st.teamName || r.teamName, st.teamId || r.teamId, st.category);
+        });
+      } else {
+        const st = studentsById.get(r.studentId) || studentsById.get(String(r.chestNo || '').toUpperCase());
+        pushParticipant(
+          st?.name || r.studentName || r.participantName,
+          st?.teamName || st?.team || r.teamName || r.team,
+          st?.teamId || r.teamId,
+          st?.category || r.category
+        );
+      }
+    });
+
+    if (out.length === 0 && Array.isArray(linkedAssign?.participants)) {
+      linkedAssign.participants.forEach((p) => {
+        if (Array.isArray(p.members) && p.members.length > 0) {
+          p.members.forEach((m) => pushParticipant(m.name || m, p.teamName || p.team, p.teamId, p.category));
+        } else {
+          pushParticipant(p.name || p.studentName, p.teamName || p.team, p.teamId, p.category);
+        }
+      });
+    }
+
+    return out;
+  };
+
+  const onStageList = Array.isArray(storeData?.onStageSchedules) ? storeData.onStageSchedules : [];
+  const offStageList = includeOffStage && Array.isArray(storeData?.offStageSchedules) ? storeData.offStageSchedules : [];
+  const allScheduled = [
+    ...onStageList.map((s) => ({ ...s, _isOffStage: false })),
+    ...offStageList.map((s) => ({ ...s, _isOffStage: true }))
+  ].filter((s) => s && s.status !== 'Cancelled');
+
+  const discoveredDays = Array.from(new Set(allScheduled.map((s) => parseDayKey(s.date)))).filter((d) => d !== 'Unscheduled');
+  const defaultOrder = ['Dec 20, 2026', 'Dec 21, 2026', 'Dec 22, 2026', 'Dec 23, 2026'];
+  const orderedDays = [
+    ...defaultOrder.filter((d) => discoveredDays.includes(d)),
+    ...discoveredDays.filter((d) => !defaultOrder.includes(d))
+  ];
+
+  const targetDays =
+    selectedDate && selectedDate !== 'all'
+      ? [parseDayKey(selectedDate)]
+      : orderedDays.length > 0
+      ? orderedDays
+      : ['Dec 21, 2026', 'Dec 22, 2026', 'Dec 23, 2026'];
+
+  const drawPageHeader = (dayBannerText) => {
+    doc.setFillColor(...BRAND_COLORS.white);
+    doc.rect(0, 0, pageW, pageH, 'F');
+
+    const headerTitle = 'DALENZIA 2K26 Schedule';
+    const badgeLabel = normTeamFilter === 'all' ? 'All Teams' : `Team ${normTeamFilter}`;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13);
+    const titleW = doc.getTextWidth(headerTitle);
+    doc.setFontSize(9.5);
+    const badgeW = doc.getTextWidth(badgeLabel) + 7;
+    const totalTopW = titleW + 4 + badgeW;
+    const topStartX = (pageW - totalTopW) / 2;
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13);
+    doc.setTextColor(...BRAND_COLORS.ink);
+    doc.text(headerTitle, topStartX, 13);
+
+    doc.setDrawColor(...BRAND_COLORS.crimson);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(topStartX + titleW + 4, 8.2, badgeW, 6.2, 1.2, 1.2, 'S');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(...BRAND_COLORS.crimson);
+    doc.text(badgeLabel, topStartX + titleW + 4 + badgeW / 2, 12.4, { align: 'center' });
+
+    if (logoDataUrl) {
+      const logoW = 54;
+      const logoH = logoW / LOGO_ASPECT;
+      doc.addImage(logoDataUrl, 'PNG', marginX, 17, logoW, logoH);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.2);
+      doc.setTextColor(...BRAND_COLORS.muted);
+      doc.text('CHAPTER 2K26  |  OFFICIAL DAY SCHEDULE', marginX + 1, 17 + logoH + 3.8);
+    } else {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(18);
+      doc.setTextColor(...BRAND_COLORS.crimson);
+      doc.text('DALENZIA FEST', marginX, 25);
+    }
+
+    const rightX = pageW - marginX;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(...BRAND_COLORS.crimson);
+    doc.text('2026 Dec 21, 22, 23  Mon, Tue, Wed', rightX, 20, { align: 'right' });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(...BRAND_COLORS.muted);
+    doc.text('Dalailussunna Dars, Ayiroor', rightX, 24.5, { align: 'right' });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(15);
+    const eraText = ' ERA';
+    const eraW = doc.getTextWidth(eraText);
+    doc.setTextColor(...BRAND_COLORS.gold);
+    doc.text(eraText, rightX, 31.2, { align: 'right' });
+    doc.setTextColor(...BRAND_COLORS.crimson);
+    doc.text('NUEVA', rightX - eraW, 31.2, { align: 'right' });
+
+    doc.setFillColor(...BRAND_COLORS.crimson);
+    doc.rect(marginX, 35.5, contentW, 9.2, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11.5);
+    doc.setTextColor(...BRAND_COLORS.white);
+    doc.text(dayBannerText, pageW / 2, 41.6, { align: 'center' });
+
+    const colW = contentW / stages.length;
+    const stageHeaderY = 47.2;
+    const stageHeaderH = 9.2;
+    doc.setFillColor(...BRAND_COLORS.crimsonDark);
+    doc.rect(marginX, stageHeaderY, contentW, stageHeaderH, 'F');
+    doc.setDrawColor(...BRAND_COLORS.white);
+    doc.setLineWidth(0.3);
+
+    stages.forEach((st, idx) => {
+      const cx = marginX + idx * colW;
+      if (idx > 0) {
+        doc.line(cx, stageHeaderY, cx, stageHeaderY + stageHeaderH);
+      }
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.5);
+      doc.setTextColor(...BRAND_COLORS.white);
+      doc.text(st.headerLabel, cx + 3, stageHeaderY + 6);
+    });
+
+    return stageHeaderY + stageHeaderH;
+  };
+
+  const drawPageFooter = (weekdayLabel) => {
+    const chevronY = pageH - 13.5;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    const count = 24;
+    const step = contentW / count;
+    for (let i = 0; i < count; i++) {
+      const col = i % 2 === 0 ? BRAND_COLORS.crimson : BRAND_COLORS.gold;
+      doc.setTextColor(...col);
+      doc.text('>', marginX + i * step + 2, chevronY);
+    }
+
+    doc.setDrawColor(...BRAND_COLORS.border);
+    doc.setLineWidth(0.35);
+    doc.line(marginX, pageH - 10, pageW - marginX, pageH - 10);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.2);
+    doc.setTextColor(...BRAND_COLORS.muted);
+    const footerMsg =
+      normTeamFilter !== 'all'
+        ? `Participants of ${normTeamFilter} for ${weekdayLabel}'s programmes  |  DALENZIA FEST 2K26`
+        : `Official Day Schedule for ${weekdayLabel}'s programmes  |  DALENZIA FEST 2K26 - NUEVA ERA`;
+    doc.text(footerMsg, pageW / 2, pageH - 5.2, { align: 'center' });
+  };
+
+  let isFirstPage = true;
+  const colW = contentW / stages.length;
+
+  targetDays.forEach((dayKey) => {
+    const { banner, weekday } = formatDayBanner(dayKey);
+    const dayItems = allScheduled.filter((s) => parseDayKey(s.date) === dayKey);
+
+    const columns = stages.map(() => []);
+    dayItems.forEach((item) => {
+      const colIdx = matchStageIndex(item);
+      const compId = item.programmeId || item.competitionId;
+      const compCode = item.programmeCode || item.competitionCode;
+      const linkedComp = competitions.find(
+        (c) => (compId && c.id === compId) || (compCode && c.code === compCode)
+      );
+      const participants = resolveParticipants(item);
+      columns[colIdx].push({
+        category: pdfSafeText(item.category || linkedComp?.category || 'General', 'General'),
+        title: pdfSafeText(item.programmeName || item.competitionName || item.title || linkedComp?.title || 'Competition', 'Competition'),
+        time: pdfSafeText(item.startTime || item.time || '', ''),
+        isOffStage: Boolean(item._isOffStage),
+        participants,
+        sortMin: parseStartMins(item.startTime || item.time)
+      });
+    });
+    columns.forEach((col) => col.sort((a, b) => a.sortMin - b.sortMin));
+
+    const maxRows = Math.max(1, ...columns.map((c) => c.length));
+
+    if (!isFirstPage) doc.addPage();
+    isFirstPage = false;
+
+    let curY = drawPageHeader(banner);
+    const bottomLimit = pageH - 19;
+
+    if (dayItems.length === 0) {
+      doc.setFillColor(...BRAND_COLORS.cream);
+      doc.rect(marginX, curY, contentW, 24, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.setTextColor(...BRAND_COLORS.crimson);
+      doc.text(`No competitions scheduled yet for ${banner}.`, pageW / 2, curY + 13.5, { align: 'center' });
+      drawPageFooter(weekday);
+      return;
+    }
+
+    for (let r = 0; r < maxRows; r++) {
+      const isDarkRow = r % 2 === 1;
+
+      const cellLayouts = stages.map((_, cIdx) => {
+        const item = columns[cIdx][r];
+        if (!item) return { item: null, titleLines: [], participantLines: [], height: 14 };
+
+        const innerW = colW - 6;
+        const headingText = item.time ? `${item.title} @${item.time}` : item.title;
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8.8);
+        const titleLines = doc.splitTextToSize(headingText, innerW);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.2);
+        const participantLines = [];
+        item.participants.forEach((pName) => {
+          const wrapped = doc.splitTextToSize(`> ${pName}`, innerW);
+          wrapped.forEach((wl) => participantLines.push(wl));
+        });
+
+        const h =
+          3.2 +
+          3.8 +
+          titleLines.length * 3.8 +
+          (participantLines.length > 0 ? 1.4 + participantLines.length * 3.3 : 1.0) +
+          3.0;
+        return { item, titleLines, participantLines, height: Math.max(16, h) };
+      });
+
+      const rowH = Math.max(...cellLayouts.map((cl) => cl.height));
+
+      if (curY + rowH > bottomLimit) {
+        drawPageFooter(weekday);
+        doc.addPage();
+        curY = drawPageHeader(`${banner} (Cont.)`);
+      }
+
+      doc.setFillColor(...(isDarkRow ? BRAND_COLORS.crimson : BRAND_COLORS.cream));
+      doc.rect(marginX, curY, contentW, rowH, 'F');
+
+      doc.setDrawColor(...(isDarkRow ? [196, 66, 86] : BRAND_COLORS.border));
+      doc.setLineWidth(0.25);
+      for (let cIdx = 1; cIdx < stages.length; cIdx++) {
+        const dx = marginX + cIdx * colW;
+        doc.line(dx, curY, dx, curY + rowH);
+      }
+
+      cellLayouts.forEach((cl, cIdx) => {
+        if (!cl.item) return;
+        const cellX = marginX + cIdx * colW + 3;
+        let textY = curY + 5.2;
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.2);
+        doc.setTextColor(...(isDarkRow ? BRAND_COLORS.gold : BRAND_COLORS.crimson));
+        const catLabel = cl.item.isOffStage ? `${cl.item.category} (Off Stage)` : cl.item.category;
+        doc.text(catLabel, cellX, textY);
+        textY += 4.0;
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8.8);
+        doc.setTextColor(...(isDarkRow ? BRAND_COLORS.white : BRAND_COLORS.ink));
+        cl.titleLines.forEach((line) => {
+          doc.text(line, cellX, textY);
+          textY += 3.8;
+        });
+
+        if (cl.participantLines.length > 0) {
+          textY += 0.8;
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(7.2);
+          doc.setTextColor(...(isDarkRow ? [255, 245, 230] : [55, 50, 45]));
+          cl.participantLines.forEach((pl) => {
+            doc.text(pl, cellX, textY);
+            textY += 3.3;
+          });
+        }
+      });
+
+      curY += rowH;
+    }
+
+    drawPageFooter(weekday);
+  });
+
+  const safeDay = selectedDate === 'all' ? 'All_Days' : String(selectedDate).replace(/[^a-z0-9]+/gi, '_');
+  const safeTeam = normTeamFilter === 'all' ? 'All_Teams' : normTeamFilter;
+  const outFilename = filename || `DALENZIA_2K26_Day_Schedule_${safeDay}_${safeTeam}.pdf`;
+  const result = finalizePdfDocument(doc, outFilename, {
+    title: 'DALENZIA 2K26 Day Schedule Matrix',
+    department: 'MASTER SCHEDULE',
+    generatedAt: new Date().toISOString()
+  });
+  if (download) doc.save(outFilename);
+  return result;
+}

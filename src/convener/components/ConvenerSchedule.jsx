@@ -24,6 +24,7 @@ import {
   to24HourTimeInput
 } from '../../admin/data/festivalStore';
 import { generateProgrammeSchedulePdf } from '../../services/dalenziaPdfReportService';
+import DayScheduleMatrixPdfButton from '../../components/DayScheduleMatrixPdfButton';
 
 export default function ConvenerSchedule() {
   const [schedules, setSchedules] = useState(() => festivalStore.getProgrammeSchedules());
@@ -212,6 +213,10 @@ export default function ConvenerSchedule() {
           <p className="text-xs text-stone-500">Coordinate master festival timelines across configured stages with real-time overlap detection</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <DayScheduleMatrixPdfButton
+            label="Day Schedule Matrix PDF"
+            className="px-4 py-2.5 rounded-2xl bg-[#E6A916] text-[#1c1917] hover:bg-[#d99e0f] text-xs font-black shadow-xs flex items-center gap-2 transition-all active:scale-95 cursor-pointer"
+          />
           <button
             onClick={() => generateProgrammeSchedulePdf({
               scheduleItems: festivalStore.getPublicProgrammeSchedule(),

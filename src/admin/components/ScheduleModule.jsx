@@ -14,6 +14,7 @@ import {
   to24HourTimeInput
 } from '../data/festivalStore';
 import { generateProgrammeSchedulePdf } from '../../services/dalenziaPdfReportService';
+import DayScheduleMatrixPdfButton from '../../components/DayScheduleMatrixPdfButton';
 
 const STATUS_CONFIG = {
   Scheduled: { bg: 'bg-blue-50', text: 'text-blue-700', border: 'border-blue-200', dot: 'bg-blue-500' },
@@ -361,6 +362,11 @@ export default function ScheduleModule({ activeSection }) {
               <Plus className="w-4 h-4" />
               <span>Create Schedule Entry</span>
             </button>
+
+            <DayScheduleMatrixPdfButton
+              label="Day Schedule Matrix PDF"
+              className="px-4 py-2.5 rounded-2xl bg-[#E6A916] text-[#1c1917] hover:bg-[#d99e0f] font-black text-xs shadow-md transition-all flex items-center gap-2 cursor-pointer"
+            />
 
             <button
               onClick={() => generateProgrammeSchedulePdf({

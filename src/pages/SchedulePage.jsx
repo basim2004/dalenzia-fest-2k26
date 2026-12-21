@@ -21,6 +21,7 @@ import {
 } from '../firebase/firebaseService';
 import { generateProgrammeSchedulePdf } from '../services/dalenziaPdfReportService';
 import PdfPreviewModal from '../components/PdfPreviewModal';
+import DayScheduleMatrixPdfButton from '../components/DayScheduleMatrixPdfButton';
 
 function parseTimeToMinutes(timeStr) {
   if (!timeStr) return 9999;
@@ -425,6 +426,10 @@ export default function SchedulePage({ onNavigateHome }) {
                 <Download className="w-3.5 h-3.5" />
                 <span>Schedule PDF</span>
               </button>
+              <DayScheduleMatrixPdfButton
+                label="Day Matrix PDF"
+                className="px-3.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
+              />
             </div>
           </div>
 
