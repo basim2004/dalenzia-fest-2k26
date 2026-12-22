@@ -16889,6 +16889,40 @@ class FestivalStore {
     return label;
   }
 
+  _cryptoRandomInt(maxExclusive) {
+    if (maxExclusive <= 1) return 0;
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const arr = new Uint32Array(1);
+      crypto.getRandomValues(arr);
+      return arr[0] % maxExclusive;
+    }
+    return Math.floor(Math.random() * maxExclusive);
+  }
+
+  _cryptoShuffleArray(items) {
+    const arr = [...items];
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = this._cryptoRandomInt(i + 1);
+      const tmp = arr[i];
+      arr[i] = arr[j];
+      arr[j] = tmp;
+    }
+    return arr;
+  }
+
+  _createShuffledAlphabetPool(count) {
+    const ordered = Array.from({ length: count }, (_, i) => this._indexToAlphabetCode(i));
+    if (count <= 1) return ordered;
+    let shuffled = this._cryptoShuffleArray(ordered);
+    // Guarantee non-sequential lot order whenever 2+ participants exist
+    const isExactSequential = shuffled.every((code, idx) => code === ordered[idx]);
+    if (isExactSequential) {
+      const shift = 1 + this._cryptoRandomInt(count - 1);
+      shuffled = ordered.map((_, idx) => ordered[(idx + shift) % count]);
+    }
+    return shuffled;
+  }
+
   getCompetitionCodeAssignments(competitionId, stageId) {
     if (!this.data.competitionCodeAssignments) this.data.competitionCodeAssignments = [];
 
@@ -16901,10 +16935,11 @@ class FestivalStore {
       c.competitionId === assignment.competitionId || c.competitionId === assignment.id
     );
 
-    // If codes not yet generated, auto-provision official alphabetical codes (A, B, C...)
+    // If codes not yet generated, auto-provision genuinely shuffled random lot code letters (non-sequential)
     if (codes.length === 0 && assignment.participants && assignment.participants.length > 0) {
+      const shuffledPool = this._createShuffledAlphabetPool(assignment.participants.length);
       assignment.participants.forEach((p, idx) => {
-        const code = this._indexToAlphabetCode(idx);
+        const code = shuffledPool[idx];
         const newCodeRecord = {
           id: `CODE-${assignment.id}-${p.studentId || idx}`,
           competitionId: assignment.competitionId || assignment.id,
@@ -16995,8 +17030,9 @@ class FestivalStore {
       throw new Error('No registered participants found for this competition.');
     }
 
+    const shuffledPool = this._createShuffledAlphabetPool(participants.length);
     participants.forEach((p, idx) => {
-      const code = this._indexToAlphabetCode(idx);
+      const code = shuffledPool[idx];
       this.data.competitionCodeAssignments.push({
         id: `CODE-${assignment.id}-${p.studentId || idx}`,
         competitionId: assignment.competitionId || assignment.id,
@@ -17131,10 +17167,18 @@ class FestivalStore {
       return { success: true, isFinalDraw: true, remainingCount: 0, message: 'Draw Session is now complete.' };
     }
 
-    // Atomic Uniform Random Selection
-    const randomIndex = Math.floor(Math.random() * undrawnPool.length);
-    const selected = undrawnPool[randomIndex];
+    // Cryptographic Fisher-Yates Lot Selection (never predictable alphabetical A -> B -> C order)
+    const shuffledPool = this._cryptoShuffleArray(undrawnPool);
     const drawPosition = existingResults.length + 1;
+    const expectedSequentialCode = this._indexToAlphabetCode(drawPosition - 1);
+    let selected = shuffledPool[this._cryptoRandomInt(shuffledPool.length)];
+    // On the first draw when 2+ candidates exist, avoid opening with 'A' sequentially unless it's the only option
+    if (drawPosition === 1 && shuffledPool.length > 1 && selected.code === expectedSequentialCode) {
+      const nonFirst = shuffledPool.filter(c => c.code !== expectedSequentialCode);
+      if (nonFirst.length > 0) {
+        selected = nonFirst[this._cryptoRandomInt(nonFirst.length)];
+      }
+    }
 
     // Create official permanent Draw Result
     const drawResult = {

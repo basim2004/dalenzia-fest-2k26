@@ -271,7 +271,7 @@ export default function CodeLetterManagement({ stageId, stageInfo, onNavigateToD
                 className="flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-[#E6A916] to-[#c98e09] text-stone-900 font-black text-xs shadow-md hover:brightness-110 transition-all disabled:opacity-40 cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                <span>{codeAssignments.length > 0 ? 'Regenerate Code Letters (A, B, C...)' : 'Generate Code Letters (A, B, C...)'}</span>
+                <span>{codeAssignments.length > 0 ? 'Shuffle Random Code Letters' : 'Generate Random Code Letters'}</span>
               </button>
             </div>
           </div>
