@@ -132,6 +132,34 @@ export default function ConvenerResults() {
     return festivalStore.getJudgeWiseEvaluations(selectedCompId);
   }, [selectedCompId, storeData]);
 
+  // Resolve exact Scratch Card Code Letter & Draw Order for any participant in a competition
+  const resolveParticipantCodeAndOrder = (compId, compCode, participant) => {
+    if (!participant) return { codeLetter: '—', drawOrder: null };
+    const sid = participant.studentId || participant.id || '';
+    const chest = String(participant.chestNo || '').trim().toUpperCase();
+    const matchComp = (rec) =>
+      rec &&
+      ((compId && (rec.competitionId === compId || rec.assignmentId === compId)) ||
+        (compCode && rec.competitionCode === compCode));
+    const matchStudent = (rec) =>
+      (sid && rec.studentId === sid) ||
+      (chest && String(rec.chestNo || '').trim().toUpperCase() === chest);
+
+    const drawMatch = (storeData.stageDrawResults || []).find((r) => matchComp(r) && matchStudent(r));
+    const codeMatch = (storeData.competitionCodeAssignments || []).find((c) => matchComp(c) && matchStudent(c));
+    return {
+      codeLetter:
+        drawMatch?.code ||
+        drawMatch?.codeLetter ||
+        codeMatch?.code ||
+        codeMatch?.codeLetter ||
+        participant.codeLetter ||
+        participant.code ||
+        '—',
+      drawOrder: drawMatch?.drawOrder || drawMatch?.drawPosition || codeMatch?.drawOrder || null
+    };
+  };
+
   // Published history
   const publishedHistory = useMemo(() => {
     return festivalStore.getPublishedResultsHistory();
@@ -1225,6 +1253,8 @@ export default function ConvenerResults() {
                 <thead>
                   <tr className="bg-stone-50 border-b border-stone-200 text-[11px] font-bold text-stone-600 uppercase tracking-wider">
                     <th className="py-3 px-4">Rank</th>
+                    <th className="py-3 px-4 text-center">Code Letter</th>
+                    <th className="py-3 px-4 text-center">Order No</th>
                     <th className="py-3 px-4">Chest No</th>
                     <th className="py-3 px-4">Participant</th>
                     <th className="py-3 px-4">Team</th>
@@ -1237,7 +1267,11 @@ export default function ConvenerResults() {
                 </thead>
                 <tbody className="divide-y divide-stone-100">
                   {selectedCompData.aggregatedResult?.rankedParticipants.map((p, idx) => {
-                    const isPodium = idx < 3;
+                    const { codeLetter, drawOrder } = resolveParticipantCodeAndOrder(
+                      selectedCompData.assignment?.competitionId || selectedCompId,
+                      selectedCompData.assignment?.competitionCode,
+                      p
+                    );
                     return (
                       <tr
                         key={p.studentId || `${p.teamId || 'team'}-${p.entryIndex || idx}`}
@@ -1259,6 +1293,14 @@ export default function ConvenerResults() {
                           >
                             {p.rank}
                           </span>
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          <span className="inline-flex items-center justify-center min-w-[28px] px-2 py-0.5 rounded-lg bg-[#A91F35] text-[#E6A916] font-mono font-black text-xs shadow-2xs">
+                            {codeLetter}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-center font-mono font-bold text-stone-700">
+                          {drawOrder ? `#${drawOrder}` : '—'}
                         </td>
                         <td className="py-3 px-4 font-mono font-bold text-[#A91F35]">{p.chestNo}</td>
                         <td className="py-3 px-4 font-bold text-stone-900">{p.name}</td>

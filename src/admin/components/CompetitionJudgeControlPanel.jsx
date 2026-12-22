@@ -645,6 +645,8 @@ export default function CompetitionJudgeControlPanel({
                               <thead className="bg-[#A91F35] text-white text-[10px] font-bold uppercase">
                                 <tr>
                                   <th className="py-2.5 px-3 text-center">Rank</th>
+                                  <th className="py-2.5 px-3 text-center">Code Letter</th>
+                                  <th className="py-2.5 px-3 text-center">Order No</th>
                                   <th className="py-2.5 px-3">{isGroup ? 'Entry' : 'Chest No'}</th>
                                   <th className="py-2.5 px-3">{isGroup ? 'Team / Squad Entry' : 'Participant'}</th>
                                   <th className="py-2.5 px-3">Team</th>
@@ -666,6 +668,46 @@ export default function CompetitionJudgeControlPanel({
                                       }`}>
                                         {p.rank}
                                       </span>
+                                    </td>
+                                    <td className="py-2.5 px-3 text-center">
+                                      {(() => {
+                                        const snap = festivalStore.loadData() || {};
+                                        const sid = p.studentId || p.id || '';
+                                        const chest = String(p.chestNo || '').trim().toUpperCase();
+                                        const drawM = (snap.stageDrawResults || []).find(
+                                          (r) =>
+                                            r &&
+                                            (r.competitionId === comp.competitionId || r.competitionCode === comp.competitionCode) &&
+                                            ((sid && r.studentId === sid) || (chest && String(r.chestNo || '').trim().toUpperCase() === chest))
+                                        );
+                                        const codeM = (snap.competitionCodeAssignments || []).find(
+                                          (c) =>
+                                            c &&
+                                            (c.competitionId === comp.competitionId || c.competitionCode === comp.competitionCode) &&
+                                            ((sid && c.studentId === sid) || (chest && String(c.chestNo || '').trim().toUpperCase() === chest))
+                                        );
+                                        const letter = drawM?.code || drawM?.codeLetter || codeM?.code || codeM?.codeLetter || p.codeLetter || '—';
+                                        return (
+                                          <span className="inline-flex items-center justify-center min-w-[26px] px-2 py-0.5 rounded-lg bg-[#A91F35] text-[#E6A916] font-mono font-black text-xs">
+                                            {letter}
+                                          </span>
+                                        );
+                                      })()}
+                                    </td>
+                                    <td className="py-2.5 px-3 text-center font-mono font-bold text-stone-700">
+                                      {(() => {
+                                        const snap = festivalStore.loadData() || {};
+                                        const sid = p.studentId || p.id || '';
+                                        const chest = String(p.chestNo || '').trim().toUpperCase();
+                                        const drawM = (snap.stageDrawResults || []).find(
+                                          (r) =>
+                                            r &&
+                                            (r.competitionId === comp.competitionId || r.competitionCode === comp.competitionCode) &&
+                                            ((sid && r.studentId === sid) || (chest && String(r.chestNo || '').trim().toUpperCase() === chest))
+                                        );
+                                        const ord = drawM?.drawOrder || drawM?.drawPosition || null;
+                                        return ord ? `#${ord}` : '—';
+                                      })()}
                                     </td>
                                     <td className="py-2.5 px-3 font-mono font-bold text-[#A91F35]">
                                       {p.chestNo || `${p.teamId}-E${p.entryIndex || 1}`}
