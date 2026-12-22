@@ -128,49 +128,157 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
     loadParticipant();
   }, []);
 
+  const canonCompKey = (rec) => {
+    if (!rec) return '';
+    const code = String(rec.competitionCode || rec.programmeCode || rec.code || '').trim().toUpperCase();
+    if (code) return code.replace(/^(PRG|RES|POSTER|COMP)-/i, '');
+    const id = String(rec.competitionId || rec.programmeId || rec.id || '').trim().toUpperCase();
+    if (id) return id.replace(/^(POSTER-|RES-|PRG-|COMP-)+/i, '');
+    return String(rec.competitionTitle || rec.programmeName || rec.title || '').trim().toUpperCase();
+  };
+
+  const cleanNameTokens = (raw) => {
+    const s = String(raw || '').trim();
+    if (!s) return [];
+    const tokens = new Set();
+    const norm = (x) =>
+      String(x || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const base = norm(s);
+    if (base) tokens.add(base);
+    // Extract inside brackets e.g. "Midlaj P (Midlaj Kadampuzha)" -> "midlaj kadampuzha"
+    const m = s.match(/^([^(]+?)\s*\(([^)]+)\)\s*$/);
+    if (m) {
+      const outside = norm(m[1]).replace(/\s+[a-z]{1,2}$/, '').trim();
+      const inside = norm(m[2]);
+      if (outside.length >= 3) tokens.add(outside);
+      if (inside.length >= 3) tokens.add(inside);
+    }
+    // Strip trailing 1-2 char initial
+    const noInit = base.replace(/\s+[a-z]{1,2}$/, '').trim();
+    if (noInit.length >= 3) tokens.add(noInit);
+    return Array.from(tokens);
+  };
+
   // Build enriched, strictly student-scoped programme snapshot (On-Stage, Off-Stage, General + real schedules & statuses)
   const buildCandidateSnapshot = (studentObj) => {
     const rawCompetitions = festivalStore.getStudentCompetitions(studentObj.id) || [];
     const rawStudentResults = festivalStore.getStudentPublishedResults(studentObj.id) || [];
-    const posters = festivalStore.getStudentPublishedResultPosters(studentObj) || [];
+    const rawPosters = festivalStore.getStudentPublishedResultPosters(studentObj) || [];
+    const allPublishedPosters = festivalStore.getPublishedResultPosters ? (festivalStore.getPublishedResultPosters() || []) : [];
 
-    // Merge published results from standings + published resultPosters so mobile QR scans
-    // always display every published result with programmeName, position, grade, and points.
+    // Deduplicate published posters strictly by canonical competition key (zero duplicate posters/points)
+    const uniquePublishedMap = new Map();
+    allPublishedPosters.forEach((p) => {
+      if (!p || p.isTeamStandingsSnapshot) return;
+      const stLower = String(p.status || p.resultStatus || '').toLowerCase();
+      if (['unpublished', 'reverted', 'cancelled', 'draft', 'verified', 'approved'].includes(stLower)) return;
+      const ck = canonCompKey(p);
+      if (!ck) return;
+      if (!uniquePublishedMap.has(ck)) uniquePublishedMap.set(ck, p);
+    });
+
+    // Strict student matcher (Individual + Group A/B + General)
+    const stuId = String(studentObj.id || '').trim();
+    const stuChest = String(studentObj.chestNo || '').trim().toUpperCase();
+    const stuTeam = String(studentObj.teamName || '').trim().toUpperCase();
+    const stuNameTokens = cleanNameTokens(studentObj.name);
+
+    const slotMatchesStudent = (slot) => {
+      if (!slot) return false;
+      if (stuId && (slot.studentId === stuId || slot.leaderStudentId === stuId)) return true;
+      if (stuChest && String(slot.chestNo || '').trim().toUpperCase() === stuChest) return true;
+      if (Array.isArray(slot.memberIds) && stuId && slot.memberIds.includes(stuId)) return true;
+      if (Array.isArray(slot.members)) {
+        const hit = slot.members.some((mem) => {
+          if (typeof mem === 'string') return stuNameTokens.some((t) => mem.toLowerCase().includes(t));
+          return (stuId && mem?.studentId === stuId) || (stuChest && String(mem?.chestNo || '').toUpperCase() === stuChest);
+        });
+        if (hit) return true;
+      }
+      // Team check before name match to prevent cross-team namesake collisions
+      const slotTeamRaw = String(slot.teamName || slot.teamId || '').toUpperCase();
+      const slotTeamNorm = slotTeamRaw.includes('TEAM-1') || slotTeamRaw.includes('NAJMOVA')
+        ? 'NAJMOVA'
+        : slotTeamRaw.includes('TEAM-2') || slotTeamRaw.includes('HIKMORA')
+        ? 'HIKMORA'
+        : '';
+      if (slotTeamNorm && stuTeam && slotTeamNorm !== stuTeam) return false;
+
+      const slotNameStr = String(slot.name || slot.studentName || slot.leaderName || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!slotNameStr) return false;
+      return stuNameTokens.some((tok) => tok.length >= 4 && (slotNameStr === tok || slotNameStr.includes(tok)));
+    };
+
+    // Merge published results with strict canonical deduplication (1 entry per competition, zero duplicate points)
     const resultsByComp = new Map();
+
+    // 1. Scan all genuinely published posters first (authoritative Firebase published_results)
+    const matchedPostersByComp = new Map();
+    uniquePublishedMap.forEach((p, ck) => {
+      const slots = [
+        { rank: 1, label: '1st Place', slot: p.firstPrize || p.podium?.first },
+        { rank: 2, label: '2nd Place', slot: p.secondPrize || p.podium?.second },
+        { rank: 3, label: '3rd Place', slot: p.thirdPrize || p.podium?.third }
+      ];
+      const matched = slots.filter(({ slot }) => slotMatchesStudent(slot));
+      if (matched.length > 0) {
+        const top = matched[0];
+        const isGroup = String(p.type || '').toLowerCase() === 'group' || String(p.category || '').toLowerCase() === 'general';
+        const fallbackPts = top.rank === 1 ? (isGroup ? 15 : 5) : top.rank === 2 ? (isGroup ? 10 : 3) : (isGroup ? 5 : 1);
+        const pts = Number(top.slot?.points ?? top.slot?.pointsAwarded ?? fallbackPts) || 0;
+        resultsByComp.set(ck, {
+          competitionId: p.competitionId || p.id,
+          competitionCode: p.competitionCode || ck,
+          programmeName: p.competitionTitle || p.title || 'Official Competition',
+          category: p.category || '',
+          position: top.label,
+          grade: top.slot?.grade || null,
+          points: pts,
+          status: 'Published'
+        });
+        matchedPostersByComp.set(ck, {
+          ...p,
+          matchedPositions: matched.map((m) => ({
+            rank: m.rank,
+            label: m.label,
+            points: Number(m.slot?.points ?? m.slot?.pointsAwarded ?? 0) || 0
+          }))
+        });
+      }
+    });
+
+    // 2. Include any additional store-resolved published results ONLY if not already present (zero duplicates)
     rawStudentResults.forEach((r) => {
       if (!r) return;
-      const key = String(r.competitionId || r.competitionCode || r.competitionTitle || Math.random());
-      resultsByComp.set(key, {
+      const ck = canonCompKey(r);
+      if (!ck || resultsByComp.has(ck)) return;
+      resultsByComp.set(ck, {
         ...r,
         programmeName: r.programmeName || r.competitionTitle || 'Official Competition'
       });
     });
-    posters.forEach((p) => {
-      const key = String(p.competitionId || p.competitionCode || p.id);
-      if (resultsByComp.has(key)) return;
-      const topPos = Array.isArray(p.matchedPositions) && p.matchedPositions[0] ? p.matchedPositions[0] : null;
-      const slot =
-        topPos?.rank === 1
-          ? (p.firstPrize || p.podium?.first)
-          : topPos?.rank === 2
-          ? (p.secondPrize || p.podium?.second)
-          : (p.thirdPrize || p.podium?.third);
-      resultsByComp.set(key, {
-        competitionId: p.competitionId,
-        competitionCode: p.competitionCode,
-        programmeName: p.competitionTitle || p.title || 'Official Competition',
-        position: topPos?.label || 'Rank Secured',
-        grade: slot?.grade || null,
-        points: topPos?.points ?? slot?.points ?? 0,
-        status: 'Published'
-      });
+
+    // 3. Also keep any poster from rawPosters deduplicated by canonical competition key
+    rawPosters.forEach((p) => {
+      if (!p) return;
+      const ck = canonCompKey(p);
+      if (ck && !matchedPostersByComp.has(ck) && uniquePublishedMap.has(ck)) {
+        matchedPostersByComp.set(ck, p);
+      }
     });
+
+    const posters = Array.from(matchedPostersByComp.values());
     const studentResults = Array.from(resultsByComp.values());
     const offSchedules = festivalStore.getOffStageSchedules ? (festivalStore.getOffStageSchedules() || []) : [];
-    const publishedPosters = festivalStore.getPublishedResultPosters ? (festivalStore.getPublishedResultPosters() || []) : [];
+    const onSchedules = festivalStore.getOnStageSchedules ? (festivalStore.getOnStageSchedules() || []) : [];
+    const publishedPosters = Array.from(uniquePublishedMap.values());
 
     const offSchedByComp = new Map();
-    offSchedules.forEach((sch) => {
+    [...offSchedules, ...onSchedules].forEach((sch) => {
       if (!sch) return;
       if (sch.competitionId) offSchedByComp.set(String(sch.competitionId), sch);
       if (sch.programmeId) offSchedByComp.set(String(sch.programmeId), sch);
@@ -297,16 +405,15 @@ export default function ParticipantVerificationPage({ onNavigateHome }) {
     const unsubStore = festivalStore.subscribe(syncStudentLive);
     const unsubPub = subscribeToPublishedResults((cloudResults) => {
       if (!Array.isArray(cloudResults)) return;
-      const existingPosters = Array.isArray(festivalStore.data.resultPosters)
-        ? festivalStore.data.resultPosters
-        : [];
-      const byKey = new Map(existingPosters.map((p) => [p.id || p.competitionId, p]));
+      const byKey = new Map();
       cloudResults.forEach((r) => {
-        if (!r) return;
-        const k = r.id || r.competitionId;
+        if (!r || r.isTeamStandingsSnapshot) return;
+        const ck = canonCompKey(r) || r.id || r.competitionId;
         const stLower = String(r.status || '').toLowerCase();
-        const genuinelyPub = (r.isPublished === true || r.isOfficialPublished === true) && !['unpublished', 'verified', 'approved', 'draft', 'correction required', 'cancelled'].includes(stLower);
-        if (k) byKey.set(k, { ...byKey.get(k), ...r, isPublished: genuinelyPub, isOfficialPublished: genuinelyPub });
+        const genuinelyPub = (r.isPublished === true || r.isOfficialPublished === true) && !['unpublished', 'reverted', 'verified', 'approved', 'draft', 'correction required', 'cancelled'].includes(stLower);
+        if (ck && genuinelyPub) {
+          byKey.set(ck, { ...r, isPublished: true, isOfficialPublished: true });
+        }
       });
       festivalStore.data.resultPosters = Array.from(byKey.values());
       syncStudentLive();
