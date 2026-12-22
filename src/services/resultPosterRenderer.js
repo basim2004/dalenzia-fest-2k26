@@ -368,14 +368,60 @@ export function buildPosterDataPayload(poster, competition = null, resultNumber 
     poster?.competitionTitle || competition?.competitionTitle || competition?.title || competition?.name || 'Programme'
   ).trim();
 
+  const formatGroupPosterName = (slot, rawName, teamName) => {
+    const rawStr = String(rawName || '').trim();
+    const explicitGroup =
+      String(slot?.groupLabel || '').trim() ||
+      (rawStr.match(/\b(Group\s+[A-Z])\b/i)?.[1] || '') ||
+      (slot?.entryIndex === 1 ? 'Group A' : slot?.entryIndex === 2 ? 'Group B' : '');
+
+    // Normalize casing e.g. "Group A" / "Group B"
+    const normalizedGroup = explicitGroup
+      ? explicitGroup.replace(/^group\s+/i, 'Group ').replace(/\s+([a-z])$/i, (_, ch) => ` ${ch.toUpperCase()}`)
+      : '';
+
+    // Extract clean member / leader name if present inside "(...)" or after "—"
+    let leaderPart = '';
+    const paren = rawStr.match(/\(([^)]+)\)\s*$/);
+    if (paren && paren[1]) {
+      leaderPart = paren[1].trim();
+    } else if (slot?.leaderName && !/^group\s+[a-z]$/i.test(String(slot.leaderName).trim())) {
+      leaderPart = String(slot.leaderName).trim();
+    } else if (rawStr && !/^(najmova|hikmora)(\s*[-—–]\s*group\s+[a-z])?$/i.test(rawStr)) {
+      leaderPart = rawStr
+        .replace(/^(najmova|hikmora)\s*[-—–:]?\s*/i, '')
+        .replace(/\bgroup\s+[a-z]\b/i, '')
+        .replace(/^[-—–:\s]+|[-—–:\s]+$/g, '')
+        .trim();
+    }
+
+    // Clean any initials from individual names inside leaderPart (e.g. "Rayyan Razi & Aflah A. K." -> "Rayyan Razi & Aflah")
+    if (leaderPart) {
+      leaderPart = leaderPart
+        .split(/\s*&\s*/)
+        .map((part) => {
+          const cleaned = part.trim().replace(/\s+([A-Z]\.?\s*){1,2}$/g, '').trim();
+          return formatOfficialPosterStudentName(cleaned || part.trim(), null);
+        })
+        .filter(Boolean)
+        .join(' & ');
+    }
+
+    if (normalizedGroup) {
+      return leaderPart ? `${normalizedGroup} - ${leaderPart}` : normalizedGroup;
+    }
+    if (leaderPart) return leaderPart;
+    return teamName && teamName !== '-' ? `${teamName} Group` : 'Group Entry';
+  };
+
   const normalizePrizeSlot = (slot, rankNum) => {
     if (!slot) return null;
     const teamName = normalizeOfficialTeamName(slot.teamId, slot.teamName);
     const rawName = isGroup
-      ? (slot.leaderName || slot.groupLeaderName || slot.name || teamName)
+      ? (slot.name || slot.leaderName || slot.groupLeaderName || teamName)
       : (slot.name || slot.studentName || 'Participant');
     const cleanName = isGroup
-      ? formatOfficialPosterStudentName(rawName, slot.leaderStudentId ? { studentId: slot.leaderStudentId } : slot)
+      ? formatGroupPosterName(slot, rawName, teamName)
       : formatOfficialPosterStudentName(rawName, slot);
     return {
       rank: String(rankNum).padStart(2, '0'),
