@@ -706,17 +706,6 @@ export default function ResultsPage({
               </button>
 
               <button
-                onClick={() => setActiveTab('matrix')}
-                className={`px-5 py-2.5 rounded-full text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all shadow-sm ${activeTab === 'matrix'
-                  ? 'bg-[#A91F35] text-white shadow-md'
-                  : 'bg-white text-stone-700 border border-stone-300 hover:border-[#A91F35]'
-                  }`}
-              >
-                <TrendingUp className="w-4 h-4 text-[#E6A916]" />
-                <span>Squad Comparison</span>
-              </button>
-
-              <button
                 onClick={() => {
                   setActiveTab('honors');
                   if (typeof document !== 'undefined') {
@@ -1354,115 +1343,6 @@ export default function ResultsPage({
               ))}
             </div>
           )}
-        </div>
-      </section>
-
-      {/* ========================================================================= */}
-      {/* SECTION 04: OFFICIAL SQUAD PERFORMANCE COMPARISON MATRIX                  */}
-      {/* ========================================================================= */}
-      <section id="matrix" className="py-16 md:py-24 px-4 md:px-8 border-b border-[#A91F35]/15 bg-white select-none">
-        <div className="max-w-7xl mx-auto space-y-12">
-          <div className="text-center max-w-xl mx-auto space-y-2">
-            <div className="flex items-center justify-center gap-2">
-              <span className="w-8 h-[2px] bg-[#A91F35]" />
-              <span className="text-xs font-extrabold uppercase tracking-[0.25em] text-[#A91F35]">
-                PERFORMANCE BREAKDOWN
-              </span>
-              <span className="w-8 h-[2px] bg-[#A91F35]" />
-            </div>
-            <h2 className="text-3xl md:text-5xl font-serif font-black text-[#1c1917] tracking-tight">
-              Official Squad Medal Matrix
-            </h2>
-            <p className="text-xs md:text-sm text-stone-600 font-medium">
-              Comprehensive statistical evaluation of podium finishes, point distribution, and squad standings.
-            </p>
-          </div>
-
-          {/* Matrix Table */}
-          <div className="bg-[#FAF7F0] rounded-3xl overflow-hidden border border-[#A91F35]/15 shadow-md">
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[720px] text-left border-collapse">
-                <thead>
-                  <tr className="bg-[#A91F35] text-white text-xs font-black uppercase tracking-wider">
-                    <th className="py-4 px-6">Rank</th>
-                    <th className="py-4 px-6">Official Squad Contingent</th>
-                    <th className="py-4 px-6 text-center">🥇 1st Place (Winner)</th>
-                    <th className="py-4 px-6 text-center">🥈 2nd Place</th>
-                    <th className="py-4 px-6 text-center">🥉 3rd Place</th>
-                    <th className="py-4 px-6 text-right">Aggregate Score</th>
-                    <th className="py-4 px-6 text-center">Championship Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-stone-200 text-sm font-semibold text-stone-800">
-                  {sortedTeams.map((team, idx) => {
-                    const isLeader = idx === 0 && (team.points || 0) > 0 && pointsLead > 0;
-                    return (
-                      <tr
-                        key={team.name}
-                        className={`hover:bg-stone-100/80 transition-colors ${idx === 0 ? 'bg-[#FFFDF8] font-bold' : ''
-                          }`}
-                      >
-                        <td className="py-4 px-6">
-                          <span
-                            className={`w-7 h-7 rounded-lg inline-flex items-center justify-center font-serif font-bold text-xs ${isLeader
-                              ? 'bg-[#E6A916] text-[#A91F35]'
-                              : 'bg-stone-200 text-stone-700'
-                              }`}
-                          >
-                            {idx + 1}
-                          </span>
-                        </td>
-
-                        <td className="py-4 px-6">
-                          <div className="font-serif text-base text-[#1c1917]">
-                            {team.name}
-                          </div>
-                          <div className="text-xs text-stone-500 font-serif">
-                            Leader: {team.leader || 'Team Leader'} · {team.members || 22} Registered Scholars
-                          </div>
-                        </td>
-
-                        <td className="py-4 px-6 text-center font-mono font-bold text-amber-700">
-                          {team.firstPlaces || 0}
-                        </td>
-
-                        <td className="py-4 px-6 text-center font-mono font-bold text-stone-600">
-                          {team.secondPlaces || 0}
-                        </td>
-
-                        <td className="py-4 px-6 text-center font-mono font-bold text-amber-900">
-                          {team.thirdPlaces || 0}
-                        </td>
-
-                        <td className="py-4 px-6 text-right font-serif text-xl font-black text-[#A91F35]">
-                          {team.points || 0} <span className="text-xs font-sans text-stone-500">PTS</span>
-                        </td>
-
-                        <td className="py-4 px-6 text-center">
-                          <span
-                            className={`text-[10px] font-black uppercase px-2.5 py-1 rounded-full ${isLeader
-                              ? 'bg-emerald-100 text-emerald-800 font-extrabold'
-                              : (team.points || 0) === 0
-                                ? 'bg-stone-100 text-stone-600'
-                                : 'bg-[#E6A916]/20 text-[#A91F35]'
-                              }`}
-                          >
-                            {isLeader
-                              ? `Leading (+${pointsLead} pts)`
-                              : (team.points || 0) === 0
-                                ? 'Awaiting Results'
-                                : isPointsTied
-                                  ? 'Level Points'
-                                  : 'Contending'}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
         </div>
       </section>
 
