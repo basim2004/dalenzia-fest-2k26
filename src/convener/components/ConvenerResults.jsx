@@ -518,8 +518,8 @@ export default function ConvenerResults() {
             <span className="text-[10px] font-bold uppercase tracking-wider">Submitted Evaluations</span>
             <CheckCheck className="w-4 h-4 text-indigo-500" />
           </div>
-          <div className="text-2xl font-serif font-black text-indigo-900">{stats.submittedJudgeEvaluations}</div>
-          <div className="text-[10px] text-indigo-600 mt-1">Judge sheets logged</div>
+          <div className="text-2xl font-serif font-black text-indigo-900">{exactTabCounts.judgeWiseSheets}</div>
+          <div className="text-[10px] text-indigo-600 mt-1">{exactTabCounts.submittedCount} comps • Judge sheets logged</div>
         </div>
 
         <div className="p-4 rounded-2xl bg-white border border-stone-200 shadow-xs flex flex-col justify-between">
