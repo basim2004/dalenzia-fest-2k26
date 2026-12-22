@@ -4,17 +4,18 @@ import {
   Send,
   EyeOff,
   CheckCircle2,
-  Clock,
   RefreshCw,
-  ShieldCheck,
   History,
   Flame,
-  Crown
+  Crown,
+  Edit2,
+  Lock
 } from 'lucide-react';
 import { festivalStore } from '../admin/data/festivalStore';
 import {
   subscribeToPublicTeamStandingsSnapshot,
-  syncPublicTeamStandingsSnapshotToFirebase
+  syncPublicTeamStandingsSnapshotToFirebase,
+  subscribeToPublishedResults
 } from '../firebase/firebaseService';
 
 const MILESTONE_PRESETS = [
@@ -25,18 +26,34 @@ const MILESTONE_PRESETS = [
   { label: 'After 50', count: 50 },
   { label: 'After 60', count: 60 },
   { label: 'After 70', count: 70 },
-  { label: 'Final', count: 78 }
+  { label: 'Final', count: null }
 ];
+
+function normalizeTeamKey(teamId, teamName) {
+  const s = `${teamId || ''} ${teamName || ''}`.toLowerCase();
+  if (s.includes('team-1') || s.includes('najmova') || s.includes('dazzler') || s.includes('victoria')) return 'NAJMOVA';
+  if (s.includes('team-2') || s.includes('hikmora') || s.includes('dynamo') || s.includes('phoenix')) return 'HIKMORA';
+  return '';
+}
+
+function parseMilestoneCount(label) {
+  const s = String(label || '').trim().toLowerCase();
+  if (s.includes('final') || s.includes('all')) return null;
+  const m = s.match(/(\d+)/);
+  return m ? parseInt(m[1], 10) : null;
+}
 
 export default function TeamStandingsPublisherPanel({ actorName = 'Festival Convener', actorRole = 'CONVENER' }) {
   const [storeSnap, setStoreSnap] = useState(() => festivalStore.loadData());
   const [cloudSnapshot, setCloudSnapshot] = useState(null);
+  const [livePublishedResults, setLivePublishedResults] = useState([]);
   const [selectedMilestone, setSelectedMilestone] = useState('After 10');
   const [customMilestone, setCustomMilestone] = useState('');
+  const [manualEditMode, setManualEditMode] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState(null);
 
-  // Editable preview values (initialized from live calculated standings)
+  // Form values (auto-synced from exact milestone slice unless manualEditMode is enabled)
   const [najmovaPts, setNajmovaPts] = useState(0);
   const [najmova1st, setNajmova1st] = useState(0);
   const [najmova2nd, setNajmova2nd] = useState(0);
@@ -54,52 +71,129 @@ export default function TeamStandingsPublisherPanel({ actorName = 'Festival Conv
     const unsubCloud = subscribeToPublicTeamStandingsSnapshot((snap) => {
       setCloudSnapshot(snap);
     });
+    const unsubPub = subscribeToPublishedResults((list) => {
+      if (Array.isArray(list)) {
+        setLivePublishedResults(list);
+      }
+    });
     return () => {
       unsubStore();
       unsubCloud();
+      unsubPub();
     };
   }, []);
 
-  const liveCalculated = useMemo(() => {
-    const teams = festivalStore.getTeams ? festivalStore.getTeams() : (storeSnap.teams || []);
-    const naj = teams.find((t) => t.id === 'team-1' || String(t.name || '').toUpperCase().includes('NAJMOVA')) || {
-      id: 'team-1', name: 'NAJMOVA', points: 0, firstPlaces: 0, secondPlaces: 0, thirdPlaces: 0, leader: 'NOUFAL', members: 23
+  // Chronologically ordered published results (#01, #02, #03, ..., #N)
+  const orderedPublishedResults = useMemo(() => {
+    const source = livePublishedResults.length > 0
+      ? livePublishedResults
+      : (festivalStore.getPublishedResultPosters ? festivalStore.getPublishedResultPosters() : []);
+
+    const parseTs = (r) => {
+      const raw = r?.publishedAtIso || r?.publishedAt || r?.createdAt || 0;
+      const t = Date.parse(raw);
+      return Number.isNaN(t) ? 0 : t;
     };
-    const hik = teams.find((t) => t.id === 'team-2' || String(t.name || '').toUpperCase().includes('HIKMORA')) || {
-      id: 'team-2', name: 'HIKMORA', points: 0, firstPlaces: 0, secondPlaces: 0, thirdPlaces: 0, leader: 'IRFAN', members: 23
-    };
-    const publishedCount = (storeSnap.programmeAssignments || []).filter((c) =>
-      Boolean(
-        c.isOfficialPublished ||
-        c.isPublished ||
-        String(c.status || '').toUpperCase() === 'PUBLISHED' ||
-        String(c.resultStatus || '').toUpperCase() === 'PUBLISHED'
-      )
-    ).length;
 
-    return { naj, hik, publishedCount };
-  }, [storeSnap]);
-
-  const loadLiveValuesIntoForm = () => {
-    setNajmovaPts(Number(liveCalculated.naj.points || 0));
-    setNajmova1st(Number(liveCalculated.naj.firstPlaces || 0));
-    setNajmova2nd(Number(liveCalculated.naj.secondPlaces || 0));
-    setNajmova3rd(Number(liveCalculated.naj.thirdPlaces || 0));
-
-    setHikmoraPts(Number(liveCalculated.hik.points || 0));
-    setHikmora1st(Number(liveCalculated.hik.firstPlaces || 0));
-    setHikmora2nd(Number(liveCalculated.hik.secondPlaces || 0));
-    setHikmora3rd(Number(liveCalculated.hik.thirdPlaces || 0));
-  };
-
-  useEffect(() => {
-    loadLiveValuesIntoForm();
-  }, [liveCalculated.naj.points, liveCalculated.hik.points, liveCalculated.publishedCount]);
+    const seen = new Set();
+    return [...(source || [])]
+      .filter((r) => {
+        if (!r || r.isTeamStandingsSnapshot) return false;
+        const st = String(r.status || r.resultStatus || '').toUpperCase();
+        if (st && ['REVERTED', 'UNPUBLISHED', 'CANCELLED', 'DRAFT', 'VERIFIED', 'APPROVED'].includes(st)) return false;
+        const k = r.competitionId || r.id;
+        if (!k || seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      })
+      .sort((a, b) => {
+        const diff = parseTs(a) - parseTs(b);
+        if (diff !== 0) return diff;
+        return String(a.competitionCode || a.code || a.competitionId || '').localeCompare(
+          String(b.competitionCode || b.code || b.competitionId || '')
+        );
+      });
+  }, [livePublishedResults, storeSnap]);
 
   const effectiveMilestone = (customMilestone.trim() || selectedMilestone || 'After 10').trim();
+  const targetSliceCount = parseMilestoneCount(effectiveMilestone);
+
+  // Automatic exact calculation for the selected milestone (e.g. After 10 -> strictly Results #01..#10)
+  const milestoneCalculated = useMemo(() => {
+    const teams = festivalStore.getTeams ? festivalStore.getTeams() : (storeSnap.teams || []);
+    const najMeta = teams.find((t) => t.id === 'team-1' || String(t.name || '').toUpperCase().includes('NAJMOVA')) || {
+      id: 'team-1', name: 'NAJMOVA', leader: 'NOUFAL', members: 23
+    };
+    const hikMeta = teams.find((t) => t.id === 'team-2' || String(t.name || '').toUpperCase().includes('HIKMORA')) || {
+      id: 'team-2', name: 'HIKMORA', leader: 'IRFAN', members: 23
+    };
+
+    const slice = targetSliceCount
+      ? orderedPublishedResults.slice(0, targetSliceCount)
+      : orderedPublishedResults;
+
+    const totals = {
+      NAJMOVA: { pts: 0, p1: 0, p2: 0, p3: 0 },
+      HIKMORA: { pts: 0, p1: 0, p2: 0, p3: 0 }
+    };
+
+    slice.forEach((r) => {
+      const isGen = String(r.category || '').toLowerCase() === 'general' || String(r.type || '').toLowerCase() === 'group';
+      const slots = [
+        { k: 'p1', slot: r.firstPrize, fallbackPts: isGen ? 15 : 5 },
+        { k: 'p2', slot: r.secondPrize, fallbackPts: isGen ? 10 : 3 },
+        { k: 'p3', slot: r.thirdPrize, fallbackPts: isGen ? 5 : 1 }
+      ];
+      slots.forEach(({ k, slot, fallbackPts }) => {
+        if (!slot) return;
+        const tk = normalizeTeamKey(slot.teamId, slot.teamName);
+        if (!tk || !totals[tk]) return;
+        const pts = Number(slot.points ?? slot.pointsAwarded ?? fallbackPts) || 0;
+        totals[tk].pts += pts;
+        totals[tk][k] += 1;
+      });
+    });
+
+    return {
+      naj: { ...najMeta, points: totals.NAJMOVA.pts, firstPlaces: totals.NAJMOVA.p1, secondPlaces: totals.NAJMOVA.p2, thirdPlaces: totals.NAJMOVA.p3 },
+      hik: { ...hikMeta, points: totals.HIKMORA.pts, firstPlaces: totals.HIKMORA.p1, secondPlaces: totals.HIKMORA.p2, thirdPlaces: totals.HIKMORA.p3 },
+      includedCount: slice.length,
+      totalPublishedCount: orderedPublishedResults.length
+    };
+  }, [orderedPublishedResults, targetSliceCount, storeSnap]);
+
+  const applyAutoCalculated = () => {
+    setNajmovaPts(milestoneCalculated.naj.points);
+    setNajmova1st(milestoneCalculated.naj.firstPlaces);
+    setNajmova2nd(milestoneCalculated.naj.secondPlaces);
+    setNajmova3rd(milestoneCalculated.naj.thirdPlaces);
+
+    setHikmoraPts(milestoneCalculated.hik.points);
+    setHikmora1st(milestoneCalculated.hik.firstPlaces);
+    setHikmora2nd(milestoneCalculated.hik.secondPlaces);
+    setHikmora3rd(milestoneCalculated.hik.thirdPlaces);
+  };
+
+  // Automatically update points whenever milestone or published results change (unless manually editing)
+  useEffect(() => {
+    if (!manualEditMode) {
+      applyAutoCalculated();
+    }
+  }, [
+    manualEditMode,
+    milestoneCalculated.naj.points,
+    milestoneCalculated.naj.firstPlaces,
+    milestoneCalculated.naj.secondPlaces,
+    milestoneCalculated.naj.thirdPlaces,
+    milestoneCalculated.hik.points,
+    milestoneCalculated.hik.firstPlaces,
+    milestoneCalculated.hik.secondPlaces,
+    milestoneCalculated.hik.thirdPlaces,
+    effectiveMilestone
+  ]);
 
   const handlePublishSnapshot = async () => {
-    const confirmMsg = `Publish Official Team Standings (${effectiveMilestone}) to the Public Website?\n\nNAJMOVA: ${najmovaPts} pts\nHIKMORA: ${hikmoraPts} pts\n\nAll public devices will update immediately to "${effectiveMilestone}".`;
+    const confirmMsg = `Publish Official Team Standings (${effectiveMilestone}) to the Public Website?\n\nAuto-calculated from Results #01 – #${String(milestoneCalculated.includedCount).padStart(2, '0')}:\nHIKMORA: ${hikmoraPts} pts\nNAJMOVA: ${najmovaPts} pts\n\nAll public devices will update immediately to "${effectiveMilestone}".`;
     if (!window.confirm(confirmMsg)) return;
 
     setBusy(true);
@@ -117,22 +211,22 @@ export default function TeamStandingsPublisherPanel({ actorName = 'Festival Conv
         hikmora1st: Number(hikmora1st) || 0,
         hikmora2nd: Number(hikmora2nd) || 0,
         hikmora3rd: Number(hikmora3rd) || 0,
-        publishedResultsCount: liveCalculated.publishedCount,
+        publishedResultsCount: milestoneCalculated.includedCount,
         publishedAt: nowIso,
         publishedBy: actorName,
         publishedByRole: actorRole
       };
 
-      // Replace same milestone if re-published, otherwise append in order
       const filteredHistory = prevHistory.filter(
         (h) => String(h.milestone || '').toLowerCase() !== effectiveMilestone.toLowerCase()
       );
       const nextHistory = [...filteredHistory, newEntry];
 
       const payload = {
+        ...(cloudSnapshot || {}),
         isPublished: true,
         currentMilestone: effectiveMilestone,
-        publishedResultsCount: liveCalculated.publishedCount,
+        publishedResultsCount: milestoneCalculated.includedCount,
         teams: {
           NAJMOVA: {
             id: 'team-1',
@@ -141,8 +235,8 @@ export default function TeamStandingsPublisherPanel({ actorName = 'Festival Conv
             firstPlaces: Number(najmova1st) || 0,
             secondPlaces: Number(najmova2nd) || 0,
             thirdPlaces: Number(najmova3rd) || 0,
-            leader: liveCalculated.naj.leader || 'NOUFAL',
-            members: liveCalculated.naj.members || 23
+            leader: milestoneCalculated.naj.leader || 'NOUFAL',
+            members: milestoneCalculated.naj.members || 23
           },
           HIKMORA: {
             id: 'team-2',
@@ -151,8 +245,8 @@ export default function TeamStandingsPublisherPanel({ actorName = 'Festival Conv
             firstPlaces: Number(hikmora1st) || 0,
             secondPlaces: Number(hikmora2nd) || 0,
             thirdPlaces: Number(hikmora3rd) || 0,
-            leader: liveCalculated.hik.leader || 'IRFAN',
-            members: liveCalculated.hik.members || 23
+            leader: milestoneCalculated.hik.leader || 'IRFAN',
+            members: milestoneCalculated.hik.members || 23
           }
         },
         history: nextHistory,
@@ -165,6 +259,7 @@ export default function TeamStandingsPublisherPanel({ actorName = 'Festival Conv
       if (!res?.success) {
         throw new Error(res?.error || 'Failed to publish Team Standings to Firebase.');
       }
+      setManualEditMode(false);
       setFeedback({ type: 'success', text: `Official Team Standings (${effectiveMilestone}) published live to Public Website!` });
       setCustomMilestone('');
     } catch (err) {
@@ -245,13 +340,13 @@ export default function TeamStandingsPublisherPanel({ actorName = 'Festival Conv
         <div className="space-y-1">
           <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#A91F35]/10 text-[#A91F35] text-[10px] font-black uppercase tracking-wider">
             <Trophy className="w-3 h-3" />
-            <span>Controlled Public Team Standings (After 10, 20, 30...)</span>
+            <span>Automatic Milestone Team Standings (After 10, 20, 30...)</span>
           </div>
           <h3 className="text-lg font-serif font-black text-stone-900">
             Official Team Standings Publishing Control
           </h3>
           <p className="text-xs text-stone-500 max-w-2xl">
-            Public Website Team Standings only update when Admin or Convener manually publishes a milestone snapshot (<strong>After 10</strong>, <strong>After 20</strong>, <strong>After 30</strong>, <strong>After 40</strong>, <strong>After 50</strong>...).
+            Selecting <strong>After 10</strong> automatically totals strictly <strong>Results #01 – #10</strong>, <strong>After 20</strong> totals <strong>#01 – #20</strong>, etc. Optional manual edit is available if ever needed.
           </p>
         </div>
 
@@ -283,23 +378,51 @@ export default function TeamStandingsPublisherPanel({ actorName = 'Festival Conv
         </div>
       )}
 
-      {/* Milestone Picker + Team Score Snapshot Editor */}
+      {/* Milestone Picker + Automatic Team Score Snapshot */}
       <div className="bg-white rounded-3xl p-5 sm:p-6 border border-stone-200 shadow-xs space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 pb-4">
           <div>
             <h4 className="text-sm font-black text-stone-900">1. Select Milestone Order</h4>
             <p className="text-[11px] text-stone-500">
-              Currently <strong>{liveCalculated.publishedCount}</strong> official competition result(s) published in system.
+              Auto-calculating from{' '}
+              <strong className="text-[#A91F35]">
+                Results #01 – #{String(milestoneCalculated.includedCount).padStart(2, '0')}
+              </strong>{' '}
+              (out of <strong>{milestoneCalculated.totalPublishedCount}</strong> total published results in Firebase).
             </p>
           </div>
-          <button
-            type="button"
-            onClick={loadLiveValuesIntoForm}
-            className="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Load Live Calculated Points</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (manualEditMode) {
+                  setManualEditMode(false);
+                  applyAutoCalculated();
+                } else {
+                  setManualEditMode(true);
+                }
+              }}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border ${
+                manualEditMode
+                  ? 'bg-amber-100 text-amber-900 border-amber-300'
+                  : 'bg-stone-100 hover:bg-stone-200 text-stone-700 border-stone-200'
+              }`}
+            >
+              {manualEditMode ? <Lock className="w-3.5 h-3.5" /> : <Edit2 className="w-3.5 h-3.5" />}
+              <span>{manualEditMode ? 'Back to Auto-Calc' : 'Edit Manually'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setManualEditMode(false);
+                applyAutoCalculated();
+              }}
+              className="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Recalculate</span>
+            </button>
+          </div>
         </div>
 
         {/* Preset Pills */}
@@ -316,6 +439,7 @@ export default function TeamStandingsPublisherPanel({ actorName = 'Festival Conv
                 onClick={() => {
                   setSelectedMilestone(m.label);
                   setCustomMilestone('');
+                  setManualEditMode(false);
                 }}
                 className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer border ${
                   active
@@ -334,7 +458,10 @@ export default function TeamStandingsPublisherPanel({ actorName = 'Festival Conv
           <input
             type="text"
             value={customMilestone}
-            onChange={(e) => setCustomMilestone(e.target.value)}
+            onChange={(e) => {
+              setCustomMilestone(e.target.value);
+              setManualEditMode(false);
+            }}
             placeholder="Or custom (e.g. After 15)"
             className="px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold text-stone-800 w-44 focus:outline-none focus:border-[#A91F35]"
           />
@@ -349,22 +476,28 @@ export default function TeamStandingsPublisherPanel({ actorName = 'Festival Conv
                 <Flame className="w-5 h-5 text-[#A91F35]" />
                 <span className="font-serif font-black text-base text-stone-900">HIKMORA</span>
               </div>
-              <span className="text-[11px] font-bold text-stone-500">Live calc: {liveCalculated.hik.points || 0} pts</span>
+              <span className="text-[11px] font-bold text-stone-500">
+                {effectiveMilestone} Auto: {milestoneCalculated.hik.points} pts
+              </span>
             </div>
             <div className="grid grid-cols-4 gap-2">
               <div>
                 <label className="block text-[10px] font-bold text-stone-500 uppercase">Total Pts</label>
                 <input
                   type="number"
+                  readOnly={!manualEditMode}
                   value={hikmoraPts}
                   onChange={(e) => setHikmoraPts(Number(e.target.value) || 0)}
-                  className="w-full mt-1 px-2.5 py-2 rounded-xl border border-[#A91F35]/30 bg-white text-sm font-black text-[#A91F35]"
+                  className={`w-full mt-1 px-2.5 py-2 rounded-xl border text-sm font-black text-[#A91F35] ${
+                    manualEditMode ? 'border-[#A91F35] bg-white' : 'border-[#A91F35]/20 bg-white/75'
+                  }`}
                 />
               </div>
               <div>
                 <label className="block text-[10px] font-bold text-stone-500 uppercase">1st</label>
                 <input
                   type="number"
+                  readOnly={!manualEditMode}
                   value={hikmora1st}
                   onChange={(e) => setHikmora1st(Number(e.target.value) || 0)}
                   className="w-full mt-1 px-2.5 py-2 rounded-xl border border-stone-200 bg-white text-xs font-bold text-stone-800"
@@ -374,6 +507,7 @@ export default function TeamStandingsPublisherPanel({ actorName = 'Festival Conv
                 <label className="block text-[10px] font-bold text-stone-500 uppercase">2nd</label>
                 <input
                   type="number"
+                  readOnly={!manualEditMode}
                   value={hikmora2nd}
                   onChange={(e) => setHikmora2nd(Number(e.target.value) || 0)}
                   className="w-full mt-1 px-2.5 py-2 rounded-xl border border-stone-200 bg-white text-xs font-bold text-stone-800"
@@ -383,6 +517,7 @@ export default function TeamStandingsPublisherPanel({ actorName = 'Festival Conv
                 <label className="block text-[10px] font-bold text-stone-500 uppercase">3rd</label>
                 <input
                   type="number"
+                  readOnly={!manualEditMode}
                   value={hikmora3rd}
                   onChange={(e) => setHikmora3rd(Number(e.target.value) || 0)}
                   className="w-full mt-1 px-2.5 py-2 rounded-xl border border-stone-200 bg-white text-xs font-bold text-stone-800"
@@ -398,22 +533,28 @@ export default function TeamStandingsPublisherPanel({ actorName = 'Festival Conv
                 <Crown className="w-5 h-5 text-[#E6A916]" />
                 <span className="font-serif font-black text-base text-stone-900">NAJMOVA</span>
               </div>
-              <span className="text-[11px] font-bold text-stone-500">Live calc: {liveCalculated.naj.points || 0} pts</span>
+              <span className="text-[11px] font-bold text-stone-500">
+                {effectiveMilestone} Auto: {milestoneCalculated.naj.points} pts
+              </span>
             </div>
             <div className="grid grid-cols-4 gap-2">
               <div>
                 <label className="block text-[10px] font-bold text-stone-500 uppercase">Total Pts</label>
                 <input
                   type="number"
+                  readOnly={!manualEditMode}
                   value={najmovaPts}
                   onChange={(e) => setNajmovaPts(Number(e.target.value) || 0)}
-                  className="w-full mt-1 px-2.5 py-2 rounded-xl border border-[#E6A916]/50 bg-white text-sm font-black text-[#9E6D04]"
+                  className={`w-full mt-1 px-2.5 py-2 rounded-xl border text-sm font-black text-[#9E6D04] ${
+                    manualEditMode ? 'border-[#E6A916] bg-white' : 'border-[#E6A916]/30 bg-white/75'
+                  }`}
                 />
               </div>
               <div>
                 <label className="block text-[10px] font-bold text-stone-500 uppercase">1st</label>
                 <input
                   type="number"
+                  readOnly={!manualEditMode}
                   value={najmova1st}
                   onChange={(e) => setNajmova1st(Number(e.target.value) || 0)}
                   className="w-full mt-1 px-2.5 py-2 rounded-xl border border-stone-200 bg-white text-xs font-bold text-stone-800"
@@ -423,6 +564,7 @@ export default function TeamStandingsPublisherPanel({ actorName = 'Festival Conv
                 <label className="block text-[10px] font-bold text-stone-500 uppercase">2nd</label>
                 <input
                   type="number"
+                  readOnly={!manualEditMode}
                   value={najmova2nd}
                   onChange={(e) => setNajmova2nd(Number(e.target.value) || 0)}
                   className="w-full mt-1 px-2.5 py-2 rounded-xl border border-stone-200 bg-white text-xs font-bold text-stone-800"
@@ -432,6 +574,7 @@ export default function TeamStandingsPublisherPanel({ actorName = 'Festival Conv
                 <label className="block text-[10px] font-bold text-stone-500 uppercase">3rd</label>
                 <input
                   type="number"
+                  readOnly={!manualEditMode}
                   value={najmova3rd}
                   onChange={(e) => setNajmova3rd(Number(e.target.value) || 0)}
                   className="w-full mt-1 px-2.5 py-2 rounded-xl border border-stone-200 bg-white text-xs font-bold text-stone-800"
@@ -491,7 +634,6 @@ export default function TeamStandingsPublisherPanel({ actorName = 'Festival Conv
           </span>
         </div>
 
-        {/* Private Preview for Convener / Admin */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {liveCategoryChampions.map((cat) => (
             <div key={cat.category} className="p-3.5 rounded-2xl bg-[#F7F3E9]/60 border border-stone-200 space-y-1">
