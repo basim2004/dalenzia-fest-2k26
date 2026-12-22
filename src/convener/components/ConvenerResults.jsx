@@ -1486,20 +1486,50 @@ export default function ConvenerResults() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {competitions.filter(c => c.convenerApproved || c.adminApproved || c.status === 'APPROVED' || c.status === 'Approved by Convener' || c.status === 'Approved by Admin' || c.isOfficialPublished || c.isPublished).length === 0 ? (
-              <div className="col-span-full p-8 text-center text-xs text-stone-500 bg-white rounded-3xl border border-stone-200">
-                No competitions currently approved and awaiting publishing. Go to the <strong>Final Approval</strong> tab to review and approve results first.
-              </div>
-            ) : (
-              competitions
-                .filter(c => c.convenerApproved || c.adminApproved || c.status === 'APPROVED' || c.status === 'Approved by Convener' || c.status === 'Approved by Admin' || c.isOfficialPublished || c.isPublished)
-                .map(comp => {
-                  const isPublished = Boolean(
-                    comp.isOfficialPublished ||
-                    comp.isPublished ||
-                    String(comp.status || '').toUpperCase() === 'PUBLISHED' ||
-                    String(comp.resultStatus || '').toUpperCase() === 'PUBLISHED'
-                  );
+            {(() => {
+              const eligiblePublishList = competitions.filter(c => c.convenerApproved || c.adminApproved || c.status === 'APPROVED' || c.status === 'Approved by Convener' || c.status === 'Approved by Admin' || c.isOfficialPublished || c.isPublished);
+              if (eligiblePublishList.length === 0) {
+                return (
+                  <div className="col-span-full p-8 text-center text-xs text-stone-500 bg-white rounded-3xl border border-stone-200">
+                    No competitions currently approved and awaiting publishing. Go to the <strong>Final Approval</strong> tab to review and approve results first.
+                  </div>
+                );
+              }
+
+              // Strict chronological result number mapping (01, 02, 03, ..., N) matching Result Posters
+              const isPubFn = (c) => Boolean(
+                c.isOfficialPublished ||
+                c.isPublished ||
+                String(c.status || '').toUpperCase() === 'PUBLISHED' ||
+                String(c.resultStatus || '').toUpperCase() === 'PUBLISHED'
+              );
+              const pubTs = (c) => {
+                const raw = c.publishedAtIso || c.publishedAt || c.approvedAt || 0;
+                const t = Date.parse(raw);
+                return Number.isNaN(t) ? 0 : t;
+              };
+              const publishedOrderMap = new Map();
+              eligiblePublishList
+                .filter(isPubFn)
+                .sort((a, b) => pubTs(a) - pubTs(b) || String(a.competitionCode || '').localeCompare(String(b.competitionCode || '')))
+                .forEach((c, idx) => {
+                  publishedOrderMap.set(c.competitionId || c.id, idx + 1);
+                });
+
+              const orderedPublishList = [...eligiblePublishList].sort((a, b) => {
+                const aPub = isPubFn(a);
+                const bPub = isPubFn(b);
+                if (!aPub && bPub) return -1; // Ready-to-publish first
+                if (aPub && !bPub) return 1;
+                if (aPub && bPub) {
+                  return (publishedOrderMap.get(a.competitionId || a.id) || 999) - (publishedOrderMap.get(b.competitionId || b.id) || 999);
+                }
+                return String(a.competitionCode || '').localeCompare(String(b.competitionCode || ''));
+              });
+
+              return orderedPublishList.map(comp => {
+                  const isPublished = isPubFn(comp);
+                  const resultOrderNum = isPublished ? publishedOrderMap.get(comp.competitionId || comp.id) : null;
                   const isCompleted = Boolean(
                     comp.competitionCompleted === true ||
                     String(comp.operationalStatus || '').toLowerCase() === 'completed' ||
@@ -1512,7 +1542,12 @@ export default function ConvenerResults() {
                       className="p-5 rounded-3xl bg-white border border-stone-200 shadow-xs flex flex-col justify-between"
                     >
                       <div className="space-y-3">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
+                          {resultOrderNum && (
+                            <span className="px-2.5 py-0.5 rounded-full bg-[#A91F35] text-white text-[10px] font-black font-mono tracking-wider">
+                              Result #{String(resultOrderNum).padStart(2, '0')}
+                            </span>
+                          )}
                           <span className="text-[10px] font-black uppercase text-[#A91F35] bg-[#A91F35]/10 px-2.5 py-0.5 rounded-full">
                             {comp.category}
                           </span>
@@ -1596,8 +1631,8 @@ export default function ConvenerResults() {
                       </div>
                     </div>
                   );
-                })
-            )}
+                });
+            })()}
           </div>
         </div>
       )}

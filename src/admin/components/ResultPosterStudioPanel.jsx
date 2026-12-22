@@ -161,25 +161,36 @@ export default function ResultPosterStudioPanel({
     onToast?.('Demo Programme #79 deleted cleanly. Restored 78 official programmes.');
   };
 
-  // Map published posters cleanly to official 78 programmes (1 poster per published programme, deduplicated)
+  // Map published posters strictly in chronological publication order (01, 02, 03, ..., N)
   const publishedByCompId = useMemo(() => {
     const map = new Map();
-    const sorted = [...(posters || [])].sort(
-      (a, b) => new Date(a.publishedAt || 0).getTime() - new Date(b.publishedAt || 0).getTime()
-    );
-    sorted.forEach((p, idx) => {
+    const parsePubTs = (p) => {
+      const raw = p?.publishedAtIso || p?.publishedAt || p?.createdAt || 0;
+      const ts = Date.parse(raw);
+      return Number.isNaN(ts) ? 0 : ts;
+    };
+    const sorted = [...(posters || [])].sort((a, b) => {
+      const diff = parsePubTs(a) - parsePubTs(b);
+      if (diff !== 0) return diff;
+      return String(a?.competitionCode || a?.competitionId || '').localeCompare(
+        String(b?.competitionCode || b?.competitionId || '')
+      );
+    });
+    let seq = 0;
+    sorted.forEach((p) => {
       if (!p) return;
       const cid = p.competitionId || p.id;
       if (!cid || map.has(cid)) return;
+      seq += 1;
       map.set(cid, {
         poster: p,
-        resultNumber: p.resultNumber || idx + 1
+        resultNumber: seq
       });
     });
     return map;
   }, [posters]);
 
-  // All 78 official programmes enriched with published result status + assigned template
+  // All 78 official programmes enriched with published result status + strict 10-per-template auto mapping
   const enrichedProgrammes = useMemo(() => {
     return (competitions || []).map((comp, idx) => {
       const compId = comp.competitionId || comp.id;
@@ -190,7 +201,9 @@ export default function ResultPosterStudioPanel({
           (v) => v.poster?.competitionCode && v.poster.competitionCode === (comp.competitionCode || comp.code)
         ) ||
         null;
-      const assignedTpl = resolveTemplateForProgramme(compId, idx, templateMap);
+      const finalResultNum = pubEntry ? pubEntry.resultNumber : idx + 1;
+      const autoTemplateBlockIdx = Math.floor(Math.max(0, finalResultNum - 1) / 10);
+      const assignedTpl = resolveTemplateForProgramme(compId, autoTemplateBlockIdx, templateMap);
       return {
         comp,
         compId,
@@ -200,7 +213,8 @@ export default function ResultPosterStudioPanel({
         type: comp.type || 'Individual',
         isPublished: Boolean(pubEntry),
         poster: pubEntry?.poster || null,
-        resultNumber: pubEntry?.resultNumber || idx + 1,
+        resultNumber: finalResultNum,
+        charterIndex: idx,
         templateId: assignedTpl.id,
         templateName: assignedTpl.shortName
       };
@@ -208,26 +222,36 @@ export default function ResultPosterStudioPanel({
   }, [competitions, publishedByCompId, templateMap]);
 
   const publishedProgrammes = useMemo(
-    () => enrichedProgrammes.filter((p) => p.isPublished),
+    () =>
+      enrichedProgrammes
+        .filter((p) => p.isPublished)
+        .sort((a, b) => a.resultNumber - b.resultNumber),
     [enrichedProgrammes]
   );
 
   const visibleProgrammes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return enrichedProgrammes.filter((p) => {
-      if (programmeFilter === 'published' && !p.isPublished) return false;
-      if (categoryFilter !== 'all' && String(p.category).toLowerCase() !== categoryFilter.toLowerCase()) {
-        return false;
-      }
-      if (q) {
-        return (
-          p.title.toLowerCase().includes(q) ||
-          p.code.toLowerCase().includes(q) ||
-          p.category.toLowerCase().includes(q)
-        );
-      }
-      return true;
-    });
+    return enrichedProgrammes
+      .filter((p) => {
+        if (programmeFilter === 'published' && !p.isPublished) return false;
+        if (categoryFilter !== 'all' && String(p.category).toLowerCase() !== categoryFilter.toLowerCase()) {
+          return false;
+        }
+        if (q) {
+          return (
+            p.title.toLowerCase().includes(q) ||
+            p.code.toLowerCase().includes(q) ||
+            p.category.toLowerCase().includes(q)
+          );
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (a.isPublished && b.isPublished) return a.resultNumber - b.resultNumber;
+        if (a.isPublished && !b.isPublished) return -1;
+        if (!a.isPublished && b.isPublished) return 1;
+        return a.charterIndex - b.charterIndex;
+      });
   }, [enrichedProgrammes, programmeFilter, categoryFilter, searchQuery]);
 
   const handleAssignTemplate = useCallback(
