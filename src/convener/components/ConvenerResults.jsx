@@ -35,6 +35,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
+import TeamStandingsPublisherPanel from '../../components/TeamStandingsPublisherPanel';
 
 export default function ConvenerResults() {
   // Store data
@@ -577,6 +578,7 @@ export default function ConvenerResults() {
           { id: 'review', name: 'Result Review', icon: FileText, badge: exactTabCounts.reviewCount },
           { id: 'approval', name: 'Final Approval', icon: CheckCircle2, badge: exactTabCounts.approvalCount },
           { id: 'publish', name: 'Official Publishing', icon: Award, badge: exactTabCounts.publishCount, highlight: true },
+          { id: 'standings', name: 'Team Standings', icon: Trophy, highlight: true },
           { id: 'history', name: 'Published History', icon: History, badge: exactTabCounts.historyCount }
         ].map(tab => {
           const Icon = tab.icon;
@@ -1598,6 +1600,13 @@ export default function ConvenerResults() {
             )}
           </div>
         </div>
+      )}
+
+      {/* --------------------------------------------------------------------- */}
+      {/* 7B. TAB: TEAM STANDINGS MILESTONE PUBLISHING (AFTER 10, 20, 30...)    */}
+      {/* --------------------------------------------------------------------- */}
+      {activeTab === 'standings' && (
+        <TeamStandingsPublisherPanel actorName="Festival Convener" actorRole="CONVENER" />
       )}
 
       {/* --------------------------------------------------------------------- */}

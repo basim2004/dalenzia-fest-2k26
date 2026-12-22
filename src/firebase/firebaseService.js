@@ -586,7 +586,11 @@ export function subscribeToCompetitions(onUpdate, onError) {
     const colRef = collection(db, COLLECTIONS.PROGRAMMES);
     return onSnapshot(colRef, (snapshot) => {
       const list = [];
-      snapshot.forEach(d => list.push({ id: d.id, ...d.data() }));
+      snapshot.forEach(d => {
+        const data = d.data();
+        if (d.id === 'PUBLIC_TEAM_STANDINGS_SNAPSHOT' || data?.isTeamStandingsSnapshot === true) return;
+        list.push({ id: d.id, ...data });
+      });
       onUpdate(list);
     }, (err) => {
       console.error("Competitions subscription error:", err);
@@ -741,7 +745,11 @@ export async function fetchPublishedResultsFromFirebase() {
     if (!db) return { success: false, results: [] };
     const snap = await getDocs(collection(db, COLLECTIONS.PUBLISHED_RESULTS));
     const results = [];
-    snap.forEach(d => results.push({ id: d.id, ...d.data() }));
+    snap.forEach(d => {
+      const data = d.data();
+      if (d.id === 'PUBLIC_TEAM_STANDINGS_SNAPSHOT' || data?.isTeamStandingsSnapshot === true) return;
+      results.push({ id: d.id, ...data });
+    });
     return { success: true, results };
   } catch (error) {
     console.error("Error fetching published results from Firebase:", error);
@@ -758,7 +766,11 @@ export function subscribeToPublishedResults(onUpdate, onError) {
     const colRef = collection(db, COLLECTIONS.PUBLISHED_RESULTS);
     return onSnapshot(colRef, (snapshot) => {
       const list = [];
-      snapshot.forEach(d => list.push({ id: d.id, ...d.data() }));
+      snapshot.forEach(d => {
+        const data = d.data();
+        if (d.id === 'PUBLIC_TEAM_STANDINGS_SNAPSHOT' || data?.isTeamStandingsSnapshot === true) return;
+        list.push({ id: d.id, ...data });
+      });
       onUpdate(list);
     }, (err) => {
       console.error("Published results subscription error:", err);
@@ -787,6 +799,61 @@ export async function deletePublishedResultFromFirebase(resId) {
   } catch (error) {
     console.warn("Published result delete fallback:", error.message);
     return { success: false, error: error.message };
+  }
+}
+
+export const TEAM_STANDINGS_SNAPSHOT_DOC_ID = "PUBLIC_TEAM_STANDINGS_SNAPSHOT";
+
+/**
+ * Publish or update the official milestone Team Standings snapshot (After 10, 20, 30, 40, 50...)
+ * Stored inside published_results/PUBLIC_TEAM_STANDINGS_SNAPSHOT so public visitors read in real time
+ * and only Admin / Convener can publish updates.
+ */
+export async function syncPublicTeamStandingsSnapshotToFirebase(snapshotPayload) {
+  try {
+    if (isIsolatedTestEnv() || !db) return { success: false, error: "Firebase not initialized" };
+    const docRef = doc(db, COLLECTIONS.PUBLISHED_RESULTS, TEAM_STANDINGS_SNAPSHOT_DOC_ID);
+    await setDoc(docRef, {
+      ...stripUndefinedDeep(snapshotPayload),
+      id: TEAM_STANDINGS_SNAPSHOT_DOC_ID,
+      isTeamStandingsSnapshot: true,
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+    return { success: true, id: TEAM_STANDINGS_SNAPSHOT_DOC_ID };
+  } catch (error) {
+    console.error("Error syncing public team standings snapshot:", error);
+    return { success: false, error: error.message };
+  }
+}
+
+export async function fetchPublicTeamStandingsSnapshotFromFirebase() {
+  try {
+    if (isIsolatedTestEnv() || !db) return { success: false, data: null };
+    const snap = await getDoc(doc(db, COLLECTIONS.PUBLISHED_RESULTS, TEAM_STANDINGS_SNAPSHOT_DOC_ID));
+    if (!snap.exists()) return { success: true, data: null };
+    return { success: true, data: { id: snap.id, ...snap.data() } };
+  } catch (error) {
+    console.error("Error fetching public team standings snapshot:", error);
+    return { success: false, error: error.message, data: null };
+  }
+}
+
+export function subscribeToPublicTeamStandingsSnapshot(onUpdate, onError) {
+  if (isIsolatedTestEnv() || !db) return () => {};
+  try {
+    const docRef = doc(db, COLLECTIONS.PUBLISHED_RESULTS, TEAM_STANDINGS_SNAPSHOT_DOC_ID);
+    return onSnapshot(docRef, (snap) => {
+      if (!snap.exists()) {
+        onUpdate(null);
+      } else {
+        onUpdate({ id: snap.id, ...snap.data() });
+      }
+    }, (err) => {
+      console.error("Public team standings subscription error:", err);
+      if (onError) onError(err);
+    });
+  } catch (error) {
+    return () => {};
   }
 }
 

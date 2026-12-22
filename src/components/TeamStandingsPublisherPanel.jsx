@@ -1,0 +1,479 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  Trophy,
+  Send,
+  EyeOff,
+  CheckCircle2,
+  Clock,
+  RefreshCw,
+  ShieldCheck,
+  History,
+  Flame,
+  Crown
+} from 'lucide-react';
+import { festivalStore } from '../admin/data/festivalStore';
+import {
+  subscribeToPublicTeamStandingsSnapshot,
+  syncPublicTeamStandingsSnapshotToFirebase
+} from '../firebase/firebaseService';
+
+const MILESTONE_PRESETS = [
+  { label: 'After 10', count: 10 },
+  { label: 'After 20', count: 20 },
+  { label: 'After 30', count: 30 },
+  { label: 'After 40', count: 40 },
+  { label: 'After 50', count: 50 },
+  { label: 'After 60', count: 60 },
+  { label: 'After 70', count: 70 },
+  { label: 'Final', count: 78 }
+];
+
+export default function TeamStandingsPublisherPanel({ actorName = 'Festival Convener', actorRole = 'CONVENER' }) {
+  const [storeSnap, setStoreSnap] = useState(() => festivalStore.loadData());
+  const [cloudSnapshot, setCloudSnapshot] = useState(null);
+  const [selectedMilestone, setSelectedMilestone] = useState('After 10');
+  const [customMilestone, setCustomMilestone] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState(null);
+
+  // Editable preview values (initialized from live calculated standings)
+  const [najmovaPts, setNajmovaPts] = useState(0);
+  const [najmova1st, setNajmova1st] = useState(0);
+  const [najmova2nd, setNajmova2nd] = useState(0);
+  const [najmova3rd, setNajmova3rd] = useState(0);
+
+  const [hikmoraPts, setHikmoraPts] = useState(0);
+  const [hikmora1st, setHikmora1st] = useState(0);
+  const [hikmora2nd, setHikmora2nd] = useState(0);
+  const [hikmora3rd, setHikmora3rd] = useState(0);
+
+  useEffect(() => {
+    const unsubStore = festivalStore.subscribe(() => {
+      setStoreSnap({ ...festivalStore.loadData() });
+    });
+    const unsubCloud = subscribeToPublicTeamStandingsSnapshot((snap) => {
+      setCloudSnapshot(snap);
+    });
+    return () => {
+      unsubStore();
+      unsubCloud();
+    };
+  }, []);
+
+  const liveCalculated = useMemo(() => {
+    const teams = festivalStore.getTeams ? festivalStore.getTeams() : (storeSnap.teams || []);
+    const naj = teams.find((t) => t.id === 'team-1' || String(t.name || '').toUpperCase().includes('NAJMOVA')) || {
+      id: 'team-1', name: 'NAJMOVA', points: 0, firstPlaces: 0, secondPlaces: 0, thirdPlaces: 0, leader: 'NOUFAL', members: 23
+    };
+    const hik = teams.find((t) => t.id === 'team-2' || String(t.name || '').toUpperCase().includes('HIKMORA')) || {
+      id: 'team-2', name: 'HIKMORA', points: 0, firstPlaces: 0, secondPlaces: 0, thirdPlaces: 0, leader: 'IRFAN', members: 23
+    };
+    const publishedCount = (storeSnap.programmeAssignments || []).filter((c) =>
+      Boolean(
+        c.isOfficialPublished ||
+        c.isPublished ||
+        String(c.status || '').toUpperCase() === 'PUBLISHED' ||
+        String(c.resultStatus || '').toUpperCase() === 'PUBLISHED'
+      )
+    ).length;
+
+    return { naj, hik, publishedCount };
+  }, [storeSnap]);
+
+  const loadLiveValuesIntoForm = () => {
+    setNajmovaPts(Number(liveCalculated.naj.points || 0));
+    setNajmova1st(Number(liveCalculated.naj.firstPlaces || 0));
+    setNajmova2nd(Number(liveCalculated.naj.secondPlaces || 0));
+    setNajmova3rd(Number(liveCalculated.naj.thirdPlaces || 0));
+
+    setHikmoraPts(Number(liveCalculated.hik.points || 0));
+    setHikmora1st(Number(liveCalculated.hik.firstPlaces || 0));
+    setHikmora2nd(Number(liveCalculated.hik.secondPlaces || 0));
+    setHikmora3rd(Number(liveCalculated.hik.thirdPlaces || 0));
+  };
+
+  useEffect(() => {
+    loadLiveValuesIntoForm();
+  }, [liveCalculated.naj.points, liveCalculated.hik.points, liveCalculated.publishedCount]);
+
+  const effectiveMilestone = (customMilestone.trim() || selectedMilestone || 'After 10').trim();
+
+  const handlePublishSnapshot = async () => {
+    const confirmMsg = `Publish Official Team Standings (${effectiveMilestone}) to the Public Website?\n\nNAJMOVA: ${najmovaPts} pts\nHIKMORA: ${hikmoraPts} pts\n\nAll public devices will update immediately to "${effectiveMilestone}".`;
+    if (!window.confirm(confirmMsg)) return;
+
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const nowIso = new Date().toISOString();
+      const prevHistory = Array.isArray(cloudSnapshot?.history) ? cloudSnapshot.history : [];
+      const newEntry = {
+        milestone: effectiveMilestone,
+        najmovaPoints: Number(najmovaPts) || 0,
+        hikmoraPoints: Number(hikmoraPts) || 0,
+        najmova1st: Number(najmova1st) || 0,
+        najmova2nd: Number(najmova2nd) || 0,
+        najmova3rd: Number(najmova3rd) || 0,
+        hikmora1st: Number(hikmora1st) || 0,
+        hikmora2nd: Number(hikmora2nd) || 0,
+        hikmora3rd: Number(hikmora3rd) || 0,
+        publishedResultsCount: liveCalculated.publishedCount,
+        publishedAt: nowIso,
+        publishedBy: actorName,
+        publishedByRole: actorRole
+      };
+
+      // Replace same milestone if re-published, otherwise append in order
+      const filteredHistory = prevHistory.filter(
+        (h) => String(h.milestone || '').toLowerCase() !== effectiveMilestone.toLowerCase()
+      );
+      const nextHistory = [...filteredHistory, newEntry];
+
+      const payload = {
+        isPublished: true,
+        currentMilestone: effectiveMilestone,
+        publishedResultsCount: liveCalculated.publishedCount,
+        teams: {
+          NAJMOVA: {
+            id: 'team-1',
+            name: 'NAJMOVA',
+            points: Number(najmovaPts) || 0,
+            firstPlaces: Number(najmova1st) || 0,
+            secondPlaces: Number(najmova2nd) || 0,
+            thirdPlaces: Number(najmova3rd) || 0,
+            leader: liveCalculated.naj.leader || 'NOUFAL',
+            members: liveCalculated.naj.members || 23
+          },
+          HIKMORA: {
+            id: 'team-2',
+            name: 'HIKMORA',
+            points: Number(hikmoraPts) || 0,
+            firstPlaces: Number(hikmora1st) || 0,
+            secondPlaces: Number(hikmora2nd) || 0,
+            thirdPlaces: Number(hikmora3rd) || 0,
+            leader: liveCalculated.hik.leader || 'IRFAN',
+            members: liveCalculated.hik.members || 23
+          }
+        },
+        history: nextHistory,
+        publishedAt: nowIso,
+        publishedBy: actorName,
+        publishedByRole: actorRole
+      };
+
+      const res = await syncPublicTeamStandingsSnapshotToFirebase(payload);
+      if (!res?.success) {
+        throw new Error(res?.error || 'Failed to publish Team Standings to Firebase.');
+      }
+      setFeedback({ type: 'success', text: `Official Team Standings (${effectiveMilestone}) published live to Public Website!` });
+      setCustomMilestone('');
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'Error publishing Team Standings.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleHideStandings = async () => {
+    if (!window.confirm('Hide Team Standings from the Public Website until the next official milestone is published?')) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const payload = {
+        ...(cloudSnapshot || {}),
+        isPublished: false,
+        unpublishedAt: new Date().toISOString(),
+        unpublishedBy: actorName
+      };
+      const res = await syncPublicTeamStandingsSnapshotToFirebase(payload);
+      if (!res?.success) {
+        throw new Error(res?.error || 'Failed to hide Team Standings.');
+      }
+      setFeedback({ type: 'success', text: 'Team Standings hidden from Public Website until you publish the next milestone.' });
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'Error hiding Team Standings.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Header Banner */}
+      <div className="bg-white rounded-3xl p-5 sm:p-6 border border-stone-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#A91F35]/10 text-[#A91F35] text-[10px] font-black uppercase tracking-wider">
+            <Trophy className="w-3 h-3" />
+            <span>Controlled Public Team Standings (After 10, 20, 30...)</span>
+          </div>
+          <h3 className="text-lg font-serif font-black text-stone-900">
+            Official Team Standings Publishing Control
+          </h3>
+          <p className="text-xs text-stone-500 max-w-2xl">
+            Public Website Team Standings only update when Admin or Convener manually publishes a milestone snapshot (<strong>After 10</strong>, <strong>After 20</strong>, <strong>After 30</strong>, <strong>After 40</strong>, <strong>After 50</strong>...).
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <span
+            className={`px-3 py-1.5 rounded-xl text-xs font-black border ${
+              cloudSnapshot?.isPublished
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                : 'bg-amber-50 text-amber-800 border-amber-200'
+            }`}
+          >
+            {cloudSnapshot?.isPublished
+              ? `Live on Public: ${cloudSnapshot.currentMilestone}`
+              : 'Public Standings: Hidden / Awaiting Milestone'}
+          </span>
+        </div>
+      </div>
+
+      {feedback && (
+        <div
+          className={`p-3.5 rounded-2xl text-xs font-bold flex items-center gap-2 border ${
+            feedback.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{feedback.text}</span>
+        </div>
+      )}
+
+      {/* Milestone Picker + Team Score Snapshot Editor */}
+      <div className="bg-white rounded-3xl p-5 sm:p-6 border border-stone-200 shadow-xs space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 pb-4">
+          <div>
+            <h4 className="text-sm font-black text-stone-900">1. Select Milestone Order</h4>
+            <p className="text-[11px] text-stone-500">
+              Currently <strong>{liveCalculated.publishedCount}</strong> official competition result(s) published in system.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={loadLiveValuesIntoForm}
+            className="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Load Live Calculated Points</span>
+          </button>
+        </div>
+
+        {/* Preset Pills */}
+        <div className="flex flex-wrap items-center gap-2">
+          {MILESTONE_PRESETS.map((m) => {
+            const alreadyPublished = (cloudSnapshot?.history || []).some(
+              (h) => String(h.milestone || '').toLowerCase() === m.label.toLowerCase()
+            );
+            const active = !customMilestone.trim() && selectedMilestone === m.label;
+            return (
+              <button
+                key={m.label}
+                type="button"
+                onClick={() => {
+                  setSelectedMilestone(m.label);
+                  setCustomMilestone('');
+                }}
+                className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer border ${
+                  active
+                    ? 'bg-[#A91F35] text-white border-[#A91F35] shadow-sm'
+                    : alreadyPublished
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                    : 'bg-[#F7F3E9] text-stone-700 border-stone-200 hover:border-[#A91F35]'
+                }`}
+              >
+                <span>{m.label}</span>
+                {alreadyPublished && <CheckCircle2 className="w-3.5 h-3.5" />}
+              </button>
+            );
+          })}
+
+          <input
+            type="text"
+            value={customMilestone}
+            onChange={(e) => setCustomMilestone(e.target.value)}
+            placeholder="Or custom (e.g. After 15)"
+            className="px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold text-stone-800 w-44 focus:outline-none focus:border-[#A91F35]"
+          />
+        </div>
+
+        {/* Team Score Cards */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* HIKMORA */}
+          <div className="p-4 rounded-2xl bg-rose-50/50 border-2 border-[#A91F35]/30 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Flame className="w-5 h-5 text-[#A91F35]" />
+                <span className="font-serif font-black text-base text-stone-900">HIKMORA</span>
+              </div>
+              <span className="text-[11px] font-bold text-stone-500">Live calc: {liveCalculated.hik.points || 0} pts</span>
+            </div>
+            <div className="grid grid-cols-4 gap-2">
+              <div>
+                <label className="block text-[10px] font-bold text-stone-500 uppercase">Total Pts</label>
+                <input
+                  type="number"
+                  value={hikmoraPts}
+                  onChange={(e) => setHikmoraPts(Number(e.target.value) || 0)}
+                  className="w-full mt-1 px-2.5 py-2 rounded-xl border border-[#A91F35]/30 bg-white text-sm font-black text-[#A91F35]"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-stone-500 uppercase">1st</label>
+                <input
+                  type="number"
+                  value={hikmora1st}
+                  onChange={(e) => setHikmora1st(Number(e.target.value) || 0)}
+                  className="w-full mt-1 px-2.5 py-2 rounded-xl border border-stone-200 bg-white text-xs font-bold text-stone-800"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-stone-500 uppercase">2nd</label>
+                <input
+                  type="number"
+                  value={hikmora2nd}
+                  onChange={(e) => setHikmora2nd(Number(e.target.value) || 0)}
+                  className="w-full mt-1 px-2.5 py-2 rounded-xl border border-stone-200 bg-white text-xs font-bold text-stone-800"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-stone-500 uppercase">3rd</label>
+                <input
+                  type="number"
+                  value={hikmora3rd}
+                  onChange={(e) => setHikmora3rd(Number(e.target.value) || 0)}
+                  className="w-full mt-1 px-2.5 py-2 rounded-xl border border-stone-200 bg-white text-xs font-bold text-stone-800"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* NAJMOVA */}
+          <div className="p-4 rounded-2xl bg-amber-50/50 border-2 border-[#E6A916]/40 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Crown className="w-5 h-5 text-[#E6A916]" />
+                <span className="font-serif font-black text-base text-stone-900">NAJMOVA</span>
+              </div>
+              <span className="text-[11px] font-bold text-stone-500">Live calc: {liveCalculated.naj.points || 0} pts</span>
+            </div>
+            <div className="grid grid-cols-4 gap-2">
+              <div>
+                <label className="block text-[10px] font-bold text-stone-500 uppercase">Total Pts</label>
+                <input
+                  type="number"
+                  value={najmovaPts}
+                  onChange={(e) => setNajmovaPts(Number(e.target.value) || 0)}
+                  className="w-full mt-1 px-2.5 py-2 rounded-xl border border-[#E6A916]/50 bg-white text-sm font-black text-[#9E6D04]"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-stone-500 uppercase">1st</label>
+                <input
+                  type="number"
+                  value={najmova1st}
+                  onChange={(e) => setNajmova1st(Number(e.target.value) || 0)}
+                  className="w-full mt-1 px-2.5 py-2 rounded-xl border border-stone-200 bg-white text-xs font-bold text-stone-800"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-stone-500 uppercase">2nd</label>
+                <input
+                  type="number"
+                  value={najmova2nd}
+                  onChange={(e) => setNajmova2nd(Number(e.target.value) || 0)}
+                  className="w-full mt-1 px-2.5 py-2 rounded-xl border border-stone-200 bg-white text-xs font-bold text-stone-800"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-stone-500 uppercase">3rd</label>
+                <input
+                  type="number"
+                  value={najmova3rd}
+                  onChange={(e) => setNajmova3rd(Number(e.target.value) || 0)}
+                  className="w-full mt-1 px-2.5 py-2 rounded-xl border border-stone-200 bg-white text-xs font-bold text-stone-800"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Publish & Hide Actions */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-stone-100">
+          <button
+            type="button"
+            disabled={busy || !cloudSnapshot?.isPublished}
+            onClick={handleHideStandings}
+            className="px-4 py-2.5 rounded-xl bg-stone-100 hover:bg-rose-50 text-stone-700 hover:text-rose-700 border border-stone-200 text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+          >
+            <EyeOff className="w-4 h-4" />
+            <span>Hide Standings from Public</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handlePublishSnapshot}
+            className="px-5 py-2.5 rounded-xl bg-[#A91F35] hover:bg-[#851627] text-white text-xs font-black flex items-center gap-2 shadow-md disabled:opacity-60 cursor-pointer"
+          >
+            <Send className="w-4 h-4 text-[#E6A916]" />
+            <span>{busy ? 'Publishing...' : `Publish Team Standings (${effectiveMilestone})`}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Published Milestone History */}
+      <div className="bg-white rounded-3xl p-5 sm:p-6 border border-stone-200 shadow-xs space-y-3">
+        <div className="flex items-center gap-2">
+          <History className="w-4 h-4 text-[#A91F35]" />
+          <h4 className="text-sm font-black text-stone-900">Published Standings Milestones History</h4>
+        </div>
+
+        {!Array.isArray(cloudSnapshot?.history) || cloudSnapshot.history.length === 0 ? (
+          <div className="p-6 text-center text-xs text-stone-500 bg-stone-50 rounded-2xl border border-stone-200">
+            No Team Standings milestones published yet. Select <strong>After 10</strong> above and click <strong>Publish Team Standings</strong> when ready.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-stone-50 border-b border-stone-200 text-[10px] font-black text-stone-500 uppercase">
+                  <th className="py-2.5 px-3">Milestone</th>
+                  <th className="py-2.5 px-3">HIKMORA</th>
+                  <th className="py-2.5 px-3">NAJMOVA</th>
+                  <th className="py-2.5 px-3">Leader</th>
+                  <th className="py-2.5 px-3">Published By</th>
+                  <th className="py-2.5 px-3">Time</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-100">
+                {cloudSnapshot.history.map((h, i) => {
+                  const diff = Math.abs((h.najmovaPoints || 0) - (h.hikmoraPoints || 0));
+                  const lead = (h.najmovaPoints || 0) > (h.hikmoraPoints || 0)
+                    ? `NAJMOVA (+${diff})`
+                    : (h.hikmoraPoints || 0) > (h.najmovaPoints || 0)
+                    ? `HIKMORA (+${diff})`
+                    : 'Tied';
+                  return (
+                    <tr key={`${h.milestone}-${i}`} className="hover:bg-stone-50">
+                      <td className="py-2.5 px-3 font-black text-[#A91F35]">{h.milestone}</td>
+                      <td className="py-2.5 px-3 font-bold text-stone-900">{h.hikmoraPoints} pts</td>
+                      <td className="py-2.5 px-3 font-bold text-stone-900">{h.najmovaPoints} pts</td>
+                      <td className="py-2.5 px-3 font-bold text-emerald-700">{lead}</td>
+                      <td className="py-2.5 px-3 text-stone-600">{h.publishedBy || 'Convener'}</td>
+                      <td className="py-2.5 px-3 font-mono text-[11px] text-stone-500">
+                        {h.publishedAt ? new Date(h.publishedAt).toLocaleString() : '-'}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

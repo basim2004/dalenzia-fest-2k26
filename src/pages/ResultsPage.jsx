@@ -33,7 +33,12 @@ import {
   Loader2
 } from 'lucide-react';
 import { festivalStore } from '../admin/data/festivalStore';
-import { subscribeToTeams, subscribeToCompetitions, subscribeToPublishedResults } from '../firebase/firebaseService';
+import {
+  subscribeToTeams,
+  subscribeToCompetitions,
+  subscribeToPublishedResults,
+  subscribeToPublicTeamStandingsSnapshot
+} from '../firebase/firebaseService';
 import { generateChampionsReportPdf } from '../services/dalenziaPdfReportService';
 import {
   POSTER_WIDTH,
@@ -155,6 +160,8 @@ export default function ResultsPage({
   });
 
   const [storeRev, setStoreRev] = useState(0);
+  const [teamStandingsSnapshot, setTeamStandingsSnapshot] = useState(null);
+  const [standingsLoaded, setStandingsLoaded] = useState(false);
   const [isExportingChampionsPdf, setIsExportingChampionsPdf] = useState(false);
 
   useEffect(() => {
@@ -180,6 +187,15 @@ export default function ResultsPage({
     let unsubFirebaseTeams = () => { };
     let unsubFirebaseComps = () => { };
     let unsubFirebasePublished = () => { };
+    let unsubStandingsSnapshot = () => { };
+    try {
+      unsubStandingsSnapshot = subscribeToPublicTeamStandingsSnapshot((snap) => {
+        setTeamStandingsSnapshot(snap);
+        setStandingsLoaded(true);
+      });
+    } catch {
+      setStandingsLoaded(true);
+    }
     try {
       unsubFirebaseTeams = subscribeToTeams((fbTeams) => {
         if (Array.isArray(fbTeams) && fbTeams.length > 0) {
@@ -214,6 +230,7 @@ export default function ResultsPage({
       if (typeof unsubFirebaseTeams === 'function') unsubFirebaseTeams();
       if (typeof unsubFirebaseComps === 'function') unsubFirebaseComps();
       if (typeof unsubFirebasePublished === 'function') unsubFirebasePublished();
+      if (typeof unsubStandingsSnapshot === 'function') unsubStandingsSnapshot();
     };
   }, []);
 
@@ -762,20 +779,101 @@ export default function ResultsPage({
           </div>
 
           {(() => {
-            const dazzlers = teamsList.find(t => t.id === 'team-1' || t.name === 'NAJMOVA' || t.name === 'Dazzlers') || teamsList[0] || { id: 'team-1', name: 'NAJMOVA', points: 0, color: '#E6A916', leader: 'NOUFAL', members: 23 };
-            const dynamos = teamsList.find(t => t.id === 'team-2' || t.name === 'HIKMORA' || t.name === 'Dynamos') || teamsList[1] || { id: 'team-2', name: 'HIKMORA', points: 0, color: '#A91F35', leader: 'IRFAN', members: 23 };
+            const hasPublishedStandings = Boolean(teamStandingsSnapshot?.isPublished && teamStandingsSnapshot?.teams);
+            if (!hasPublishedStandings) {
+              return (
+                <div className="rounded-3xl bg-gradient-to-br from-[#F7F3E9] via-white to-amber-50/60 border-2 border-[#A91F35]/20 p-8 sm:p-12 text-center space-y-4 shadow-sm">
+                  <div className="w-14 h-14 rounded-2xl bg-[#A91F35]/10 border border-[#A91F35]/20 flex items-center justify-center mx-auto">
+                    <Trophy className="w-7 h-7 text-[#A91F35]" />
+                  </div>
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#A91F35] text-white text-[10px] font-black uppercase tracking-widest">
+                    Official Milestone Standings
+                  </div>
+                  <h3 className="text-xl sm:text-2xl font-serif font-black text-stone-900">
+                    {standingsLoaded
+                      ? 'Official Team Standings Will Be Published After Milestone Releases'
+                      : 'Loading Official Team Standings...'}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-stone-600 max-w-xl mx-auto">
+                    HIKMORA vs NAJMOVA standings are released officially by the Festival Convener &amp; Admin at milestone intervals (<strong>After 10</strong>, <strong>After 20</strong>, <strong>After 30</strong>, <strong>After 40</strong>, <strong>After 50</strong>...).
+                  </p>
+                </div>
+              );
+            }
+
+            const snapNaj = teamStandingsSnapshot.teams.NAJMOVA || {};
+            const snapHik = teamStandingsSnapshot.teams.HIKMORA || {};
+            const dazzlers = {
+              id: 'team-1',
+              name: 'NAJMOVA',
+              points: Number(snapNaj.points || 0),
+              firstPlaces: Number(snapNaj.firstPlaces || 0),
+              secondPlaces: Number(snapNaj.secondPlaces || 0),
+              thirdPlaces: Number(snapNaj.thirdPlaces || 0),
+              color: '#E6A916',
+              leader: snapNaj.leader || 'NOUFAL',
+              members: snapNaj.members || 23
+            };
+            const dynamos = {
+              id: 'team-2',
+              name: 'HIKMORA',
+              points: Number(snapHik.points || 0),
+              firstPlaces: Number(snapHik.firstPlaces || 0),
+              secondPlaces: Number(snapHik.secondPlaces || 0),
+              thirdPlaces: Number(snapHik.thirdPlaces || 0),
+              color: '#A91F35',
+              leader: snapHik.leader || 'IRFAN',
+              members: snapHik.members || 23
+            };
 
             const totalPoints = (dazzlers.points || 0) + (dynamos.points || 0);
             const dazzlersPct = totalPoints > 0 ? Math.round((dazzlers.points / totalPoints) * 100) : 50;
             const dynamosPct = totalPoints > 0 ? (100 - dazzlersPct) : 50;
             const pointsDiff = Math.abs((dazzlers.points || 0) - (dynamos.points || 0));
             const leaderName = (dynamos.points || 0) > (dazzlers.points || 0) ? 'HIKMORA' : ((dazzlers.points || 0) > (dynamos.points || 0) ? 'NAJMOVA' : 'Tied');
+            const milestoneLabel = teamStandingsSnapshot.currentMilestone || 'Official Update';
+            const milestoneHistory = Array.isArray(teamStandingsSnapshot.history) ? teamStandingsSnapshot.history : [];
 
             const categoryStandings = festivalStore.getCategoryLeaderboard();
             const studentStandings = festivalStore.getStudentLeaderboard();
 
             return (
-              <div className="space-y-10 pt-4">
+              <div className="space-y-8 pt-2">
+                {/* Official Milestone Status Banner (After 10, After 20, After 30...) */}
+                <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 rounded-2xl bg-gradient-to-r from-[#A91F35] via-[#8F182B] to-[#741222] text-white shadow-md">
+                  <div className="flex items-center gap-2.5">
+                    <span className="px-3 py-1 rounded-full bg-[#E6A916] text-[#1c1917] text-xs font-black uppercase tracking-wider shadow-xs">
+                      {milestoneLabel}
+                    </span>
+                    <span className="text-xs sm:text-sm font-bold">
+                      Official Team Standings Snapshot
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-white/85 font-semibold">
+                    {milestoneHistory.length > 1 && (
+                      <div className="flex items-center gap-1.5">
+                        {milestoneHistory.map((h, i) => (
+                          <span
+                            key={`${h.milestone}-${i}`}
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                              h.milestone === milestoneLabel
+                                ? 'bg-white text-[#A91F35]'
+                                : 'bg-white/15 text-white/90'
+                            }`}
+                          >
+                            {h.milestone}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {teamStandingsSnapshot.publishedAt && (
+                      <span>
+                        Updated: {new Date(teamStandingsSnapshot.publishedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
                 {/* 2-TEAM CHAMPIONSHIP SHOWDOWN (HIKMORA VS NAJMOVA) */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-stretch">
 

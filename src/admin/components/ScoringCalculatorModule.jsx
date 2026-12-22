@@ -7,6 +7,7 @@ import {
   History, RotateCcw, Edit2, CheckCheck, Trash2
 } from 'lucide-react';
 import { festivalStore } from '../data/festivalStore';
+import TeamStandingsPublisherPanel from '../../components/TeamStandingsPublisherPanel';
 import ResultPosterStudioPanel from './ResultPosterStudioPanel';
 import { generateChampionsReportPdf } from '../../services/dalenziaPdfReportService';
 import MarksConfigurationTab from './MarksConfigurationTab';
@@ -1040,7 +1041,9 @@ export default function ScoringCalculatorModule({ activeSection }) {
       {/* TAB 5: TEAM POINTS & STANDINGS */}
       {/* ========================================================================= */}
       {activeTab === 'standings' && (
-        <div className="bg-white rounded-3xl border border-stone-200/80 shadow-sm p-6 space-y-6">
+        <div className="space-y-6">
+          <TeamStandingsPublisherPanel actorName="Main Admin" actorRole="ADMIN" />
+          <div className="bg-white rounded-3xl border border-stone-200/80 shadow-sm p-6 space-y-6">
           <div className="flex items-center justify-between pb-4 border-b border-stone-100">
             <div>
               <h2 className="text-lg font-bold text-stone-900">Official Festival House Standings</h2>
@@ -1092,6 +1095,7 @@ export default function ScoringCalculatorModule({ activeSection }) {
           </div>
 
           {renderCategoryChampionsCards()}
+          </div>
         </div>
       )}
 
