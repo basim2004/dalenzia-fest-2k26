@@ -197,6 +197,47 @@ export default function TeamStandingsPublisherPanel({ actorName = 'Festival Conv
     }
   };
 
+  const liveCategoryChampions = useMemo(() => {
+    try {
+      return festivalStore.getCategoryChampions ? festivalStore.getCategoryChampions() : [];
+    } catch {
+      return [];
+    }
+  }, [storeSnap]);
+
+  const handleToggleCategoryChampions = async (publishFlag) => {
+    const msg = publishFlag
+      ? 'Officially declare & publish the Final Category Champions (Sub Junior, Junior, Senior) on the Public Website?'
+      : 'Hide Official Category Champions from the Public Website until final declaration?';
+    if (!window.confirm(msg)) return;
+
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const nowIso = new Date().toISOString();
+      const payload = {
+        ...(cloudSnapshot || {}),
+        categoryChampionsPublished: Boolean(publishFlag),
+        categoryChampionsPublishedAt: publishFlag ? nowIso : null,
+        categoryChampionsPublishedBy: publishFlag ? actorName : null
+      };
+      const res = await syncPublicTeamStandingsSnapshotToFirebase(payload);
+      if (!res?.success) {
+        throw new Error(res?.error || 'Failed to update Category Champions visibility.');
+      }
+      setFeedback({
+        type: 'success',
+        text: publishFlag
+          ? 'Official Category Champions (Sub Junior, Junior, Senior) are now LIVE on the Public Website!'
+          : 'Official Category Champions are now HIDDEN from the Public Website.'
+      });
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'Error updating Category Champions visibility.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* Header Banner */}
@@ -420,6 +461,76 @@ export default function TeamStandingsPublisherPanel({ actorName = 'Festival Conv
           >
             <Send className="w-4 h-4 text-[#E6A916]" />
             <span>{busy ? 'Publishing...' : `Publish Team Standings (${effectiveMilestone})`}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Official Category Champions — Final Declaration Control */}
+      <div className="bg-white rounded-3xl p-5 sm:p-6 border border-stone-200 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-stone-100 pb-4">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black uppercase tracking-wider">
+              <Crown className="w-3 h-3" />
+              <span>Final Ceremony Declaration Only</span>
+            </div>
+            <h4 className="text-base font-serif font-black text-stone-900">
+              Official Category Champions (Sub Junior · Junior · Senior)
+            </h4>
+            <p className="text-xs text-stone-500">
+              Remains strictly hidden on the Public Website until the Convener/Admin declares the final champions at the end of the festival.
+            </p>
+          </div>
+          <span
+            className={`px-3 py-1.5 rounded-xl text-xs font-black border shrink-0 self-start ${
+              cloudSnapshot?.categoryChampionsPublished
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                : 'bg-stone-100 text-stone-700 border-stone-200'
+            }`}
+          >
+            {cloudSnapshot?.categoryChampionsPublished ? 'LIVE on Public Website' : 'Private (Hidden from Public)'}
+          </span>
+        </div>
+
+        {/* Private Preview for Convener / Admin */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {liveCategoryChampions.map((cat) => (
+            <div key={cat.category} className="p-3.5 rounded-2xl bg-[#F7F3E9]/60 border border-stone-200 space-y-1">
+              <div className="text-[10px] font-black uppercase tracking-wider text-[#A91F35]">{cat.title}</div>
+              <div className="text-sm font-serif font-black text-stone-900">
+                {cat.isTied ? `Tied (${cat.tiedPoints || 0} pts)` : (cat.champion?.name || 'Pending')}
+              </div>
+              <div className="text-[11px] text-stone-600 font-semibold">
+                {cat.champion
+                  ? `${cat.champion.chestNo || ''} · ${cat.champion.teamName || ''} · ${cat.champion.points || 0} pts`
+                  : 'Awaiting eligible results'}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100">
+          <button
+            type="button"
+            disabled={busy || !cloudSnapshot?.categoryChampionsPublished}
+            onClick={() => handleToggleCategoryChampions(false)}
+            className="px-4 py-2 rounded-xl bg-stone-100 hover:bg-rose-50 text-stone-700 hover:text-rose-700 border border-stone-200 text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+          >
+            <EyeOff className="w-4 h-4" />
+            <span>Hide Champions from Public</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => handleToggleCategoryChampions(true)}
+            className="px-5 py-2.5 rounded-xl bg-[#E6A916] hover:bg-[#d99e0f] text-[#1c1917] text-xs font-black flex items-center gap-2 shadow-sm disabled:opacity-60 cursor-pointer"
+          >
+            <Crown className="w-4 h-4 text-[#A91F35]" />
+            <span>
+              {cloudSnapshot?.categoryChampionsPublished
+                ? 'Update Published Category Champions'
+                : 'Publish Official Category Champions (Final)'}
+            </span>
           </button>
         </div>
       </div>

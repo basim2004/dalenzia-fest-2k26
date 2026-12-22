@@ -1453,18 +1453,36 @@ export default function ResultsPage({
               <strong>Students – On Stage</strong> &amp; <strong>Students – Off Stage</strong> competitions
               (1st: 5 pts · 2nd: 3 pts · 3rd: 1 pt). Group items and General Programmes are strictly excluded.
             </p>
-            <div className="pt-2 flex justify-center">
-              <button
-                onClick={handleDownloadChampionsPdf}
-                disabled={isExportingChampionsPdf}
-                className="px-5 py-2.5 rounded-full bg-[#A91F35] hover:bg-[#8B1A2C] disabled:opacity-60 text-white text-xs font-black uppercase tracking-wider inline-flex items-center gap-2 shadow-md transition-all cursor-pointer"
-              >
-                <Download className="w-4 h-4 text-[#E6A916]" />
-                <span>{isExportingChampionsPdf ? 'Generating Vector PDF...' : 'Download Official Champions PDF'}</span>
-              </button>
-            </div>
+            {teamStandingsSnapshot?.categoryChampionsPublished && (
+              <div className="pt-2 flex justify-center">
+                <button
+                  onClick={handleDownloadChampionsPdf}
+                  disabled={isExportingChampionsPdf}
+                  className="px-5 py-2.5 rounded-full bg-[#A91F35] hover:bg-[#8B1A2C] disabled:opacity-60 text-white text-xs font-black uppercase tracking-wider inline-flex items-center gap-2 shadow-md transition-all cursor-pointer"
+                >
+                  <Download className="w-4 h-4 text-[#E6A916]" />
+                  <span>{isExportingChampionsPdf ? 'Generating Vector PDF...' : 'Download Official Champions PDF'}</span>
+                </button>
+              </div>
+            )}
           </div>
 
+          {!teamStandingsSnapshot?.categoryChampionsPublished ? (
+            <div className="rounded-3xl bg-white border-2 border-[#A91F35]/20 p-8 sm:p-12 text-center space-y-4 shadow-sm max-w-3xl mx-auto">
+              <div className="w-14 h-14 rounded-2xl bg-[#A91F35]/10 border border-[#A91F35]/20 flex items-center justify-center mx-auto">
+                <Crown className="w-7 h-7 text-[#A91F35]" />
+              </div>
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#A91F35] text-white text-[10px] font-black uppercase tracking-widest">
+                Final Declaration Pending
+              </div>
+              <h3 className="text-xl sm:text-2xl font-serif font-black text-stone-900">
+                Official Category Champions Will Be Announced at the Festival Finale
+              </h3>
+              <p className="text-xs sm:text-sm text-stone-600 max-w-xl mx-auto">
+                The <strong>Sub Junior</strong>, <strong>Junior</strong>, and <strong>Senior</strong> Individual Champions will be officially revealed here once declared by the Festival Convener.
+              </p>
+            </div>
+          ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
             {categoryChampions.map((catItem, idx) => {
               const champ = catItem.champion;
@@ -1590,6 +1608,7 @@ export default function ResultsPage({
               );
             })}
           </div>
+          )}
         </div>
       </section>
 
