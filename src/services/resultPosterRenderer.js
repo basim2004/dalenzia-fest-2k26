@@ -9,6 +9,8 @@
 import JSZip from 'jszip';
 import { normalizeOfficialTeamName, isGroupOrGeneralProgramme } from '../admin/data/scoringEngine.js';
 
+import { festivalStore } from '../admin/data/festivalStore';
+
 export const POSTER_WIDTH = 1080;
 export const POSTER_HEIGHT = 1440;
 export const TEMPLATE_ASSIGNMENT_STORAGE_KEY = 'dalenzia_2k26_result_poster_templates_v1';
@@ -305,6 +307,59 @@ export function resolveTemplateForProgramme(programmeId, fallbackIndex = 0, temp
  * Normalize a published result poster object into exact poster fields.
  * For Group Items, displays ONLY Group Leader Name + Official Team Name (NAJMOVA / HIKMORA).
  */
+/**
+ * Format official student name strictly for Result Posters:
+ * 1. Prefer the live Student Registry name (matched by studentId / chestNo).
+ * 2. If legacy "Name Initial (Name Place)" format is present (e.g. "Midlaj P (Midlaj Kadampuzha)"),
+ *    use the clean "Name Place" ("Midlaj Kadampuzha") with zero initials and zero brackets.
+ * 3. If brackets hold only a nickname/spelling (e.g. "Sahal (Sahl)"), drop the brackets -> "Sahal".
+ * 4. Remove trailing 1-2 letter uppercase initials (e.g. "Anshid T", "Aflah AK") while preserving
+ *    all real places and multi-letter names (e.g. "Irfan Edayyur", "Sinan Edakkara", "Abdul Haq").
+ */
+export function formatOfficialPosterStudentName(rawName, slot = null) {
+  let name = String(rawName || '').trim();
+
+  // Prefer live Student Registry name if studentId or chestNo matches
+  try {
+    const students = festivalStore.loadData?.()?.students || [];
+    if (slot && Array.isArray(students) && students.length > 0) {
+      const sid = String(slot.studentId || '').trim();
+      const chest = String(slot.chestNo || '').trim().toUpperCase();
+      const reg = students.find(
+        (s) =>
+          s &&
+          ((sid && s.id === sid) ||
+            (chest && String(s.chestNo || '').trim().toUpperCase() === chest))
+      );
+      if (reg?.name && String(reg.name).trim()) {
+        name = String(reg.name).trim();
+      }
+    }
+  } catch {
+    // Fallback to rawName
+  }
+
+  if (!name) return 'Participant';
+
+  // Handle "Name X (Name Place)" -> "Name Place", or "Name (Alias)" -> "Name"
+  const bracketMatch = name.match(/^([^(]+?)\s*\(([^)]+)\)\s*$/);
+  if (bracketMatch) {
+    const outside = bracketMatch[1].trim();
+    const inside = bracketMatch[2].trim();
+    // If inside has 2+ words (Name + Place, e.g. "Midlaj Kadampuzha", "Aflah Tirur", "Midlaj Manoor"), use inside
+    if (inside.split(/\s+/).length >= 2) {
+      name = inside;
+    } else {
+      name = outside;
+    }
+  }
+
+  // Strip trailing 1-2 uppercase letter initials (e.g. "Anshid T", "Aflah AK", "Midlaj P")
+  name = name.replace(/\s+[A-Z]{1,2}\.?$/g, '').trim();
+
+  return name || 'Participant';
+}
+
 export function buildPosterDataPayload(poster, competition = null, resultNumber = 1) {
   const isGroup = isGroupOrGeneralProgramme(competition || poster || {});
   const formattedNum = String(resultNumber || 1).padStart(2, '0');
@@ -319,9 +374,12 @@ export function buildPosterDataPayload(poster, competition = null, resultNumber 
     const rawName = isGroup
       ? (slot.leaderName || slot.groupLeaderName || slot.name || teamName)
       : (slot.name || slot.studentName || 'Participant');
+    const cleanName = isGroup
+      ? formatOfficialPosterStudentName(rawName, slot.leaderStudentId ? { studentId: slot.leaderStudentId } : slot)
+      : formatOfficialPosterStudentName(rawName, slot);
     return {
       rank: String(rankNum).padStart(2, '0'),
-      participantName: String(rawName).trim(),
+      participantName: cleanName,
       teamName: teamName && teamName !== '-' ? teamName : ''
     };
   };
