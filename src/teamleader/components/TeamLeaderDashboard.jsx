@@ -22,9 +22,11 @@ import {
   FileSpreadsheet
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
+import { subscribeToPublicTeamStandingsSnapshot } from '../../firebase/firebaseService';
 
 export default function TeamLeaderDashboard({ teamId, onNavigateModule }) {
   const [stats, setStats] = useState(() => festivalStore.getTeamLeaderDashboardStats(teamId));
+  const [standingsSnapshot, setStandingsSnapshot] = useState(null);
   const [loading, setLoading] = useState(false);
   const [lastRefreshed, setLastRefreshed] = useState(new Date());
 
@@ -41,8 +43,29 @@ export default function TeamLeaderDashboard({ teamId, onNavigateModule }) {
     const unsub = festivalStore.subscribe(() => {
       setStats(festivalStore.getTeamLeaderDashboardStats(teamId));
     });
-    return () => unsub();
+    const unsubSnap = subscribeToPublicTeamStandingsSnapshot((snap) => {
+      setStandingsSnapshot(snap);
+    });
+    return () => {
+      unsub();
+      if (typeof unsubSnap === 'function') unsubSnap();
+    };
   }, [teamId]);
+
+  const publishedTeamPoints = (() => {
+    if (!standingsSnapshot?.isPublished || !standingsSnapshot?.teams) return null;
+    const isNaj = teamId === 'team-1' || String(stats.teamName || '').toUpperCase().includes('NAJMOVA');
+    const najPts = Number(standingsSnapshot.teams.NAJMOVA?.points || 0);
+    const hikPts = Number(standingsSnapshot.teams.HIKMORA?.points || 0);
+    const myPts = isNaj ? najPts : hikPts;
+    const otherPts = isNaj ? hikPts : najPts;
+    const rank = myPts >= otherPts ? 1 : 2;
+    return {
+      points: myPts,
+      rank,
+      milestone: standingsSnapshot.currentMilestone || 'Official'
+    };
+  })();
 
   return (
     <div className="space-y-6">
@@ -57,7 +80,7 @@ export default function TeamLeaderDashboard({ teamId, onNavigateModule }) {
             <h1 className="text-2xl sm:text-3xl font-serif font-black tracking-tight text-white flex items-center gap-3">
               <span>{stats.teamName}</span>
               <span className="text-[#E6A916] text-xs font-mono font-bold px-2.5 py-0.5 rounded-lg bg-white/10 border border-[#E6A916]/30">
-                RANK #{stats.currentTeamRank}
+                {publishedTeamPoints ? `RANK #${publishedTeamPoints.rank} • ${publishedTeamPoints.milestone}` : 'AWAITING MILESTONE'}
               </span>
             </h1>
             <p className="text-xs sm:text-sm text-stone-200 max-w-2xl leading-relaxed">
@@ -67,8 +90,16 @@ export default function TeamLeaderDashboard({ teamId, onNavigateModule }) {
 
           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 shrink-0">
             <div className="p-3.5 rounded-2xl bg-black/20 border border-white/10 text-center sm:text-right">
-              <div className="text-[10px] text-[#E6A916] uppercase font-bold tracking-wider">Official Championship Points</div>
-              <div className="text-3xl font-serif font-black text-white">{stats.currentTeamPoints} <span className="text-xs font-sans text-white/70">pts</span></div>
+              <div className="text-[10px] text-[#E6A916] uppercase font-bold tracking-wider">
+                {publishedTeamPoints ? `Official Points (${publishedTeamPoints.milestone})` : 'Official Standings'}
+              </div>
+              <div className="text-3xl font-serif font-black text-white">
+                {publishedTeamPoints ? (
+                  <>{publishedTeamPoints.points} <span className="text-xs font-sans text-white/70">pts</span></>
+                ) : (
+                  <span className="text-sm font-sans font-bold text-white/80">Pending Release</span>
+                )}
+              </div>
             </div>
 
             <button
