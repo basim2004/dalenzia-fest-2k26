@@ -296,13 +296,47 @@ export default function ResultsPage({
   const [posterPreviewLoading, setPosterPreviewLoading] = useState(false);
   const [downloadingPosterId, setDownloadingPosterId] = useState('');
 
+  // Strict chronological ordering (01, 02, 03, ..., N) matching Convener Posters & Templates
+  const orderedPublishedResults = useMemo(() => {
+    const parsePubTs = (r) => {
+      const raw = r?.publishedAtIso || r?.publishedAt || r?.createdAt || 0;
+      const t = Date.parse(raw);
+      return Number.isNaN(t) ? 0 : t;
+    };
+    const seen = new Set();
+    return [...(resultsList || [])]
+      .filter((r) => {
+        if (!r) return false;
+        const k = r.competitionId || r.id;
+        if (!k || seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      })
+      .sort((a, b) => {
+        const diff = parsePubTs(a) - parsePubTs(b);
+        if (diff !== 0) return diff;
+        return String(a.competitionCode || a.code || a.competitionId || '').localeCompare(
+          String(b.competitionCode || b.code || b.competitionId || '')
+        );
+      })
+      .map((r, i) => ({
+        ...r,
+        officialResultNumber: i + 1
+      }));
+  }, [resultsList]);
+
   const buildPublicPosterContext = (result, idx = 0) => {
     const allComps = festivalStore.getCompetitions ? festivalStore.getCompetitions() : [];
     const comp = allComps.find(
       (c) => c && (c.id === result.competitionId || c.competitionId === result.competitionId || c.code === result.code)
     ) || null;
-    const resultNumber = result.resultNumber || Math.max(1, (resultsList?.length || 1) - idx);
-    const resolvedTpl = result.templateId || resolveTemplateForProgramme(result.competitionId || result.id, idx);
+    const matchedOrdered = orderedPublishedResults.find(
+      (r) => (result.competitionId && r.competitionId === result.competitionId) || (result.id && r.id === result.id)
+    );
+    const resultNumber = matchedOrdered?.officialResultNumber || result.officialResultNumber || idx + 1;
+    // Strict 10-per-template order: 01-10 -> Template 01, 11-20 -> Template 02, ..., 71-78 -> Template 08
+    const templateBlockIndex = Math.floor(Math.max(0, resultNumber - 1) / 10);
+    const resolvedTpl = resolveTemplateForProgramme(result.competitionId || result.id, templateBlockIndex);
     const templateId = typeof resolvedTpl === 'string' ? resolvedTpl : (resolvedTpl?.id ? String(resolvedTpl.id) : 'r1');
     const data = buildPosterDataPayload(result, comp, resultNumber);
     return { comp, resultNumber, templateId, data };
@@ -350,9 +384,9 @@ export default function ResultsPage({
     }
   };
 
-  // Filtered Results
+  // Filtered Results (strictly in 01, 02, 03... publication order)
   const filteredResults = useMemo(() => {
-    return (resultsList || []).filter((item) => {
+    return orderedPublishedResults.filter((item) => {
       if (!item) return false;
       // Category match
       const matchesCat =
