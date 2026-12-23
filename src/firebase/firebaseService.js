@@ -514,6 +514,9 @@ export async function syncCompetitionToFirebase(competitionData) {
     if (!db) return { success: false, error: "Firebase Firestore is not initialized" };
 
     const compRef = doc(db, COLLECTIONS.PROGRAMMES, docId);
+    if (isBlockedDemo79Record(docId, cleanCompetition)) {
+      return { success: false, blocked: true, error: "Removed demo programme PRG-DEMO-79 cannot be synced." };
+    }
     await setDoc(compRef, {
       ...cleanCompetition,
       updatedAt: serverTimestamp()
@@ -551,6 +554,26 @@ export async function deleteCompetitionFromFirebase(competitionId) {
   }
 }
 
+export function isBlockedDemo79Record(docId, data = null) {
+  const re = /prg[-_]?demo[-_]?79|demo[-_]?79|\bdemo\s*79\b/i;
+  if (docId && re.test(String(docId))) return true;
+  if (!data || typeof data !== 'object') return false;
+  const fields = [
+    data.id,
+    data.competitionId,
+    data.programmeId,
+    data.assignmentId,
+    data.code,
+    data.competitionCode,
+    data.programmeCode,
+    data.name,
+    data.title,
+    data.competitionTitle,
+    data.programmeName
+  ];
+  return fields.some(v => v && re.test(String(v)));
+}
+
 /**
  * Fetch all competitions directly from Firestore ('programmes')
  */
@@ -566,7 +589,11 @@ export async function fetchCompetitionsFromFirebase() {
   const colRef = collection(db, COLLECTIONS.PROGRAMMES);
   const snapshot = await getDocs(colRef);
   const list = [];
-  snapshot.forEach(d => list.push({ id: d.id, ...d.data() }));
+  snapshot.forEach(d => {
+    const data = d.data();
+    if (isBlockedDemo79Record(d.id, data)) return;
+    list.push({ id: d.id, ...data });
+  });
   return list;
 }
 
@@ -589,6 +616,7 @@ export function subscribeToCompetitions(onUpdate, onError) {
       snapshot.forEach(d => {
         const data = d.data();
         if (d.id === 'PUBLIC_TEAM_STANDINGS_SNAPSHOT' || data?.isTeamStandingsSnapshot === true) return;
+        if (isBlockedDemo79Record(d.id, data)) return;
         list.push({ id: d.id, ...data });
       });
       onUpdate(list);
@@ -608,6 +636,9 @@ export async function syncEvaluationToFirebase(evaluationData) {
   try {
     if (!evaluationData?.id) return { success: false, error: "Invalid evaluation data" };
     const docId = String(evaluationData.id);
+    if (isBlockedDemo79Record(docId, evaluationData)) {
+      return { success: false, blocked: true, error: "Removed demo programme PRG-DEMO-79 cannot be synced." };
+    }
     if (isIsolatedTestEnv()) {
       const adapter = getMockFirestoreAdapter();
       if (adapter?.syncEvaluation) {
@@ -649,7 +680,11 @@ export async function fetchEvaluationsFromFirebase(scope = {}) {
       : colRef;
     const snap = await getDocs(q);
     const evaluations = [];
-    snap.forEach(d => evaluations.push({ id: d.id, ...d.data() }));
+    snap.forEach(d => {
+      const data = d.data();
+      if (isBlockedDemo79Record(d.id, data)) return;
+      evaluations.push({ id: d.id, ...data });
+    });
     return { success: true, evaluations };
   } catch (error) {
     console.error("Error fetching evaluations from Firebase:", error);
@@ -669,7 +704,11 @@ export function subscribeToEvaluations(onUpdate, onError, scope = {}) {
       : colRef;
     return onSnapshot(targetQuery, (snapshot) => {
       const list = [];
-      snapshot.forEach(d => list.push({ id: d.id, ...d.data() }));
+      snapshot.forEach(d => {
+        const data = d.data();
+        if (isBlockedDemo79Record(d.id, data)) return;
+        list.push({ id: d.id, ...data });
+      });
       onUpdate(list);
     }, (err) => {
       console.error("Evaluations subscription error:", err);
@@ -708,6 +747,9 @@ export async function syncPublishedResultToFirebase(resultData) {
   try {
     if (!resultData?.competitionId) return { success: false, error: "Invalid published result" };
     const docId = String(resultData.competitionId);
+    if (isBlockedDemo79Record(docId, resultData)) {
+      return { success: false, blocked: true, error: "Removed demo programme PRG-DEMO-79 cannot be published." };
+    }
     if (isIsolatedTestEnv()) {
       const adapter = getMockFirestoreAdapter();
       if (adapter?.syncPublishedResult) {
@@ -748,6 +790,7 @@ export async function fetchPublishedResultsFromFirebase() {
     snap.forEach(d => {
       const data = d.data();
       if (d.id === 'PUBLIC_TEAM_STANDINGS_SNAPSHOT' || data?.isTeamStandingsSnapshot === true) return;
+      if (isBlockedDemo79Record(d.id, data)) return;
       results.push({ id: d.id, ...data });
     });
     return { success: true, results };
@@ -769,6 +812,7 @@ export function subscribeToPublishedResults(onUpdate, onError) {
       snapshot.forEach(d => {
         const data = d.data();
         if (d.id === 'PUBLIC_TEAM_STANDINGS_SNAPSHOT' || data?.isTeamStandingsSnapshot === true) return;
+        if (isBlockedDemo79Record(d.id, data)) return;
         list.push({ id: d.id, ...data });
       });
       onUpdate(list);

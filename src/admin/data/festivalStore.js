@@ -2080,6 +2080,43 @@ class FestivalStore {
     scrubOrphanDemoStageLinks(currentData.offStageAttendance);
     scrubOrphanDemoStageLinks(currentData.operationalActivities);
 
+    // Permanently purge removed 79th demo programme (PRG-DEMO-79 / DEMO-79) from all local & cached datasets
+    const DEMO_79_RE = /prg[-_]?demo[-_]?79|demo[-_]?79|\bdemo\s*79\b/i;
+    const isDemo79Item = (item) => {
+      if (!item || typeof item !== 'object') return false;
+      return [
+        item.id,
+        item.competitionId,
+        item.programmeId,
+        item.assignmentId,
+        item.code,
+        item.competitionCode,
+        item.programmeCode,
+        item.name,
+        item.title,
+        item.competitionTitle,
+        item.programmeName
+      ].some(v => v && DEMO_79_RE.test(String(v)));
+    };
+    [
+      'competitions',
+      'programmes',
+      'programmeAssignments',
+      'publishedResults',
+      'submittedEvaluations',
+      'programmeSchedules',
+      'offStageSchedules',
+      'onStageSchedules',
+      'offStageAttendance',
+      'studentProgrammeAllocations',
+      'operationalActivities',
+      'resultPosters'
+    ].forEach((arrKey) => {
+      if (Array.isArray(currentData[arrKey])) {
+        currentData[arrKey] = currentData[arrKey].filter(item => !isDemo79Item(item));
+      }
+    });
+
     if (!currentData.galleryCategories || !Array.isArray(currentData.galleryCategories) || currentData.galleryCategories.length === 0) {
       currentData.galleryCategories = INITIAL_DATA.galleryCategories;
     }
