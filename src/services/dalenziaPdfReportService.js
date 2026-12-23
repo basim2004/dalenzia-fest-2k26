@@ -2840,45 +2840,59 @@ export async function generateChampionsReportPdf({
     repeatSectionTitle: '1. Official Individual Category Champions'
   });
 
-  // Top Contenders & Tied Candidates Verification Table
-  const contenderRows = [];
+  // Category-Wise Complete Student Programme Points Proof (Sub Junior, Junior, Senior)
+  let sectionIdx = 2;
   normalizedList.forEach((c) => {
-    const pool = c.isTied && Array.isArray(c.tiedCandidates) && c.tiedCandidates.length > 0
-      ? c.tiedCandidates
-      : (Array.isArray(c.topCandidates) ? c.topCandidates : []);
-    pool.slice(0, 5).forEach((cand, idx) => {
-      contenderRows.push({
-        category: c.category || c.title,
-        pos: c.isTied && idx < (c.tiedCandidates || []).length ? 'TIED #1' : `#${idx + 1}`,
-        name: cand.name || '-',
-        chestNo: cand.chestNo || '-',
-        team: cand.teamName || '-',
-        medals: `${cand.firstPlaces || 0} / ${cand.secondPlaces || 0} / ${cand.thirdPlaces || 0}`,
-        events: String(cand.eligibleCompetitionsCount ?? 0),
-        points: `${cand.points ?? 0} pts`
-      });
-    });
-  });
+    const allPool = Array.isArray(c.allCandidates) && c.allCandidates.length > 0
+      ? c.allCandidates
+      : (c.isTied && Array.isArray(c.tiedCandidates) && c.tiedCandidates.length > 0
+        ? c.tiedCandidates
+        : (Array.isArray(c.topCandidates) ? c.topCandidates : []));
 
-  if (contenderRows.length > 0) {
-    drawSectionHeader(ctx, '2. Age-Category Contenders & Medal Breakdown', `${contenderRows.length} Entry(ies)`, 20);
+    if (allPool.length === 0) return;
+
+    const catUpper = pdfSafeText(c.category || c.title || 'CATEGORY', 'CATEGORY').toUpperCase();
+    const catRows = allPool.map((cand, idx) => {
+      const itemsText = Array.isArray(cand.winningItems) && cand.winningItems.length > 0
+        ? cand.winningItems
+            .map((wi) => `${pdfSafeText(wi.programmeTitle || wi.title || 'Item')} (${wi.rankLabel || `${wi.rank}`} +${wi.points})`)
+            .join(', ')
+        : `${cand.eligibleCompetitionsCount ?? 0} Individual Event(s)`;
+      return {
+        pos: c.isTied && idx < (c.tiedCandidates || []).length ? 'TIED #1' : `#${idx + 1}`,
+        chestNo: pdfSafeText(cand.chestNo || '-', '-'),
+        name: pdfSafeText(cand.name || '-', '-'),
+        team: normalizeOfficialPdfTeamName(cand.teamName || '', cand.teamId || ''),
+        breakdown: itemsText,
+        medals: `${cand.firstPlaces || 0}/${cand.secondPlaces || 0}/${cand.thirdPlaces || 0}`,
+        points: `${cand.points ?? 0} pts`
+      };
+    });
+
+    const secTitle = `${sectionIdx}. ${catUpper} - Complete Student Programme Points Proof`;
+    drawSectionHeader(
+      ctx,
+      secTitle,
+      `${allPool.length} Scoring Student(s) | ${c.eligibleCompetitionsCount ?? 0} Published Indiv. Items`,
+      22
+    );
     drawVectorTable(ctx, {
       columns: [
-        { label: 'Category', key: 'category', width: 26, bold: true },
-        { label: 'Rank', key: 'pos', width: 18, align: 'center', bold: true },
-        { label: 'Student Name', key: 'name', width: 46, bold: true },
-        { label: 'Chest No', key: 'chestNo', width: 20, align: 'center' },
-        { label: 'Team', key: 'team', width: 24, align: 'center' },
-        { label: '1st/2nd/3rd', key: 'medals', width: 22, align: 'center' },
-        { label: 'Events', key: 'events', width: 12, align: 'center' },
-        { label: 'Points', key: 'points', width: 16, align: 'right', bold: true }
+        { label: 'Rank', key: 'pos', width: 13, align: 'center', bold: true },
+        { label: 'Chest', key: 'chestNo', width: 15, align: 'center', bold: true },
+        { label: 'Student Name', key: 'name', width: 32, bold: true },
+        { label: 'Team', key: 'team', width: 19, align: 'center' },
+        { label: 'Programme-by-Programme Points Breakdown', key: 'breakdown', width: 73 },
+        { label: '1/2/3', key: 'medals', width: 14, align: 'center' },
+        { label: 'Total', key: 'points', width: 18, align: 'right', bold: true, accentColor: BRAND_COLORS.crimson }
       ],
-      rows: contenderRows,
-      repeatSectionTitle: '2. Age-Category Contenders'
+      rows: catRows,
+      repeatSectionTitle: secTitle
     });
-  }
+    sectionIdx += 1;
+  });
 
-  drawSectionHeader(ctx, '3. Official Champion Calculation Rules', 'Audit Compliance', 24);
+  drawSectionHeader(ctx, `${sectionIdx}. Official Champion Calculation Rules`, 'Audit Compliance', 24);
   drawVectorTable(ctx, {
     columns: [
       { label: 'Policy Rule', key: 'rule', width: 52, bold: true },
@@ -2890,7 +2904,7 @@ export async function generateChampionsReportPdf({
       { rule: 'Official Individual Points', detail: '1st Place = 5 Points | 2nd Place = 3 Points | 3rd Place = 1 Point (strictly separate from Team Points).' },
       { rule: 'Tie-Break Handling', detail: 'Tied top contenders are flagged for authorized Admin/Convener review per official DALENZIA charter.' }
     ],
-    repeatSectionTitle: '3. Official Champion Rules'
+    repeatSectionTitle: `${sectionIdx}. Official Champion Rules`
   });
 
   const result = finalizePdfDocument(doc, filename, { title, department, generatedAt });

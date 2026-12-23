@@ -9,7 +9,8 @@ import {
   Flame,
   Crown,
   Edit2,
-  Lock
+  Lock,
+  Download
 } from 'lucide-react';
 import { festivalStore } from '../admin/data/festivalStore';
 import {
@@ -17,6 +18,7 @@ import {
   syncPublicTeamStandingsSnapshotToFirebase,
   subscribeToPublishedResults
 } from '../firebase/firebaseService';
+import { generateChampionsReportPdf } from '../services/dalenziaPdfReportService';
 
 const MILESTONE_PRESETS = [
   { label: 'After 10', count: 10 },
@@ -392,6 +394,7 @@ export default function TeamStandingsPublisherPanel({ actorName = 'Festival Conv
         tiedPoints: isTied ? top.points : 0,
         tiedCandidates,
         topCandidates: ranked.slice(0, 5),
+        allCandidates: ranked,
         eligibleCompetitionsCount: itemCountByCat[category]
       };
     });
@@ -792,15 +795,39 @@ export default function TeamStandingsPublisherPanel({ actorName = 'Festival Conv
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100">
-          <button
-            type="button"
-            disabled={busy || !cloudSnapshot?.categoryChampionsPublished}
-            onClick={() => handleToggleCategoryChampions(false)}
-            className="px-4 py-2 rounded-xl bg-stone-100 hover:bg-rose-50 text-stone-700 hover:text-rose-700 border border-stone-200 text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-          >
-            <EyeOff className="w-4 h-4" />
-            <span>Hide Champions from Public</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={busy || !cloudSnapshot?.categoryChampionsPublished}
+              onClick={() => handleToggleCategoryChampions(false)}
+              className="px-4 py-2 rounded-xl bg-stone-100 hover:bg-rose-50 text-stone-700 hover:text-rose-700 border border-stone-200 text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+            >
+              <EyeOff className="w-4 h-4" />
+              <span>Hide Champions from Public</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  await generateChampionsReportPdf({
+                    champions: liveCategoryChampions,
+                    generatedBy: `${actorName} (${actorRole})`,
+                    download: true,
+                    filename: 'DALENZIA_2K26_Category_Champions_Full_Proof.pdf'
+                  });
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className="px-4 py-2 rounded-xl bg-[#A91F35] hover:bg-[#851627] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs disabled:opacity-50 cursor-pointer"
+            >
+              <Download className="w-4 h-4 text-[#E6A916]" />
+              <span>Download Full Champions Proof PDF</span>
+            </button>
+          </div>
 
           <button
             type="button"
