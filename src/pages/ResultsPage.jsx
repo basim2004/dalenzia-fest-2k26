@@ -63,11 +63,13 @@ function normalizePublicTeamName(rawName, teamId = '') {
 
 function isGenuinelyPublishedResult(raw) {
   if (!raw || typeof raw !== 'object') return false;
-  if (raw.isPublished === false || raw.isOfficialPublished === false) return false;
   const st = String(raw.status || '').trim().toLowerCase();
   const nonPublished = ['unpublished', 'verified', 'approved', 'draft', 'pending', 'correction required', 'cancelled', 'reverted'];
   if (nonPublished.includes(st)) return false;
-  return raw.isPublished === true || raw.isOfficialPublished === true || st === 'published' || st === 'officially published';
+  if (raw.isPublished === false) return false;
+  if (raw.isPublished === true) return true;
+  if (raw.isOfficialPublished === false) return false;
+  return raw.isOfficialPublished === true || st === 'published' || st === 'officially published';
 }
 
 function normalizePublishedResultItem(raw) {
