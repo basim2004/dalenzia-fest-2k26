@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   FileText,
@@ -13,10 +13,21 @@ import {
   Compass,
   CheckCircle2,
   X,
-  Eye
+  Eye,
+  Crown,
+  Award,
+  Layers
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
-import { generateDalenziaPortalReportPdf } from '../../services/dalenziaPdfReportService';
+import { subscribeToPublishedResults } from '../../firebase/firebaseService';
+import {
+  generateDalenziaPortalReportPdf,
+  generateAllReportsMasterPdf,
+  generateChampionsReportPdf,
+  generateStudentWiseParticipationPdf,
+  generateDetailedTeamReportPdf
+} from '../../services/dalenziaPdfReportService';
+import DayScheduleMatrixPdfButton from '../../components/DayScheduleMatrixPdfButton';
 import PdfPreviewModal from '../../components/PdfPreviewModal';
 
 export default function ConvenerReports() {
@@ -26,14 +37,170 @@ export default function ConvenerReports() {
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
   const [pdfResult, setPdfResult] = useState(null);
   const [pdfGenerating, setPdfGenerating] = useState(false);
+  const [syncRev, setSyncRev] = useState(0);
+  const [livePublishedResults, setLivePublishedResults] = useState([]);
 
-  const students = useMemo(() => festivalStore.getStudents(), []);
-  const teams = useMemo(() => festivalStore.getTeams(), []);
-  const programmes = useMemo(() => festivalStore.getProgrammes(), []);
-  const competitions = useMemo(() => festivalStore.getCompetitions(), []);
-  const judges = useMemo(() => festivalStore.getJudges(), []);
-  const guests = useMemo(() => festivalStore.getProgrammeGuests(), []);
-  const schedules = useMemo(() => festivalStore.getProgrammeSchedules(), []);
+  useEffect(() => {
+    const unsubStore = festivalStore.subscribe(() => setSyncRev((r) => r + 1));
+    const unsubPub = subscribeToPublishedResults((list) => {
+      if (Array.isArray(list)) setLivePublishedResults(list);
+    });
+    return () => {
+      if (typeof unsubStore === 'function') unsubStore();
+      if (typeof unsubPub === 'function') unsubPub();
+    };
+  }, []);
+
+  const students = useMemo(() => festivalStore.getStudents(), [syncRev]);
+  const teams = useMemo(() => festivalStore.getTeams(), [syncRev]);
+  const programmes = useMemo(() => festivalStore.getProgrammes(), [syncRev]);
+  const competitions = useMemo(() => festivalStore.getCompetitions(), [syncRev]);
+  const judges = useMemo(() => festivalStore.getJudges(), [syncRev]);
+  const guests = useMemo(() => festivalStore.getProgrammeGuests(), [syncRev]);
+  const schedules = useMemo(() => festivalStore.getProgrammeSchedules(), [syncRev]);
+
+  const buildLiveChampionsPayload = () => {
+    const cleanName = (raw) => {
+      let n = String(raw || '').trim();
+      const bm = n.match(/^([^(]+?)\s*\(([^)]+)\)\s*$/);
+      if (bm) n = bm[2].trim().split(/\s+/).length >= 2 ? bm[2].trim() : bm[1].trim();
+      return n.replace(/\s+[A-Z]{1,2}\.?$/g, '').trim() || 'Student';
+    };
+    const normTeam = (id, name) => {
+      const s = `${id || ''} ${name || ''}`.toLowerCase();
+      if (s.includes('team-1') || s.includes('najmova')) return 'NAJMOVA';
+      if (s.includes('team-2') || s.includes('hikmora')) return 'HIKMORA';
+      return name || '';
+    };
+    const byCat = { 'Sub Junior': new Map(), Junior: new Map(), Senior: new Map() };
+    const counts = { 'Sub Junior': 0, Junior: 0, Senior: 0 };
+    const seen = new Set();
+    const src = livePublishedResults.length > 0 ? livePublishedResults : (festivalStore.getPublishedResultPosters?.() || []);
+
+    src.forEach((r) => {
+      if (!r || r.isTeamStandingsSnapshot) return;
+      const cat = String(r.category || '').trim();
+      if (!byCat[cat] || String(r.type || '').toLowerCase() === 'group') return;
+      const ck = String(r.competitionCode || r.code || r.competitionId || r.id).toUpperCase().replace(/^(POSTER-|RES-|PRG-)+/i, '');
+      if (!ck || seen.has(ck)) return;
+      seen.add(ck);
+      counts[cat] += 1;
+      [
+        { rank: 1, label: '1st', pts: 5, slot: r.firstPrize || r.podium?.first },
+        { rank: 2, label: '2nd', pts: 3, slot: r.secondPrize || r.podium?.second },
+        { rank: 3, label: '3rd', pts: 1, slot: r.thirdPrize || r.podium?.third }
+      ].forEach(({ rank, label, pts, slot }) => {
+        if (!slot) return;
+        const key = String(slot.studentId || slot.chestNo || slot.name || '').trim();
+        if (!key) return;
+        const cur = byCat[cat].get(key) || {
+          id: slot.studentId || key,
+          name: cleanName(slot.name || slot.studentName),
+          chestNo: slot.chestNo || '',
+          teamName: normTeam(slot.teamId, slot.teamName),
+          points: 0,
+          firstPlaces: 0,
+          secondPlaces: 0,
+          thirdPlaces: 0,
+          eligibleCompetitionsCount: 0,
+          winningItems: []
+        };
+        const aw = Number(slot.points ?? slot.pointsAwarded ?? pts) || pts;
+        cur.points += aw;
+        if (rank === 1) cur.firstPlaces += 1;
+        if (rank === 2) cur.secondPlaces += 1;
+        if (rank === 3) cur.thirdPlaces += 1;
+        cur.eligibleCompetitionsCount += 1;
+        cur.winningItems.push({ programmeCode: ck, programmeTitle: r.competitionTitle || r.title || 'Item', rank, rankLabel: label, points: aw });
+        byCat[cat].set(key, cur);
+      });
+    });
+
+    return [
+      { category: 'Sub Junior', title: 'SUB JUNIOR CHAMPION' },
+      { category: 'Junior', title: 'JUNIOR CHAMPION' },
+      { category: 'Senior', title: 'SENIOR CHAMPION' }
+    ].map(({ category, title }) => {
+      const ranked = Array.from(byCat[category].values()).sort(
+        (a, b) => b.points - a.points || b.firstPlaces - a.firstPlaces || b.secondPlaces - a.secondPlaces || b.thirdPlaces - a.thirdPlaces
+      );
+      const top = ranked[0] || null;
+      const tied = top ? ranked.filter((c) => c.points === top.points && c.firstPlaces === top.firstPlaces && c.secondPlaces === top.secondPlaces && c.thirdPlaces === top.thirdPlaces) : [];
+      return {
+        category,
+        title,
+        champion: tied.length > 1 ? null : top,
+        isTied: tied.length > 1,
+        tiedPoints: tied.length > 1 ? top.points : 0,
+        tiedCandidates: tied,
+        topCandidates: ranked.slice(0, 5),
+        allCandidates: ranked,
+        eligibleCompetitionsCount: counts[category]
+      };
+    });
+  };
+
+  const handleQuickMasterReport = async (kind) => {
+    setPdfGenerating(true);
+    try {
+      let res;
+      if (kind === 'champions') {
+        res = await generateChampionsReportPdf({
+          champions: buildLiveChampionsPayload(),
+          generatedBy: 'FESTIVAL CONVENER (OPERATIONAL REPORTS)',
+          download: true,
+          filename: 'DALENZIA_2K26_Category_Champions_Full_Proof.pdf'
+        });
+      } else if (kind === 'master') {
+        res = await generateAllReportsMasterPdf({
+          overviewData: festivalStore.getFestivalAnalyticsOverview ? festivalStore.getFestivalAnalyticsOverview() : {},
+          teamReports: festivalStore.getTeamPerformanceReports ? festivalStore.getTeamPerformanceReports({}) : teams,
+          studentReports: festivalStore.getStudentPerformanceReports ? festivalStore.getStudentPerformanceReports({}) : students,
+          competitionReports: festivalStore.getCompetitionReports ? festivalStore.getCompetitionReports({}) : competitions,
+          judgeReports: festivalStore.getJudgeActivityReports ? festivalStore.getJudgeActivityReports({}) : judges,
+          resultReports: festivalStore.getResultScoringReports ? festivalStore.getResultScoringReports({}) : {},
+          generatedBy: 'FESTIVAL CONVENER',
+          download: true
+        });
+      } else if (kind === 'results') {
+        res = await generateDalenziaPortalReportPdf({
+          reportType: 'results',
+          role: 'CONVENER',
+          data: {
+            students,
+            teams,
+            competitions,
+            winnersList: festivalStore.getResultScoringReports ? festivalStore.getResultScoringReports().winnersList : []
+          },
+          download: true
+        });
+      } else if (kind === 'student_wise') {
+        res = await generateStudentWiseParticipationPdf({
+          students,
+          competitions,
+          generatedBy: 'FESTIVAL CONVENER',
+          download: true
+        });
+      } else if (kind === 'teams_detailed') {
+        res = await generateDetailedTeamReportPdf({
+          teamReports: festivalStore.getTeamPerformanceReports ? festivalStore.getTeamPerformanceReports({}) : teams,
+          students,
+          competitions,
+          generatedBy: 'FESTIVAL CONVENER',
+          download: true
+        });
+      }
+      if (res?.filename) {
+        setExportNotice(`Downloaded ${res.filename} (${res.pageCount || 1} pages).`);
+        setTimeout(() => setExportNotice(null), 3500);
+      }
+    } catch (err) {
+      setExportNotice(`Export error: ${err?.message || 'Unable to generate PDF'}`);
+      setTimeout(() => setExportNotice(null), 4000);
+    } finally {
+      setPdfGenerating(false);
+    }
+  };
 
   const exportCsv = () => {
     let filename = `convener_${reportType}_${new Date().toISOString().slice(0, 10)}.csv`;
@@ -184,6 +351,80 @@ export default function ConvenerReports() {
           >
             <FileText className="w-3.5 h-3.5" />
             <span>CSV</span>
+          </button>
+        </div>
+      </div>
+
+      {/* All-In-One Official PDF Export Hub (Live Firebase Synced) */}
+      <div className="bg-white rounded-3xl p-5 border border-stone-200 shadow-xs space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-black uppercase tracking-wider text-[#A91F35]">
+              One-Click Official Festival PDF Reports (Live Firebase)
+            </h3>
+            <p className="text-[11px] text-stone-500">
+              All major championship, results, schedule &amp; participation PDFs right inside Operational Reports
+            </p>
+          </div>
+          <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+            {livePublishedResults.length} Live Published Results
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={pdfGenerating}
+            onClick={() => handleQuickMasterReport('champions')}
+            className="px-3.5 py-2 rounded-xl bg-[#A91F35] hover:bg-[#851627] text-white text-xs font-black flex items-center gap-1.5 shadow-xs disabled:opacity-50 cursor-pointer"
+          >
+            <Crown className="w-3.5 h-3.5 text-[#E6A916]" />
+            <span>Full Champions Proof PDF</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={pdfGenerating}
+            onClick={() => handleQuickMasterReport('master')}
+            className="px-3.5 py-2 rounded-xl bg-[#E6A916] hover:bg-[#d99e0f] text-[#1c1917] text-xs font-black flex items-center gap-1.5 shadow-xs disabled:opacity-50 cursor-pointer"
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>All Reports Master PDF</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={pdfGenerating}
+            onClick={() => handleQuickMasterReport('results')}
+            className="px-3.5 py-2 rounded-xl bg-[#F7F3E9] hover:bg-amber-100 text-[#A91F35] border border-[#A91F35]/20 text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+          >
+            <Award className="w-3.5 h-3.5" />
+            <span>Published Results PDF</span>
+          </button>
+
+          <DayScheduleMatrixPdfButton
+            label="Day Schedule Matrix PDF"
+            className="px-3.5 py-2 rounded-xl bg-[#F7F3E9] hover:bg-amber-100 text-[#A91F35] border border-[#A91F35]/20 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+          />
+
+          <button
+            type="button"
+            disabled={pdfGenerating}
+            onClick={() => handleQuickMasterReport('student_wise')}
+            className="px-3.5 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>Student-Wise Participation PDF</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={pdfGenerating}
+            onClick={() => handleQuickMasterReport('teams_detailed')}
+            className="px-3.5 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+          >
+            <Trophy className="w-3.5 h-3.5 text-[#A91F35]" />
+            <span>Detailed Team Report PDF</span>
           </button>
         </div>
       </div>
