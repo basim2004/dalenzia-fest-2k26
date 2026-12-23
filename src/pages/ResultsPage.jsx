@@ -150,6 +150,7 @@ export default function ResultsPage({
     const r = festivalStore.getPublishedResultPosters?.();
     return Array.isArray(r) ? r.map(normalizePublishedResultItem).filter(Boolean) : [];
   });
+  const hasAuthoritativeFirebaseResultsRef = React.useRef(false);
   const [announcements, setAnnouncements] = useState(() => {
     try {
       const a = festivalStore.getAnnouncements?.({ portalRole: 'public' });
@@ -169,9 +170,11 @@ export default function ResultsPage({
     const unsubStore = festivalStore.subscribe(() => {
       setStoreRev((r) => r + 1);
       const t = festivalStore.getTeams?.();
-      const r = festivalStore.getPublishedResultPosters?.();
       setTeamsList(Array.isArray(t) ? t : []);
-      setResultsList(Array.isArray(r) ? r.map(normalizePublishedResultItem).filter(Boolean) : []);
+      if (!hasAuthoritativeFirebaseResultsRef.current) {
+        const r = festivalStore.getPublishedResultPosters?.();
+        setResultsList(Array.isArray(r) ? r.map(normalizePublishedResultItem).filter(Boolean) : []);
+      }
       const comps = festivalStore.getCompetitions?.() || [];
       const cStats = festivalStore.getCharterStats?.();
       setTotalProgrammesCount(Math.max(comps.length, cStats?.total || 0) || 78);
@@ -215,6 +218,7 @@ export default function ResultsPage({
     try {
       unsubFirebasePublished = subscribeToPublishedResults((fbPublished) => {
         if (Array.isArray(fbPublished)) {
+          hasAuthoritativeFirebaseResultsRef.current = true;
           const genuinelyPublished = fbPublished
             .filter(isGenuinelyPublishedResult)
             .map(normalizePublishedResultItem)
