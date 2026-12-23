@@ -19,13 +19,17 @@ import {
   Layers
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
-import { subscribeToPublishedResults } from '../../firebase/firebaseService';
+import {
+  subscribeToPublishedResults,
+  fetchStagesAndOffStageRegistryFromConfig
+} from '../../firebase/firebaseService';
 import {
   generateDalenziaPortalReportPdf,
   generateAllReportsMasterPdf,
   generateChampionsReportPdf,
   generateStudentWiseParticipationPdf,
-  generateDetailedTeamReportPdf
+  generateDetailedTeamReportPdf,
+  generateFullResultLedgerWithCodeLettersPdf
 } from '../../services/dalenziaPdfReportService';
 import DayScheduleMatrixPdfButton from '../../components/DayScheduleMatrixPdfButton';
 import PdfPreviewModal from '../../components/PdfPreviewModal';
@@ -160,6 +164,21 @@ export default function ConvenerReports() {
           judgeReports: festivalStore.getJudgeActivityReports ? festivalStore.getJudgeActivityReports({}) : judges,
           resultReports: festivalStore.getResultScoringReports ? festivalStore.getResultScoringReports({}) : {},
           generatedBy: 'FESTIVAL CONVENER',
+          download: true
+        });
+      } else if (kind === 'full_ledger') {
+        const cloudReg = await fetchStagesAndOffStageRegistryFromConfig().catch(() => null);
+        const localSnap = festivalStore.loadData() || {};
+        const mergedStore = {
+          ...localSnap,
+          stageDrawResults: Array.isArray(cloudReg?.data?.stageDrawResults) && cloudReg.data.stageDrawResults.length > 0
+            ? cloudReg.data.stageDrawResults
+            : (localSnap.stageDrawResults || [])
+        };
+        res = await generateFullResultLedgerWithCodeLettersPdf({
+          publishedResults: livePublishedResults.length > 0 ? livePublishedResults : (festivalStore.getPublishedResultPosters?.() || []),
+          storeData: mergedStore,
+          generatedBy: 'FESTIVAL CONVENER (OPERATIONAL REPORTS)',
           download: true
         });
       } else if (kind === 'results') {
@@ -372,6 +391,16 @@ export default function ConvenerReports() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={pdfGenerating}
+            onClick={() => handleQuickMasterReport('full_ledger')}
+            className="px-3.5 py-2 rounded-xl bg-[#A91F35] hover:bg-[#851627] text-white text-xs font-black flex items-center gap-1.5 shadow-xs disabled:opacity-50 cursor-pointer"
+          >
+            <FileText className="w-3.5 h-3.5 text-[#E6A916]" />
+            <span>Full Result Ledger PDF (Code Letters)</span>
+          </button>
+
           <button
             type="button"
             disabled={pdfGenerating}

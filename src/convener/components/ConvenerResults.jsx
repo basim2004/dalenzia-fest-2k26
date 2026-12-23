@@ -35,6 +35,11 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { festivalStore } from '../../admin/data/festivalStore';
+import {
+  fetchPublishedResultsFromFirebase,
+  fetchStagesAndOffStageRegistryFromConfig
+} from '../../firebase/firebaseService';
+import { generateFullResultLedgerWithCodeLettersPdf } from '../../services/dalenziaPdfReportService';
 import TeamStandingsPublisherPanel from '../../components/TeamStandingsPublisherPanel';
 
 export default function ConvenerResults() {
@@ -512,6 +517,41 @@ export default function ConvenerResults() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  showToast('Generating Official Full Result Ledger PDF (with Code Letters)...', 'success');
+                  const [pubRes, cloudReg] = await Promise.all([
+                    fetchPublishedResultsFromFirebase(),
+                    fetchStagesAndOffStageRegistryFromConfig()
+                  ]);
+                  const localSnap = festivalStore.loadData() || {};
+                  const mergedStore = {
+                    ...localSnap,
+                    stageDrawResults: Array.isArray(cloudReg?.data?.stageDrawResults) && cloudReg.data.stageDrawResults.length > 0
+                      ? cloudReg.data.stageDrawResults
+                      : (localSnap.stageDrawResults || [])
+                  };
+                  const pubList = Array.isArray(pubRes?.results) && pubRes.results.length > 0
+                    ? pubRes.results
+                    : (festivalStore.getPublishedResultPosters?.() || []);
+                  await generateFullResultLedgerWithCodeLettersPdf({
+                    publishedResults: pubList,
+                    storeData: mergedStore,
+                    generatedBy: 'FESTIVAL CONVENER (RESULTS & PUBLISHING)',
+                    download: true
+                  });
+                  showToast('Downloaded Official Full Result Ledger PDF!', 'success');
+                } catch (err) {
+                  showToast(err?.message || 'Failed to generate Full Result Ledger PDF', 'error');
+                }
+              }}
+              className="px-4 py-2 rounded-2xl bg-white/15 hover:bg-white/25 text-white border border-white/25 text-xs font-black transition-all shadow-sm flex items-center gap-2 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-[#E6A916]" />
+              <span>Full Result Ledger PDF</span>
+            </button>
             <button
               onClick={() => setActiveTab('assignments')}
               className="px-4 py-2 rounded-2xl bg-white text-[#A91F35] hover:bg-[#FAF7F0] text-xs font-bold transition-all shadow-sm flex items-center gap-2"

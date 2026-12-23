@@ -3690,3 +3690,318 @@ export async function generateStageWiseFullDaysSchedulePdf({
   if (download) doc.save(outFilename);
   return result;
 }
+
+/**
+ * ============================================================================
+ * 15. FULL RESULT LEDGER PDF (CATEGORY-WISE + GENERAL + SCRATCH CODE LETTERS)
+ * ============================================================================
+ * Complete official festival results book organized strictly by:
+ *   1. SUB JUNIOR
+ *   2. JUNIOR
+ *   3. SENIOR
+ *   4. GENERAL (Individual + Group A / Group B)
+ * Includes exact Scratch Card Code Letter, Chest No, clean registered name,
+ * Team, Score/Grade, Points, Final Team Standings, Category Champions, and
+ * official Convener / Admin signature block.
+ */
+export async function generateFullResultLedgerWithCodeLettersPdf({
+  publishedResults = [],
+  storeData = {},
+  generatedBy = 'FESTIVAL CONVENER',
+  download = true,
+  filename = 'DALENZIA_2K26_Official_Full_Result_Ledger.pdf'
+} = {}) {
+  const logoDataUrl = await loadOfficialLogoDataUrl();
+  const generatedAt = formatGenerationTimestamp();
+  const title = 'OFFICIAL FULL RESULT LEDGER (CATEGORY-WISE & GENERAL)';
+  const department = `GENERATED VIA: ${pdfSafeText(generatedBy, 'FESTIVAL CONVENER')}`;
+  const subtitle = 'Complete Published Results with Scratch Card Code Letters, Chest Numbers, Scores, Team Totals & Champions';
+
+  const canonCode = (rec) => {
+    if (!rec) return '';
+    const c = String(rec.competitionCode || rec.programmeCode || rec.code || '').trim().toUpperCase();
+    if (c) return c.replace(/^(POSTER-|RES-|PRG-|COMP-)+/i, '');
+    const id = String(rec.competitionId || rec.programmeId || rec.id || '').trim().toUpperCase();
+    return id.replace(/^(POSTER-|RES-|PRG-|COMP-)+/i, '');
+  };
+
+  const cleanStudentName = (raw, isGroup = false, slot = null) => {
+    const str = String(raw || '').trim();
+    if (!str) return '-';
+    if (isGroup) {
+      const grp =
+        String(slot?.groupLabel || '').trim() ||
+        (str.match(/\b(Group\s+[A-Z])\b/i)?.[1] || '') ||
+        (slot?.entryIndex === 1 ? 'Group A' : slot?.entryIndex === 2 ? 'Group B' : '');
+      const paren = str.match(/\(([^)]+)\)\s*$/);
+      const leader = paren?.[1]
+        ? paren[1]
+            .split(/\s*&\s*/)
+            .map((p) => p.trim().replace(/\s+([A-Z]\.?\s*){1,2}$/g, '').trim())
+            .join(' & ')
+        : '';
+      if (grp) return pdfSafeText(leader ? `${grp} - ${leader}` : grp, grp);
+      return pdfSafeText(str, 'Group Entry');
+    }
+    let name = str;
+    const bm = name.match(/^([^(]+?)\s*\(([^)]+)\)\s*$/);
+    if (bm) name = bm[2].trim().split(/\s+/).length >= 2 ? bm[2].trim() : bm[1].trim();
+    name = name.replace(/\s+[A-Z]{1,2}\.?$/g, '').trim();
+    return pdfSafeText(name || str, '-');
+  };
+
+  const drawResults = Array.isArray(storeData?.stageDrawResults) ? storeData.stageDrawResults : [];
+  const codeAssignments = Array.isArray(storeData?.competitionCodeAssignments) ? storeData.competitionCodeAssignments : [];
+
+  const lookupCodeLetter = (compRec, slot) => {
+    if (!slot) return '-';
+    if (slot.codeLetter || slot.code) return pdfSafeText(slot.codeLetter || slot.code, '-');
+    const ck = canonCode(compRec);
+    const cid = String(compRec?.competitionId || compRec?.id || '').trim();
+    const sid = String(slot.studentId || slot.leaderStudentId || '').trim();
+    const chest = String(slot.chestNo || '').trim().toUpperCase();
+
+    const matchComp = (x) =>
+      x &&
+      ((ck && canonCode(x) === ck) ||
+        (cid && (x.competitionId === cid || x.assignmentId === cid)));
+    const matchStu = (x) =>
+      (sid && x.studentId === sid) ||
+      (chest && String(x.chestNo || '').trim().toUpperCase() === chest);
+
+    const dm = drawResults.find((r) => matchComp(r) && matchStu(r));
+    if (dm?.code || dm?.codeLetter) return pdfSafeText(dm.code || dm.codeLetter, '-');
+    const cm = codeAssignments.find((c) => matchComp(c) && matchStu(c));
+    if (cm?.code || cm?.codeLetter) return pdfSafeText(cm.code || cm.codeLetter, '-');
+    return '-';
+  };
+
+  // Deduplicate & sort chronologically (#01, #02, ..., #N)
+  const parseTs = (r) => {
+    const t = Date.parse(r?.publishedAtIso || r?.publishedAt || r?.createdAt || 0);
+    return Number.isNaN(t) ? 0 : t;
+  };
+  const seen = new Set();
+  const ordered = [...(publishedResults || [])]
+    .filter((r) => {
+      if (!r || r.isTeamStandingsSnapshot) return false;
+      const st = String(r.status || r.resultStatus || '').toUpperCase();
+      if (st && ['UNPUBLISHED', 'REVERTED', 'CANCELLED', 'DRAFT', 'VERIFIED', 'APPROVED'].includes(st)) return false;
+      const ck = canonCode(r);
+      if (!ck || seen.has(ck)) return false;
+      seen.add(ck);
+      return true;
+    })
+    .sort((a, b) => parseTs(a) - parseTs(b) || canonCode(a).localeCompare(canonCode(b)))
+    .map((r, idx) => ({ ...r, _resNo: idx + 1, _canon: canonCode(r) }));
+
+  const normTeam = (id, name) => {
+    const s = `${id || ''} ${name || ''}`.toLowerCase();
+    if (s.includes('team-1') || s.includes('najmova') || s.includes('dazzler') || s.includes('victoria')) return 'NAJMOVA';
+    if (s.includes('team-2') || s.includes('hikmora') || s.includes('dynamo') || s.includes('phoenix')) return 'HIKMORA';
+    return pdfSafeText(name || '-', '-');
+  };
+
+  // Aggregate team totals & category champions directly from ordered published results
+  const teamTotals = {
+    NAJMOVA: { pts: 0, p1: 0, p2: 0, p3: 0 },
+    HIKMORA: { pts: 0, p1: 0, p2: 0, p3: 0 }
+  };
+  const champMaps = { 'Sub Junior': new Map(), Junior: new Map(), Senior: new Map() };
+
+  ordered.forEach((r) => {
+    const cat = String(r.category || '').trim();
+    const isGen = cat.toLowerCase() === 'general' || String(r.type || '').toLowerCase() === 'group';
+    [
+      { rank: 1, k: 'p1', defPts: isGen ? 15 : 5, slot: r.firstPrize || r.podium?.first },
+      { rank: 2, k: 'p2', defPts: isGen ? 10 : 3, slot: r.secondPrize || r.podium?.second },
+      { rank: 3, k: 'p3', defPts: isGen ? 5 : 1, slot: r.thirdPrize || r.podium?.third }
+    ].forEach(({ rank, k, defPts, slot }) => {
+      if (!slot) return;
+      const tm = normTeam(slot.teamId, slot.teamName);
+      const pts = Number(slot.points ?? slot.pointsAwarded ?? defPts) || defPts;
+      if (teamTotals[tm]) {
+        teamTotals[tm].pts += pts;
+        teamTotals[tm][k] += 1;
+      }
+      if (!isGen && champMaps[cat]) {
+        const stuKey = String(slot.studentId || slot.chestNo || slot.name || '').trim();
+        if (stuKey) {
+          const cur = champMaps[cat].get(stuKey) || {
+            name: cleanStudentName(slot.name || slot.studentName, false, slot),
+            chestNo: pdfSafeText(slot.chestNo || '-', '-'),
+            team: tm,
+            pts: 0,
+            p1: 0,
+            p2: 0,
+            p3: 0
+          };
+          cur.pts += pts;
+          cur[k] += 1;
+          champMaps[cat].set(stuKey, cur);
+        }
+      }
+    });
+  });
+
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const ctx = createLayoutContext(doc, {
+    title,
+    department,
+    subtitle,
+    dateRange: 'DECEMBER 21-23, 2026',
+    generatedAt,
+    logoDataUrl
+  });
+
+  drawKpiStrip(ctx, [
+    { label: 'Published Results', value: String(ordered.length), sub: 'Verified Official Ledger', accent: 'crimson' },
+    { label: 'NAJMOVA Total', value: `${teamTotals.NAJMOVA.pts} pts`, sub: `${teamTotals.NAJMOVA.p1}G | ${teamTotals.NAJMOVA.p2}S | ${teamTotals.NAJMOVA.p3}B`, accent: 'gold' },
+    { label: 'HIKMORA Total', value: `${teamTotals.HIKMORA.pts} pts`, sub: `${teamTotals.HIKMORA.p1}G | ${teamTotals.HIKMORA.p2}S | ${teamTotals.HIKMORA.p3}B`, accent: 'crimson' },
+    { label: 'Categories', value: '4', sub: 'Sub Jr | Jr | Sr | General', accent: 'gold' }
+  ]);
+
+  const sections = [
+    { key: 'Sub Junior', label: '1. SUB JUNIOR — Published Results & Code Letters' },
+    { key: 'Junior', label: '2. JUNIOR — Published Results & Code Letters' },
+    { key: 'Senior', label: '3. SENIOR — Published Results & Code Letters' },
+    { key: 'General', label: '4. GENERAL PROGRAMMES — Published Results & Code Letters' }
+  ];
+
+  sections.forEach((sec) => {
+    const secComps = ordered.filter((r) => String(r.category || '').trim().toLowerCase() === sec.key.toLowerCase());
+    if (secComps.length === 0) return;
+
+    const rows = [];
+    secComps.forEach((r) => {
+      const isGen = sec.key === 'General' || String(r.type || '').toLowerCase() === 'group';
+      const progLabel = `${pdfSafeText(r.competitionTitle || r.title || 'Competition')} (${r._canon})`;
+      [
+        { rank: '1st', defPts: isGen ? 15 : 5, slot: r.firstPrize || r.podium?.first },
+        { rank: '2nd', defPts: isGen ? 10 : 3, slot: r.secondPrize || r.podium?.second },
+        { rank: '3rd', defPts: isGen ? 5 : 1, slot: r.thirdPrize || r.podium?.third }
+      ].forEach(({ rank, defPts, slot }, sIdx) => {
+        if (!slot) return;
+        const pts = Number(slot.points ?? slot.pointsAwarded ?? defPts) || defPts;
+        const scoreVal = slot.averageScore ?? slot.score ?? slot.totalScore;
+        const scoreStr = scoreVal !== undefined && scoreVal !== null && scoreVal !== ''
+          ? `${scoreVal}${slot.grade ? ` (${slot.grade})` : ''}`
+          : (slot.grade || '-');
+        rows.push({
+          resNo: sIdx === 0 ? `#${String(r._resNo).padStart(2, '0')}` : '',
+          programme: sIdx === 0 ? progLabel : '',
+          rank,
+          codeLetter: lookupCodeLetter(r, slot),
+          chestNo: isGen ? '-' : pdfSafeText(slot.chestNo || '-', '-'),
+          participant: cleanStudentName(slot.name || slot.studentName || slot.leaderName, isGen, slot),
+          team: normTeam(slot.teamId, slot.teamName),
+          score: pdfSafeText(scoreStr, '-'),
+          points: `+${pts}`
+        });
+      });
+    });
+
+    drawSectionHeader(ctx, sec.label, `${secComps.length} Competition(s)`, 22);
+    drawVectorTable(ctx, {
+      columns: [
+        { label: 'No', key: 'resNo', width: 10, align: 'center', bold: true },
+        { label: 'Programme (Code)', key: 'programme', width: 42, bold: true },
+        { label: 'Rank', key: 'rank', width: 11, align: 'center', bold: true },
+        { label: 'Code', key: 'codeLetter', width: 12, align: 'center', bold: true, accentColor: BRAND_COLORS.crimson },
+        { label: 'Chest', key: 'chestNo', width: 14, align: 'center' },
+        { label: 'Student / Group Name', key: 'participant', width: 45, bold: true },
+        { label: 'Team', key: 'team', width: 20, align: 'center', bold: true },
+        { label: 'Score', key: 'score', width: 18, align: 'center' },
+        { label: 'Pts', key: 'points', width: 12, align: 'right', bold: true, accentColor: BRAND_COLORS.crimson }
+      ],
+      rows,
+      repeatSectionTitle: sec.label
+    });
+  });
+
+  // Final Summary: Team Standings + Category Champions + Signature Block
+  drawSectionHeader(ctx, '5. Final Championship Standings & Category Champions Summary', 'Official Verification', 24);
+  const teamRows = [
+    { name: 'NAJMOVA', ...teamTotals.NAJMOVA },
+    { name: 'HIKMORA', ...teamTotals.HIKMORA }
+  ]
+    .sort((a, b) => b.pts - a.pts)
+    .map((t, idx) => ({
+      rank: `#${idx + 1}`,
+      team: t.name,
+      p1: String(t.p1),
+      p2: String(t.p2),
+      p3: String(t.p3),
+      total: `${t.pts} pts`
+    }));
+
+  drawVectorTable(ctx, {
+    columns: [
+      { label: 'Rank', key: 'rank', width: 18, align: 'center', bold: true },
+      { label: 'Official Team', key: 'team', width: 64, bold: true },
+      { label: '1st Places', key: 'p1', width: 24, align: 'center' },
+      { label: '2nd Places', key: 'p2', width: 24, align: 'center' },
+      { label: '3rd Places', key: 'p3', width: 24, align: 'center' },
+      { label: 'Total Points', key: 'total', width: 30, align: 'right', bold: true, accentColor: BRAND_COLORS.crimson }
+    ],
+    rows: teamRows,
+    repeatSectionTitle: '5. Final Team Standings'
+  });
+
+  const champSummaryRows = ['Sub Junior', 'Junior', 'Senior'].map((cat) => {
+    const ranked = Array.from(champMaps[cat].values()).sort(
+      (a, b) => b.pts - a.pts || b.p1 - a.p1 || b.p2 - a.p2 || b.p3 - a.p3
+    );
+    const top = ranked[0];
+    return {
+      category: `${cat.toUpperCase()} CHAMPION`,
+      name: top ? top.name : 'Pending',
+      chestNo: top ? top.chestNo : '-',
+      team: top ? top.team : '-',
+      medals: top ? `${top.p1}G / ${top.p2}S / ${top.p3}B` : '-',
+      points: top ? `${top.pts} pts` : '0 pts'
+    };
+  });
+
+  drawVectorTable(ctx, {
+    columns: [
+      { label: 'Champion Title', key: 'category', width: 44, bold: true },
+      { label: 'Student Name', key: 'name', width: 48, bold: true },
+      { label: 'Chest No', key: 'chestNo', width: 20, align: 'center' },
+      { label: 'Team', key: 'team', width: 24, align: 'center', bold: true },
+      { label: '1st/2nd/3rd', key: 'medals', width: 26, align: 'center' },
+      { label: 'Indiv. Pts', key: 'points', width: 22, align: 'right', bold: true, accentColor: BRAND_COLORS.crimson }
+    ],
+    rows: champSummaryRows,
+    repeatSectionTitle: 'Official Category Champions'
+  });
+
+  // Official Signature Block
+  if (ctx.y + 28 > (ctx.pageHeight || 297) - 22) {
+    doc.addPage();
+    ctx.y = 24;
+  }
+  const sigY = ctx.y + 12;
+  const sigLabels = ['Festival Convener', 'Main Administrator', 'Chief Adjudicator'];
+  const colW = (ctx.pageWidth - ctx.margin * 2) / 3;
+  sigLabels.forEach((lbl, i) => {
+    const sx = ctx.margin + i * colW + 6;
+    const sw = colW - 12;
+    doc.setDrawColor(...BRAND_COLORS.border);
+    doc.setLineWidth(0.35);
+    doc.line(sx, sigY, sx + sw, sigY);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(...BRAND_COLORS.ink);
+    doc.text(lbl, sx + sw / 2, sigY + 4.5, { align: 'center' });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(...BRAND_COLORS.muted);
+    doc.text('DALENZIA FEST 2K26', sx + sw / 2, sigY + 8, { align: 'center' });
+  });
+  ctx.y = sigY + 12;
+
+  const result = finalizePdfDocument(doc, filename, { title, department, generatedAt });
+  if (download) doc.save(filename);
+  return result;
+}
