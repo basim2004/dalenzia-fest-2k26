@@ -268,14 +268,17 @@ export default function ResultsPage({
   }, [resultsList, teamsList, storeRev]);
 
   // Official Category Champions: SUB JUNIOR CHAMPION, JUNIOR CHAMPION, SENIOR CHAMPION
-  // Strictly Individual Items ONLY from Students - On Stage & Students - Off Stage (5 / 3 / 1)
+  // Prefer Convener-published Firebase snapshot so public devices always show exact verified champions
   const categoryChampions = useMemo(() => {
+    if (Array.isArray(teamStandingsSnapshot?.categoryChampionsSnapshot) && teamStandingsSnapshot.categoryChampionsSnapshot.length > 0) {
+      return teamStandingsSnapshot.categoryChampionsSnapshot;
+    }
     try {
       return festivalStore.getCategoryChampions() || [];
     } catch {
       return [];
     }
-  }, [resultsList, teamsList, storeRev]);
+  }, [teamStandingsSnapshot, resultsList, teamsList, storeRev]);
 
   const handleDownloadChampionsPdf = async () => {
     if (isExportingChampionsPdf) return;

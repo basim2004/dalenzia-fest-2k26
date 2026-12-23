@@ -293,12 +293,109 @@ export default function TeamStandingsPublisherPanel({ actorName = 'Festival Conv
   };
 
   const liveCategoryChampions = useMemo(() => {
-    try {
-      return festivalStore.getCategoryChampions ? festivalStore.getCategoryChampions() : [];
-    } catch {
-      return [];
-    }
-  }, [storeSnap]);
+    const cleanChampName = (raw) => {
+      let n = String(raw || '').trim();
+      const bm = n.match(/^([^(]+?)\s*\(([^)]+)\)\s*$/);
+      if (bm) n = bm[2].trim().split(/\s+/).length >= 2 ? bm[2].trim() : bm[1].trim();
+      return n.replace(/\s+[A-Z]{1,2}\.?$/g, '').trim() || 'Student';
+    };
+
+    const categories = [
+      { category: 'Sub Junior', title: 'SUB JUNIOR CHAMPION' },
+      { category: 'Junior', title: 'JUNIOR CHAMPION' },
+      { category: 'Senior', title: 'SENIOR CHAMPION' }
+    ];
+
+    const byCat = {
+      'Sub Junior': new Map(),
+      Junior: new Map(),
+      Senior: new Map()
+    };
+    const itemCountByCat = { 'Sub Junior': 0, Junior: 0, Senior: 0 };
+    const seenComp = new Set();
+
+    orderedPublishedResults.forEach((r) => {
+      const cat = String(r.category || '').trim();
+      if (!byCat[cat]) return;
+      if (String(r.type || '').toLowerCase() === 'group') return;
+      const ck = String(r.competitionCode || r.code || r.competitionId || r.id)
+        .toUpperCase()
+        .replace(/^(POSTER-|RES-|PRG-)+/i, '');
+      if (!ck || seenComp.has(ck)) return;
+      seenComp.add(ck);
+      itemCountByCat[cat] += 1;
+
+      const slots = [
+        { rank: 1, label: '1st', pts: 5, slot: r.firstPrize || r.podium?.first },
+        { rank: 2, label: '2nd', pts: 3, slot: r.secondPrize || r.podium?.second },
+        { rank: 3, label: '3rd', pts: 1, slot: r.thirdPrize || r.podium?.third }
+      ];
+
+      slots.forEach(({ rank, label, pts, slot }) => {
+        if (!slot) return;
+        const key = String(slot.studentId || slot.chestNo || slot.name || '').trim();
+        if (!key) return;
+        const tm = normalizeTeamKey(slot.teamId, slot.teamName) || slot.teamName || '';
+        const existing = byCat[cat].get(key) || {
+          id: slot.studentId || key,
+          name: cleanChampName(slot.name || slot.studentName),
+          chestNo: slot.chestNo || '',
+          teamName: tm,
+          points: 0,
+          firstPlaces: 0,
+          secondPlaces: 0,
+          thirdPlaces: 0,
+          eligibleCompetitionsCount: 0,
+          winningItems: []
+        };
+        const awarded = Number(slot.points ?? slot.pointsAwarded ?? pts) || pts;
+        existing.points += awarded;
+        if (rank === 1) existing.firstPlaces += 1;
+        if (rank === 2) existing.secondPlaces += 1;
+        if (rank === 3) existing.thirdPlaces += 1;
+        existing.eligibleCompetitionsCount += 1;
+        existing.winningItems.push({
+          programmeCode: r.competitionCode || r.code || ck,
+          programmeTitle: r.competitionTitle || r.title || 'Competition',
+          rank,
+          rankLabel: label,
+          points: awarded
+        });
+        byCat[cat].set(key, existing);
+      });
+    });
+
+    return categories.map(({ category, title }) => {
+      const ranked = Array.from(byCat[category].values()).sort(
+        (a, b) =>
+          b.points - a.points ||
+          b.firstPlaces - a.firstPlaces ||
+          b.secondPlaces - a.secondPlaces ||
+          b.thirdPlaces - a.thirdPlaces
+      );
+      const top = ranked[0] || null;
+      const tiedCandidates = top
+        ? ranked.filter(
+            (c) =>
+              c.points === top.points &&
+              c.firstPlaces === top.firstPlaces &&
+              c.secondPlaces === top.secondPlaces &&
+              c.thirdPlaces === top.thirdPlaces
+          )
+        : [];
+      const isTied = tiedCandidates.length > 1;
+      return {
+        category,
+        title,
+        champion: isTied ? null : top,
+        isTied,
+        tiedPoints: isTied ? top.points : 0,
+        tiedCandidates,
+        topCandidates: ranked.slice(0, 5),
+        eligibleCompetitionsCount: itemCountByCat[category]
+      };
+    });
+  }, [orderedPublishedResults]);
 
   const handleToggleCategoryChampions = async (publishFlag) => {
     const msg = publishFlag
@@ -313,6 +410,7 @@ export default function TeamStandingsPublisherPanel({ actorName = 'Festival Conv
       const payload = {
         ...(cloudSnapshot || {}),
         categoryChampionsPublished: Boolean(publishFlag),
+        categoryChampionsSnapshot: liveCategoryChampions,
         categoryChampionsPublishedAt: publishFlag ? nowIso : null,
         categoryChampionsPublishedBy: publishFlag ? actorName : null
       };
@@ -634,17 +732,60 @@ export default function TeamStandingsPublisherPanel({ actorName = 'Festival Conv
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           {liveCategoryChampions.map((cat) => (
-            <div key={cat.category} className="p-3.5 rounded-2xl bg-[#F7F3E9]/60 border border-stone-200 space-y-1">
-              <div className="text-[10px] font-black uppercase tracking-wider text-[#A91F35]">{cat.title}</div>
-              <div className="text-sm font-serif font-black text-stone-900">
-                {cat.isTied ? `Tied (${cat.tiedPoints || 0} pts)` : (cat.champion?.name || 'Pending')}
-              </div>
-              <div className="text-[11px] text-stone-600 font-semibold">
-                {cat.champion
-                  ? `${cat.champion.chestNo || ''} · ${cat.champion.teamName || ''} · ${cat.champion.points || 0} pts`
-                  : 'Awaiting eligible results'}
+            <div key={cat.category} className="p-4 rounded-2xl bg-[#F7F3E9]/70 border border-stone-200 space-y-3 flex flex-col justify-between">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-[#A91F35]">{cat.title}</span>
+                  <span className="text-[10px] font-bold text-stone-500">{cat.eligibleCompetitionsCount} Indiv. Published</span>
+                </div>
+
+                <div>
+                  <div className="text-base font-serif font-black text-stone-900">
+                    {cat.isTied ? `Tied (${cat.tiedPoints || 0} pts)` : (cat.champion?.name || 'Pending')}
+                  </div>
+                  <div className="text-xs text-stone-600 font-bold">
+                    {cat.champion
+                      ? `${cat.champion.chestNo || ''} · ${cat.champion.teamName || ''} · ${cat.champion.points || 0} pts (${cat.champion.firstPlaces}×1st, ${cat.champion.secondPlaces}×2nd, ${cat.champion.thirdPlaces}×3rd)`
+                      : 'Awaiting eligible results'}
+                  </div>
+                </div>
+
+                {/* Exact Item-by-Item Winning Breakdown */}
+                {cat.champion?.winningItems?.length > 0 && (
+                  <div className="pt-2 border-t border-stone-200/80 space-y-1">
+                    <div className="text-[10px] font-black uppercase tracking-wider text-stone-500">
+                      How Champion Scored ({cat.champion.points} pts):
+                    </div>
+                    {cat.champion.winningItems.map((wi, idx) => (
+                      <div key={`${wi.programmeCode}-${idx}`} className="flex items-center justify-between text-[11px] bg-white px-2.5 py-1 rounded-lg border border-stone-200/70">
+                        <span className="font-semibold text-stone-800 truncate pr-2">{wi.programmeTitle}</span>
+                        <span className="font-mono font-black text-[#A91F35] shrink-0">
+                          {wi.rankLabel} (+{wi.points})
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Top Contenders Ranking */}
+                {cat.topCandidates?.length > 1 && (
+                  <div className="pt-2 border-t border-stone-200/80 space-y-1">
+                    <div className="text-[10px] font-black uppercase tracking-wider text-stone-500">
+                      Category Top {cat.topCandidates.length} Standings:
+                    </div>
+                    {cat.topCandidates.map((cand, cIdx) => (
+                      <div key={cand.id || cIdx} className="flex items-center justify-between text-[11px] text-stone-700">
+                        <span className="truncate pr-2">
+                          <strong className="text-stone-900">#{cIdx + 1}</strong> {cand.name}{' '}
+                          <span className="text-[10px] text-stone-400">({cand.teamName})</span>
+                        </span>
+                        <span className="font-mono font-bold text-stone-900 shrink-0">{cand.points} pts</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           ))}
