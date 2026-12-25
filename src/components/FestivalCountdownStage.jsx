@@ -1,27 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { motion } from 'framer-motion';
-import { Sparkles, Calendar, MapPin, ArrowRight } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 
 export default function FestivalCountdownStage() {
-  const [timeLeft, setTimeLeft] = useState({ days: 33, hours: 18, minutes: 27, seconds: 46 });
-
-  useEffect(() => {
-    const targetDate = new Date('2026-12-21T09:00:00+05:30');
-    const update = () => {
-      const difference = +targetDate - +new Date();
-      if (difference > 0) {
-        setTimeLeft({
-          days: Math.floor(difference / (1000 * 60 * 60 * 24)),
-          hours: Math.floor((difference / (1000 * 60 * 60)) % 24),
-          minutes: Math.floor((difference / 1000 / 60) % 60),
-          seconds: Math.floor((difference / 1000) % 60),
-        });
-      }
-    };
-    update();
-    const timer = setInterval(update, 1000);
-    return () => clearInterval(timer);
-  }, []);
+  const timeLeft = { days: 0, hours: 0, minutes: 0, seconds: 0 };
 
   return (
     <section id="countdown" className="relative bg-[#A91F35] text-white py-16 md:py-24 select-none overflow-hidden border-t border-[#E6A916]/30">
@@ -120,21 +102,6 @@ export default function FestivalCountdownStage() {
           </div>
 
         </motion.div>
-
-        {/* Closing Action */}
-        <div className="pt-4">
-          <a
-            href="#register"
-            onClick={() => {
-              window.location.hash = '#register';
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            className="inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-[#E6A916] text-[#A91F35] font-extrabold text-xs md:text-sm shadow-xl hover:bg-[#ffd166] active:scale-95 transition-all cursor-pointer"
-          >
-            <span>Register for Dalenzia Fest 2K26</span>
-            <ArrowRight className="w-4 h-4" />
-          </a>
-        </div>
 
       </div>
     </section>
