@@ -1187,6 +1187,24 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
                           const hasSubmitted = storeData.submittedEvaluations.some(
                             e => e.competitionId === prog.competitionId && e.judgeId === judge.id
                           );
+                          const progStatusNorm = String(prog.resultStatus || prog.status || '').trim().toLowerCase();
+                          const hasPublishedPoster = allPosters.some((p) => {
+                            if (!p) return false;
+                            const st = String(p.status || '').trim().toLowerCase();
+                            if (p.isPublished === false || st === 'unpublished' || st === 'reverted') return false;
+                            const isPub = p.isPublished === true || st === 'published' || st === 'officially published';
+                            if (!isPub) return false;
+                            return (
+                              (prog.competitionId && (p.competitionId === prog.competitionId || p.id === prog.competitionId)) ||
+                              (prog.id && (p.competitionId === prog.id || p.id === prog.id)) ||
+                              (prog.competitionCode && p.competitionCode && String(p.competitionCode).toUpperCase() === String(prog.competitionCode).toUpperCase())
+                            );
+                          });
+                          const isPublished = progStatusNorm === 'published' || progStatusNorm === 'officially published' || hasPublishedPoster;
+                          const badgeLabel = isPublished ? 'Published' : (hasSubmitted ? 'Submitted' : 'Pending');
+                          const badgeCls = isPublished
+                            ? (hasSubmitted ? 'bg-emerald-100 text-emerald-800' : 'bg-teal-100 text-teal-800')
+                            : (hasSubmitted ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800');
                           return (
                             <div
                               key={prog.id}
@@ -1197,11 +1215,9 @@ export default function JudgeManagementModule({ initialTab = 'dashboard', actorS
                                 <div className="text-[10px] text-stone-500">{prog.date} • {prog.venue}</div>
                               </div>
                               <span
-                                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                                  hasSubmitted ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                                }`}
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${badgeCls}`}
                               >
-                                {hasSubmitted ? 'Submitted' : 'Pending'}
+                                {badgeLabel}
                               </span>
                             </div>
                           );
