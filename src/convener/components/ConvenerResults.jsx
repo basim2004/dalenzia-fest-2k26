@@ -210,9 +210,16 @@ export default function ConvenerResults() {
     };
 
     const assignedComps = competitions.filter((c) => (c.assignedJudgeIds || []).length > 0);
+    const publishedCompIdSet = new Set(
+      competitions
+        .filter((c) => isPub(c))
+        .flatMap((c) => [c.id, c.competitionId, c.code, c.competitionCode].filter(Boolean))
+    );
+    const pendingComps = competitions.filter((c) => !isSubmittedOrVerified(c) && !isPub(c));
     const pendingTracking = trackingList.filter((t) => {
+      if (publishedCompIdSet.has(t.competitionId) || publishedCompIdSet.has(t.competitionCode)) return false;
       const s = String(t.submissionStatus || '').toLowerCase();
-      return s !== 'submitted' && s !== 'approved' && s !== 'verified';
+      return s !== 'submitted' && s !== 'approved' && s !== 'verified' && s !== 'published';
     });
     const submittedComps = competitions.filter((c) => isSubmittedOrVerified(c));
     const awaitingReviewComps = submittedComps.filter((c) => !isAppr(c) && !isPub(c));
@@ -222,6 +229,7 @@ export default function ConvenerResults() {
 
     return {
       assignments: assignedComps.length,
+      pendingCompsCount: pendingComps.length,
       trackingPending: pendingTracking.length,
       submittedComps,
       submittedCount: submittedComps.length,
@@ -577,7 +585,7 @@ export default function ConvenerResults() {
             <span className="text-[10px] font-bold uppercase tracking-wider">Pending Evaluations</span>
             <Clock className="w-4 h-4 text-amber-500" />
           </div>
-          <div className="text-2xl font-serif font-black text-amber-900">{stats.pendingJudgeEvaluations}</div>
+          <div className="text-2xl font-serif font-black text-amber-900">{exactTabCounts.pendingCompsCount}</div>
           <div className="text-[10px] text-amber-600 mt-1">Of {stats.totalCompetitions} comps ({stats.competitionsWithJudges} mapped)</div>
         </div>
 
