@@ -165,9 +165,42 @@ export default function ConvenerResults() {
     };
   };
 
-  // Published history
+  // Published history (merged from local history + live Firebase published_results posters)
   const publishedHistory = useMemo(() => {
-    return festivalStore.getPublishedResultsHistory();
+    const localHist = festivalStore.getPublishedResultsHistory() || [];
+    const byCompId = new Map();
+    localHist.forEach((h) => {
+      if (!h) return;
+      const key = h.competitionId || h.id;
+      if (key) byCompId.set(key, h);
+    });
+    const posters = Array.isArray(storeData?.resultPosters) ? storeData.resultPosters : [];
+    posters.forEach((p) => {
+      if (!p) return;
+      const st = String(p.status || '').trim().toLowerCase();
+      if (p.isPublished === false || st === 'unpublished' || st === 'reverted') return;
+      const isPub = p.isPublished === true || st === 'published' || st === 'officially published';
+      if (!isPub) return;
+      const compId = p.competitionId || p.id;
+      if (!compId || byCompId.has(compId)) return;
+      byCompId.set(compId, {
+        id: p.id || compId,
+        competitionId: compId,
+        competitionTitle: p.competitionTitle || p.eventTitle || p.title || compId,
+        competitionCode: p.competitionCode || p.code || '',
+        version: p.version || 1,
+        podium: {
+          first: p.firstPrize || p.podium?.first || null,
+          second: p.secondPrize || p.podium?.second || null,
+          third: p.thirdPrize || p.podium?.third || null
+        },
+        publishedBy: p.publishedBy || 'Festival Convener',
+        publishedAt: p.publishedAtIso || p.publishedAt || p.updatedAt || new Date().toISOString()
+      });
+    });
+    return Array.from(byCompId.values()).sort(
+      (a, b) => (Date.parse(b.publishedAt || 0) || 0) - (Date.parse(a.publishedAt || 0) || 0)
+    );
   }, [storeData]);
 
   // Exact shared helper: active submitted evaluations for a competition
